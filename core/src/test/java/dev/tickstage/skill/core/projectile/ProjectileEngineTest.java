@@ -247,6 +247,26 @@ class ProjectileEngineTest {
     }
 
     @Test
+    void reflectionConsumesNoPierceSlotOnTheReturnTrip() {
+        aim = START;
+        var engine = new ProjectileEngine(new World() {
+            public Optional<Collision> trace(UUID owner, Vec3 from, Vec3 to, double radius, Set<UUID> excluded) {
+                if (owner.equals(OWNER)) return Optional.of(Collision.hit(0.5, A));
+                return Optional.of(Collision.hit(0.25, excluded.contains(B) ? OWNER : B));
+            }
+        }, actor -> actor.equals(A) ? REFLECT : HIT);
+        engine.launch(OWNER, A, START, EAST, new ProjectileSpec(200, 32, 20, 0, 0, 1), (owner, actor) -> {
+            assertEquals(A, owner);
+            hits.add(actor);
+        });
+        engine.tick();
+        assertTrue(hits.isEmpty());
+        engine.tick();
+        assertEquals(List.of(B, OWNER), hits);
+        assertEquals(0, engine.size());
+    }
+
+    @Test
     void secondDefensiveReflectionStopsWithoutAnotherBounce() {
         aim = START;
         var guards = new ArrayList<UUID>();
