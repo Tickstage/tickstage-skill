@@ -376,6 +376,18 @@ class CheckTest {
         assertEquals(2, run("--resources", "a", "--resources", "b", "file.yml"));
     }
 
+    @Test void comboTimingWarningsAreAdvisoryAndIdentifyTheTransition() throws IOException {
+        Files.createDirectories(temp.resolve("combos"));
+        String a = write("slash.yml", "id: slash\nrecovery: {duration: 20t}\nrelease: [{damage: 3}]");
+        String b = write("finish.yml", "id: finish\nrelease: [{damage: 2}]");
+        write("combos/arc.yml", "id: blade:arc\nsteps: [{skill: slash, window: 15t}, {skill: finish}]");
+        assertEquals(0, run("--combos", temp.resolve("combos").toString(), a, b));
+        String report = stdout.toString(StandardCharsets.UTF_8);
+        assertTrue(report.contains("WARN 连招 blade:arc 第 1 段 slash → finish"));
+        assertTrue(report.contains("20t"));
+        assertTrue(report.contains("OK combos 1"));
+    }
+
     @Test void checksCombosAndBindingsInDependencyOrderAndExplainsRegistryLimit() throws IOException {
         var skill = write("slash.yml", "id: slash\nrelease: [{damage: 2}]");
         var directory = Files.createDirectory(temp.resolve("combos")).toString();

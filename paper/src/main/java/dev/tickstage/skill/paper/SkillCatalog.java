@@ -1,6 +1,7 @@
 package dev.tickstage.skill.paper;
 
 import dev.tickstage.skill.compiler.DefinitionFiles;
+import dev.tickstage.skill.compiler.ComboTiming;
 import dev.tickstage.skill.compiler.PassiveCompiler;
 import dev.tickstage.skill.core.Skill;
 import dev.tickstage.skill.core.combo.Combo;
@@ -21,6 +22,10 @@ import java.util.Set;
 record SkillCatalog(Map<String, Skill> skills, InputBindings bindings, Map<String, Playback> effects,
                     Map<String, Combo> combos, List<Passive> passives) {
     static final SkillCatalog EMPTY = new SkillCatalog(Map.of(), InputBindings.EMPTY, Map.of(), Map.of(), List.of());
+
+    void warnAboutCombos(java.util.function.Consumer<String> warn) {
+        for (var combo : combos.values()) ComboTiming.warnings(combo, skills).forEach(warn);
+    }
 
     /** Install the sample pack only on a fresh server. Never repopulate an existing skills directory. */
     static List<String> missingDefaults(Path root) {

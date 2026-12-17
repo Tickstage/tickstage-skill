@@ -4,6 +4,7 @@ import dev.tickstage.skill.compiler.ActionCatalog;
 import dev.tickstage.skill.compiler.AttributeSources;
 import dev.tickstage.skill.compiler.BindingCompiler;
 import dev.tickstage.skill.compiler.ComboCompiler;
+import dev.tickstage.skill.compiler.ComboTiming;
 import dev.tickstage.skill.compiler.DefinitionFiles;
 import dev.tickstage.skill.compiler.PassiveCompiler;
 import dev.tickstage.skill.compiler.ResourceCompiler;
@@ -199,8 +200,11 @@ public final class Check {
             Set<String> comboIds = Set.of();
             if (combos != null) {
                 var comboCompiler = new ComboCompiler();
-                comboIds = DefinitionFiles.load(combos, "连招",
-                        (source, yaml) -> comboCompiler.compile(source, yaml, skills.keySet()), Combo::id).keySet();
+                var sequences = DefinitionFiles.load(combos, "连招",
+                        (source, yaml) -> comboCompiler.compile(source, yaml, skills.keySet()), Combo::id);
+                for (var combo : sequences.values())
+                    for (var warning : ComboTiming.warnings(combo, skills)) out.println("WARN " + warning);
+                comboIds = sequences.keySet();
                 out.println("OK combos " + comboIds.size() + " " + combos);
             }
             if (bindings != null) {

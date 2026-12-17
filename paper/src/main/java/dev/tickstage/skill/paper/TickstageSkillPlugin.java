@@ -120,6 +120,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         loader = new SkillCatalog.Loader(root.resolve("skills"), resources, InputBindings.items(), mapped, library);
         try {
             catalog = loader.load();
+            catalog.warnAboutCombos(getLogger()::warning);
             getLogger().info("已加载技能 " + catalog.skills().keySet());
         } catch (IOException | RuntimeException error) {
             getLogger().severe("技能加载失败，修复后可执行 /tskill reload。 " + error.getMessage());
@@ -555,6 +556,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
             reload = null;
             if (ready.task().state() == FutureTask.State.SUCCESS) {
                 catalog = ready.task().resultNow();
+                catalog.warnAboutCombos(getLogger()::warning);
                 passives.reload(catalog.passives(), catalog.skills());
                 combos.clear();
                 buffered.clear();
