@@ -6,6 +6,7 @@ import dev.tickstage.skill.core.Skill;
 import dev.tickstage.skill.core.combat.Attributes;
 import dev.tickstage.skill.core.combat.DamagePipeline;
 import dev.tickstage.skill.paper.api.SkillCombatProvider;
+import org.bukkit.Server;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.server.ServiceRegisterEvent;
@@ -22,12 +23,13 @@ import java.util.logging.Logger;
 
 /** Main-thread bridge. Resolve registrations only at startup and when this service changes. */
 final class CombatBridge implements Listener {
-    private enum Mode { VANILLA, INTERNAL, MAPPED, DELEGATED }
+    private enum Mode { VANILLA, INTERNAL, PLACEHOLDER, MAPPED, DELEGATED }
 
     private final ServicesManager services;
     private final Logger logger;
     private final Mode mode;
     private final String providerId;
+    private final PlaceholderAttributes placeholders;
     private final Map<String, String> mapping;
     private RegisteredServiceProvider<SkillCombatProvider> selected;
     private String owner;
@@ -35,16 +37,29 @@ final class CombatBridge implements Listener {
     private volatile boolean dirty;
 
     CombatBridge(ServicesManager services, Logger logger, String mode, String providerId, Map<String, String> mapping) {
+        this(services, logger, mode, providerId, mapping, null);
+    }
+
+    CombatBridge(ServicesManager services, Logger logger, String mode, String providerId, Map<String, String> mapping,
+                 Server server) {
         this.services = Objects.requireNonNull(services);
         this.logger = Objects.requireNonNull(logger);
         this.mode = switch (mode) {
             case "vanilla" -> Mode.VANILLA;
             case "internal" -> Mode.INTERNAL;
             case "mapped" -> Mode.MAPPED;
+            case "placeholder" -> Mode.PLACEHOLDER;
             case "delegated" -> Mode.DELEGATED;
             default -> throw new IllegalArgumentException("未知伤害模式 " + mode);
         };
         this.providerId = providerId;
+        if (this.mode == Mode.PLACEHOLDER) {
+            if (mapping.isEmpty()) throw new IllegalArgumentException("placeholder 模式需要 attribute-mapping");
+            placeholders = new PlaceholderAttributes(Objects.requireNonNull(server), mapping);
+            if (!placeholders.available()) logger.warning("等待 PlaceholderAPI 启用，暂时无法施法");
+        } else {
+            placeholders = null;
+        }
         this.mapping = external() ? Map.copyOf(mapping) : Map.of();
         if (external()) {
             if (providerId == null || providerId.isBlank()) throw new IllegalArgumentException("缺少战斗服务 ID");
@@ -57,12 +72,15 @@ final class CombatBridge implements Listener {
         }
     }
 
+    PlaceholderAttributes placeholders() { return placeholders; }
+
     private boolean external() { return mode == Mode.MAPPED || delegated(); }
 
     boolean delegated() { return mode == Mode.DELEGATED; }
 
     boolean available() {
         if (closed) return false;
+        if (placeholders != null) return placeholders.available();
         if (!external()) return true;
         if (dirty) refresh();
         return selected != null && selected.getPlugin().isEnabled();
@@ -120,6 +138,7 @@ final class CombatBridge implements Listener {
     }
 
     double attribute(UUID actor, String key, Attributes.Base local) {
+        if (placeholders != null) return placeholders.attribute(actor, key, local);
         String mapped = mapping.get(key);
         if (mapped == null) return local.get(actor, key);
         requireAvailable();
@@ -136,7 +155,7 @@ final class CombatBridge implements Listener {
         };
         return switch (mode) {
             case VANILLA, DELEGATED -> new DamagePipeline(checked);
-            case INTERNAL, MAPPED -> new DamagePipeline(DamagePipeline.builtin(attributes,
+            case INTERNAL, MAPPED, PLACEHOLDER -> new DamagePipeline(DamagePipeline.builtin(attributes,
                     () -> ThreadLocalRandom.current().nextDouble()), checked);
         };
     }
@@ -157,6 +176,7 @@ final class CombatBridge implements Listener {
 
     void close() {
         closed = true;
+        if (placeholders != null) placeholders.close();
         selected = null;
     }
 }

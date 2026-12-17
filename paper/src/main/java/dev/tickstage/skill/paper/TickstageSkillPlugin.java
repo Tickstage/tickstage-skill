@@ -129,9 +129,14 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
                 mapping.put(key, section.getString(key));
             }
         }
-        mapped = mode.equals("mapped") || mode.equals("delegated") ? Set.copyOf(mapping.keySet()) : Set.of();
+        mapped = switch (mode) {
+            case "mapped", "delegated", "placeholder" -> Set.copyOf(mapping.keySet());
+            default -> Set.of();
+        };
         bridge = new CombatBridge(getServer().getServicesManager(), getLogger(), mode,
-                getConfig().getString("combat-provider", ""), Map.copyOf(mapping));
+                getConfig().getString("combat-provider", ""), Map.copyOf(mapping), getServer());
+        if (bridge.placeholders() != null)
+            getServer().getPluginManager().registerEvents(bridge.placeholders(), this);
         getServer().getPluginManager().registerEvents(bridge, this);
         library = PlaybackLibrary.capture(getServer().getMinecraftVersion(),
                 getConfig().getString("resource-pack.sha1", "").trim());

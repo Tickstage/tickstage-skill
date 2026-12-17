@@ -7,6 +7,8 @@ import dev.tickstage.skill.core.combat.DamagePipeline;
 import dev.tickstage.skill.paper.api.SkillCombatProvider;
 import dev.tickstage.skill.paper.api.SkillCombatProvider.DamageOutcome;
 import dev.tickstage.skill.paper.api.SkillCombatProvider.Outcome;
+import org.bukkit.Server;
+import org.bukkit.plugin.PluginManager;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.RegisteredServiceProvider;
 import org.bukkit.plugin.ServicePriority;
@@ -96,6 +98,33 @@ class CombatBridgeTest {
         assertEquals(request, paper.getFirst());
         assertEquals(25, paper.getLast().amount());
         assertEquals(2, paper.size());
+    }
+
+    @Test void placeholderModeRequiresMappingsAndNeverCommitsWithoutItsPlugin() {
+        var logger = Logger.getAnonymousLogger();
+        logger.setLevel(Level.OFF);
+        var plugins = (PluginManager) Proxy.newProxyInstance(PluginManager.class.getClassLoader(),
+                new Class<?>[]{PluginManager.class}, (proxy, method, args) -> {
+                    assertEquals("getPlugin", method.getName());
+                    assertEquals("PlaceholderAPI", args[0]);
+                    return null;
+                });
+        var server = (Server) Proxy.newProxyInstance(Server.class.getClassLoader(),
+                new Class<?>[]{Server.class}, (proxy, method, args) -> {
+                    assertEquals("getPluginManager", method.getName());
+                    return plugins;
+                });
+        assertThrows(IllegalArgumentException.class,
+                () -> new CombatBridge(services, logger, "placeholder", "", Map.of(), server));
+        var bridge = new CombatBridge(services, logger, "placeholder", "",
+                Map.of("attack", "%stats_attack%"), server);
+        assertFalse(bridge.available());
+        assertFalse(bridge.delegated());
+        assertThrows(IllegalStateException.class, () -> pipeline(bridge).apply(request));
+        assertTrue(paper.isEmpty());
+        assertEquals(0, scans);
+        bridge.close();
+        assertFalse(bridge.available());
     }
 
     @Test void mappedReadsLiveKeysAndCommitsResolvedAmountToPaperOnly() {
