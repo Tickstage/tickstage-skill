@@ -182,7 +182,7 @@ final class EffectExecutor {
                     case ORIGIN -> origin;
                     case POINT -> throw new IllegalStateException("Point FX requires a ground anchor");
                 };
-                world.fx(fx, origin, anchor);
+                world.fx(fx, caster, origin, anchor);
             } catch (RuntimeException error) {
                 report(error);
             }

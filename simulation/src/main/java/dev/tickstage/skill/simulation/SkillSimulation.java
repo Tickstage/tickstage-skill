@@ -17,6 +17,7 @@ import dev.tickstage.skill.core.resource.ResourceDefinition;
 import dev.tickstage.skill.core.resource.ResourcePool;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -34,6 +35,8 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
     public record Hit(long tick, DamageRequest request, double healthLost) {}
     public record Heal(long tick, UUID source, UUID recipient, double requested, double restored) {}
     public record Fx(long tick, String id, UUID from, UUID target) {}
+    /** A one-shot play, or a start/stop pair sharing one instance number. Fixed points have no entity anchor. */
+    public record Cue(long tick, String id, long instance, String phase, UUID caster, UUID anchor, Vec3 position) {}
     public record Boundary(long tick, UUID caster, UUID center, GroundPoint point,
                            AreaShape shape) {}
     public record PointFx(long tick, String id, UUID caster, GroundPoint point, boolean hold) {}
@@ -82,7 +85,11 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
 
     /** Use the built-in mitigation and critical hit rules with repeatable rolls. */
     public static SkillSimulation builtin(long seed) {
-        return new SkillSimulation(new java.util.Random(seed), Map.of());
+        return builtin(seed, Map.of());
+    }
+
+    public static SkillSimulation builtin(long seed, Map<String, ResourceDefinition> resources) {
+        return new SkillSimulation(new java.util.Random(seed), resources);
     }
 
     private SkillSimulation(java.util.Random rolls, Map<String, ResourceDefinition> resources) {
@@ -102,6 +109,9 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
     private final List<Hit> hits = new ArrayList<>();
     private final List<Heal> heals = new ArrayList<>();
     private final List<Fx> effects = new ArrayList<>();
+    private final List<Cue> cues = new ArrayList<>();
+    private final Map<UUID, Cue> held = new LinkedHashMap<>();
+    private long nextInstance;
     private final List<Boundary> boundaries = new ArrayList<>();
     private final List<PointFx> pointEffects = new ArrayList<>();
     private static final UUID WORLD = new UUID(1, 0);
@@ -134,6 +144,8 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
     public List<Hit> hits() { return List.copyOf(hits); }
     public List<Heal> heals() { return List.copyOf(heals); }
     public List<Fx> effects() { return List.copyOf(effects); }
+    /** Replay events in execution order. Sampled zone outlines are reported separately by boundaries(). */
+    public List<Cue> cues() { return List.copyOf(cues); }
     public List<Failure> errors() { return List.copyOf(errors); }
 
     public void advance(int ticks) {
@@ -166,6 +178,7 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
 
     public void remove(UUID id) {
         engine.forget(id);
+        stopAnchored(id);
         Actor removed = actors.remove(id);
         if (removed == null || index == null) return;
         // Avoid repeatedly rebuilding the index as actors join and leave near the threshold.
@@ -198,6 +211,9 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
         if (index != null) index.move(actor, actor.position, next);
         actor.position = next;
     }
+
+    /** Current coordinates, including those of a dead actor until explicitly removed. */
+    public Vec3 position(UUID actor) { return point(actor); }
 
     public double health(UUID id) {
         return actor(id).health;
@@ -264,9 +280,9 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
     }
 
     @Override public UUID pointFx(Action.Fx effect, UUID caster, GroundPoint point, boolean hold) {
-        if (pointActive(caster, point))
-            pointEffects.add(new PointFx(engine.currentTick(), effect.id(), caster, point, hold));
-        return null;
+        if (!pointActive(caster, point)) return null;
+        pointEffects.add(new PointFx(engine.currentTick(), effect.id(), caster, point, hold));
+        return cue(effect.id(), caster, null, point.position(), hold);
     }
 
     public SimulationProjectiles projectileWorld() { return projectileWorld; }
@@ -345,13 +361,60 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
         target.health = Math.max(0, before - request.amount());
         double loss = before - target.health;
         hits.add(new Hit(engine.currentTick(), request, loss));
-        if (target.health == 0) engine.detach(request.target());
+        if (target.health == 0) {
+            engine.detach(request.target());
+            stopAnchored(request.target());
+        }
         return new DamageResult(DamageResult.Outcome.APPLIED, loss);
     }
 
     @Override
     public void fx(String id, UUID from, UUID target) {
-        effects.add(new Fx(engine.currentTick(), id, from, target));
+        entityFx(id, from, from, target, false);
+    }
+
+    @Override
+    public void fx(Action.Fx effect, UUID caster, UUID from, UUID target) {
+        entityFx(effect.id(), caster, from, target, false);
+    }
+
+    @Override
+    public UUID startPreparationFx(Action.Fx effect, UUID caster, UUID anchor) {
+        return entityFx(effect.id(), caster, caster, anchor, true);
+    }
+
+    private UUID entityFx(String id, UUID caster, UUID from, UUID anchor, boolean hold) {
+        effects.add(new Fx(engine.currentTick(), id, from, anchor));
+        return cue(id, caster, anchor, position(anchor), hold);
+    }
+
+    private UUID cue(String id, UUID caster, UUID anchor, Vec3 position, boolean hold) {
+        var event = new Cue(engine.currentTick(), id, ++nextInstance, hold ? "start" : "play", caster, anchor, position);
+        cues.add(event);
+        if (!hold) return null;
+        var handle = new UUID(2, event.instance());
+        held.put(handle, event);
+        return handle;
+    }
+
+    @Override
+    public void stopPreparationFx(UUID instance) {
+        var start = held.remove(instance);
+        if (start != null) stop(start);
+    }
+
+    // Another actor may still be winding up a skill anchored to the departing target.
+    private void stopAnchored(UUID actor) {
+        held.values().removeIf(start -> {
+            if (!actor.equals(start.anchor())) return false;
+            stop(start);
+            return true;
+        });
+    }
+
+    private void stop(Cue start) {
+        var position = start.anchor() == null ? start.position() : position(start.anchor());
+        cues.add(new Cue(engine.currentTick(), start.id(), start.instance(), "stop", start.caster(), start.anchor(), position));
     }
 
     @Override
@@ -362,6 +425,8 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
     @Override
     public void close() {
         engine.close();
+        held.values().forEach(this::stop);
+        held.clear();
         extensions.clear();
     }
 }

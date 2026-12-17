@@ -107,6 +107,11 @@ public interface CombatWorld {
         fx(effect.id(), from, target);
     }
 
+    /** The original caster can differ from the last bounce or area origin. */
+    default void fx(Action.Fx effect, UUID caster, UUID from, UUID target) {
+        fx(effect, from, target);
+    }
+
     void fx(String id, UUID from, UUID target);
 
     /** A null handle denotes a one-shot or unavailable visual. Never return a live game object. */
