@@ -23,6 +23,11 @@
       <version>${project.version}</version>
     </dependency>
     <dependency>
+      <groupId>dev.tickstage.skill</groupId>
+      <artifactId>skill-fx-runtime</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <dependency>
       <groupId>com.google.code.gson</groupId>
       <artifactId>gson</artifactId>
       <version>2.11.0</version>
@@ -59,6 +64,9 @@
                   <zipfileset src="${dev.tickstage.skill:skill-compiler:jar}" includes="dev/**"/>
                   <zipfileset src="${dev.tickstage.skill:skill-fx-format:jar}"
                               includes="studio/fx/player/format/**,META-INF/LICENSE-TickstageFX.txt"/>
+                  <!-- Playback lifecycle only. Bukkit and the game adapter stay out of offline builds. -->
+                  <zipfileset src="${dev.tickstage.skill:skill-fx-runtime:jar}"
+                              includes="studio/fx/player/runtime/**"/>
                   <zipfileset src="${com.google.code.gson:gson:jar}"
                               includes="com/google/gson/**,META-INF/maven/com.google.code.gson/gson/**"/>
                   <zipfileset src="${org.yaml:snakeyaml:jar}"
