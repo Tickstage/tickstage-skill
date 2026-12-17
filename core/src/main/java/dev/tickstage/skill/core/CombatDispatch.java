@@ -12,6 +12,10 @@ import java.util.UUID;
 final class CombatDispatch {
     private final Set<UUID> removed = new HashSet<>();
     private int depth;
+    private boolean closed;
+
+    void close() { closed = true; }
+    boolean closed() { return closed; }
 
     boolean busy() { return depth != 0; }
 
@@ -23,9 +27,9 @@ final class CombatDispatch {
 
     void detach(UUID actor) { removed.add(actor); }
 
-    boolean current(UUID actor) { return removed.isEmpty() || !removed.contains(actor); }
+    boolean current(UUID actor) { return !closed && (removed.isEmpty() || !removed.contains(actor)); }
 
     boolean current(UUID caster, UUID origin, UUID target) {
-        return removed.isEmpty() || !removed.contains(caster) && !removed.contains(origin) && !removed.contains(target);
+        return !closed && (removed.isEmpty() || !removed.contains(caster) && !removed.contains(origin) && !removed.contains(target));
     }
 }

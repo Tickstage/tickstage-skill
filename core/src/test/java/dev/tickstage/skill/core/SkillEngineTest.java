@@ -266,6 +266,17 @@ class SkillEngineTest {
         }
     }
 
+    @Test void detachingDuringDamageResolutionPreventsTheCommit() {
+        world.duringResolution = () -> engine.detach(B);
+        assertEquals(ACCEPTED, engine.cast(A, B, skill(0, 0, HIT, FLASH)));
+        assertTrue(world.hits.isEmpty());
+        assertTrue(world.targets.isEmpty());
+        world.duringResolution = () -> {};
+        assertEquals(ACCEPTED, engine.cast(A, B, skill(0, 0, HIT)));
+        assertEquals(1, world.hits.size());
+        idle();
+    }
+
     @Test void zeroDamageDoesNotFireWorldDamageCallback() {
         var damage = new Action.Damage(Formula.compile("0"), "magic");
         engine.cast(A, B, skill(0, 0, damage, FLASH));
@@ -517,6 +528,15 @@ class SkillEngineTest {
         double distance;
         boolean failFx;
         Runnable afterHit = () -> {};
+        Runnable duringResolution = () -> {};
+
+        @Override public dev.tickstage.skill.core.combat.DamagePipeline damagePipeline(
+                dev.tickstage.skill.core.combat.Attributes attributes) {
+            return new dev.tickstage.skill.core.combat.DamagePipeline(request -> {
+                duringResolution.run();
+                return request.amount();
+            }, this::damage);
+        }
 
         public boolean active(UUID actor) { return !dead.contains(actor); }
         public boolean canTarget(UUID caster, UUID from, UUID target, double range) { return distance <= range; }

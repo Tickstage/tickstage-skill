@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.Objects;
 import java.util.function.DoubleSupplier;
+import java.util.function.BooleanSupplier;
 
 /** Resolves an amount before handing the hit to exactly one damage backend. */
 public final class DamagePipeline {
@@ -59,9 +60,15 @@ public final class DamagePipeline {
 
     /** No fallback or retry, even if the backend throws or returns UNKNOWN. */
     public DamageResult apply(DamageRequest request) {
+        return apply(request, () -> true);
+    }
+
+    /** Resolver reads may dispatch external callbacks that invalidate this hit. */
+    public DamageResult apply(DamageRequest request, BooleanSupplier current) {
         Objects.requireNonNull(request);
         double amount = resolver.resolve(request);
         if (amount == 0) return new DamageResult(DamageResult.Outcome.IMMUNE, 0);
+        if (!current.getAsBoolean()) return new DamageResult(DamageResult.Outcome.CANCELLED, 0);
         var resolved = amount == request.amount() ? request : new DamageRequest(
                 request.caster(), request.target(), request.skillId(), amount, request.type());
         return Objects.requireNonNull(committer.commit(resolved));

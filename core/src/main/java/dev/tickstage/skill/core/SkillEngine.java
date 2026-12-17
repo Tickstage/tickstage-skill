@@ -1,7 +1,7 @@
 package dev.tickstage.skill.core;
 
 import dev.tickstage.skill.core.combat.Attributes;
-import dev.tickstage.skill.core.combat.DamagePipeline;
+import dev.tickstage.skill.core.EffectExecutor.Power;
 import dev.tickstage.skill.core.combat.Modifier;
 import dev.tickstage.skill.core.status.StatusEngine;
 import dev.tickstage.skill.core.status.StatusInstance;
@@ -32,16 +32,10 @@ import java.util.UUID;
  * Each caster owns at most one cast, with at most one scheduled continuation.
  */
 public final class SkillEngine implements AutoCloseable {
-    /** Shared by ordinary casts. Detached effects retain just the two release parameters. */
-    private record Power(int level, double scale) {
-        static final Power BASE = new Power(1, 1);
-    }
-
     private final CombatWorld world;
     private final Reservations reservations;
     private final Attributes attributes;
-    private final Formula.Context values;
-    private final DamagePipeline damage;
+    private final EffectExecutor effects;
     private final ResourcePort resources;
     private final ProjectileWorld space;
     private final ProjectileEngine flights;
@@ -56,7 +50,6 @@ public final class SkillEngine implements AutoCloseable {
     private final Cooldowns cooldowns = new Cooldowns();
     private long now;
     private int pending;
-    private boolean closed;
     private final CombatDispatch dispatch = new CombatDispatch();
 
     public SkillEngine(CombatWorld world) {
@@ -72,15 +65,8 @@ public final class SkillEngine implements AutoCloseable {
         this.resources = Objects.requireNonNull(resources);
         this.world = Objects.requireNonNull(world);
         attributes = new Attributes(world::attribute);
-        values = new Formula.Context() {
-            @Override public double get(UUID actor, String key) { return attributes.get(actor, key); }
-            @Override public double resource(UUID actor, String id) { return balance(actor, id); }
-            @Override public int stacks(UUID source, UUID target, String id) {
-                return statuses.stacks(source, target, id);
-            }
-        };
-        damage = Objects.requireNonNull(world.damagePipeline(attributes));
         motions = new MotionEngine(world.motionWorld());
+        effects = new EffectExecutor(world, dispatch, attributes, resources, statuses, motions, this::rooted, this::currentTick);
         zones = new ZoneEngine(world, zoneEffects(Power.BASE, AreaTarget.ENEMIES, null));
         space = world.projectileWorld();
         flights = space == null ? null : new ProjectileEngine(space, this::projectileContact);
@@ -119,7 +105,7 @@ public final class SkillEngine implements AutoCloseable {
 
     /** Explicit host control. Detonation callbacks cannot recursively end another zone. */
     public boolean endZone(UUID actor, String key, boolean expire) {
-        if (closed || dispatch.busy()) return false;
+        if (dispatch.closed() || dispatch.busy()) return false;
         dispatch.enter();
         try {
             return zones.end(actor, key, expire);
@@ -151,13 +137,13 @@ public final class SkillEngine implements AutoCloseable {
 
     /** Cast at a specific surface without rotating the caster. The host still verifies reachability. */
     public CastResult castAt(UUID caster, GroundPoint point, Skill skill, int level) {
-        if (closed) return CastResult.CLOSED;
+        if (dispatch.closed()) return CastResult.CLOSED;
         if (point == null || !skill.pointTarget()) return CastResult.INVALID_TARGET;
         return begin(caster, null, point, skill, level);
     }
 
     private CastResult begin(UUID caster, UUID target, GroundPoint point, Skill skill, int level) {
-        if (closed) return CastResult.CLOSED;
+        if (dispatch.closed()) return CastResult.CLOSED;
         Objects.requireNonNull(skill);
         if (level < 1 || level > skill.maxLevel())
             throw new IllegalArgumentException("Expected level in 1.." + skill.maxLevel());
@@ -204,7 +190,7 @@ public final class SkillEngine implements AutoCloseable {
 
     /** Early input leaves the scheduled automatic release intact. */
     public CastResult release(UUID caster) {
-        if (closed) return CastResult.CLOSED;
+        if (dispatch.closed()) return CastResult.CLOSED;
         if (dispatch.busy()) return CastResult.BUSY;
         long held = chargeTicks(caster);
         if (held < 0) return CastResult.NOT_CHARGING;
@@ -220,7 +206,7 @@ public final class SkillEngine implements AutoCloseable {
     }
 
     public void tick() {
-        if (closed || dispatch.busy()) return;
+        if (dispatch.closed() || dispatch.busy()) return;
         dispatch.enter();
         try {
             cooldowns.expire(++now);
@@ -236,7 +222,7 @@ public final class SkillEngine implements AutoCloseable {
             if (flights != null) flights.tick();
             var due = schedule.get(now);
             // A callback can remove other entries, including all remaining work.
-            while (!closed && due != null && !due.isEmpty()) {
+            while (!dispatch.closed() && due != null && !due.isEmpty()) {
                 Cast cast = due.removeFirst();
                 pending--;
                 cast.due = 0;
@@ -288,8 +274,8 @@ public final class SkillEngine implements AutoCloseable {
 
     @Override
     public void close() {
-        if (closed) return;
-        closed = true;
+        if (dispatch.closed()) return;
+        dispatch.close();
         // Stopping a visual may dispatch a synchronous host callback.
         for (Cast cast : List.copyOf(active.values())) finish(cast);
         schedule.clear();
@@ -400,7 +386,7 @@ public final class SkillEngine implements AutoCloseable {
                         cast.scheduleAfter(charge.maxTicks());
                         return CastResult.ACCEPTED;
                     }
-                    cast.power = new Power(cast.power.level, charge.scale(now - cast.chargeStart));
+                    cast.power = new Power(cast.power.level(), charge.scale(now - cast.chargeStart));
                 }
                 cast.released = true;
                 cooldowns.start(cast.caster, RECOVERY, now, cast.skill.recoveryTicks());
@@ -450,16 +436,7 @@ public final class SkillEngine implements AutoCloseable {
         }
 
         @Override public void damage(StatusInstance status, Action.Damage effect, boolean periodic) {
-            UUID owner = status.source(), target = status.target();
-            String id = status.definition().id();
-            if (!world.active(owner) || !world.active(target)) {
-                statuses.remove(owner, target, id);
-                return;
-            }
-            double amount = effect.amount().evaluateWith(values, owner, target);
-            if (periodic) amount *= status.stacks();
-            if (amount > 0 && statuses.current(status))
-                damage.apply(new DamageRequest(owner, target, id, amount, effect.type()));
+            effects.statusDamage(status, effect, periodic);
         }
 
         @Override public void onError(StatusInstance status, RuntimeException error) {
@@ -484,7 +461,7 @@ public final class SkillEngine implements AutoCloseable {
         }
     }
 
-    private final class Cast {
+    private final class Cast implements EffectExecutor.Source {
         final UUID caster;
         final UUID target;
         final Skill skill;
@@ -536,7 +513,9 @@ public final class SkillEngine implements AutoCloseable {
             }
         }
 
-        boolean running() {
+        @Override public boolean permitsHealing() { return !skill.allyTarget() || canAssist(); }
+
+        @Override public boolean running() {
             return active.get(caster) == this;
         }
 
@@ -589,10 +568,8 @@ public final class SkillEngine implements AutoCloseable {
                         for (var victim : targets) {
                             if (!alive(caster)) return;
                             if (!alive(victim)) continue;
-                            for (var effect : area.effects()) {
-                                immediate(effect, caster, center, victim, skill.id(), this, power, area.target(), point);
-                                if (!alive(victim) || !alive(caster)) break;
-                            }
+                            effects.batch(caster, center, victim, skill.id(), this, power, area.target(), point)
+                                    .run(area.effects());
                         }
                     }
                     case Action.Repeat repeat -> {
@@ -658,8 +635,8 @@ public final class SkillEngine implements AutoCloseable {
             } else if (aim != null && action instanceof Action.Motion move) {
                 if (rooted(caster) || !motions.startDash(caster, aim.direction(), move.spec())) return false;
             } else {
-                immediate(action, caster, from, current, skill.id(), this, power,
-                        skill.allyTarget() ? AreaTarget.ALLIES : null, point);
+                effects.batch(caster, from, current, skill.id(), this, power,
+                        skill.allyTarget() ? AreaTarget.ALLIES : null, point).apply(action);
             }
             return alive(caster) && (skill.needsNoEntity() || alive(current));
         }
@@ -667,12 +644,9 @@ public final class SkillEngine implements AutoCloseable {
 
     // Capture release power without retaining a completed Cast or its scheduled actions.
     private ZoneEngine.Listener zoneEffects(Power power, AreaTarget selection, GroundPoint point) {
-        return (zoneId, caster, target, center, skillId, effects) -> {
-            for (var effect : effects) {
-                if (!zones.current(zoneId) || !world.active(caster) || !world.active(target)
-                        || !dispatch.current(caster, center, target)) break;
-                immediate(effect, caster, center, target, skillId, null, power, selection, point);
-            }
+        return (zoneId, caster, target, center, skillId, actions) -> {
+            if (zones.current(zoneId))
+                effects.batch(caster, center, target, skillId, null, power, selection, point).run(actions);
         };
     }
 
@@ -692,97 +666,7 @@ public final class SkillEngine implements AutoCloseable {
             direction = end.get().subtract(origin);
             if (direction.length() == 0) return;
         }
-        flights.launch(owner, primary, origin, direction, shot.spec(), (source, victim) -> {
-            for (var effect : shot.onHit()) {
-                if (closed || !world.active(source) || !world.active(victim) || !dispatch.current(source, source, victim)) break;
-                immediate(effect, source, source, victim, skillId, null, power, null, null);
-            }
-        });
-    }
-
-    private boolean valid(Cast parent, UUID caster, UUID from, UUID target) {
-        return !closed && (parent == null || parent.running()) && dispatch.current(caster, from, target);
-    }
-
-    private void immediate(Action action, UUID caster, UUID from, UUID target, String id, Cast parent,
-                           Power power, AreaTarget selection, GroundPoint point) {
-        boolean friendly = selection == AreaTarget.ALLIES || selection == AreaTarget.PARTY;
-        if (friendly && !selection.permits(world.areas(), caster, target)) return;
-        if (!valid(parent, caster, from, target)) return;
-        switch (action) {
-            case Action.Branch branch -> {
-                boolean taken = branch.condition().test(values, caster, target, power.level);
-                for (Action effect : taken ? branch.thenActions() : branch.elseActions()) {
-                    if (closed || !world.active(caster) || !world.active(target)) break;
-                    if (!valid(parent, caster, from, target)) break;
-                    immediate(effect, caster, from, target, id, parent, power, selection, point);
-                }
-            }
-            case Action.Damage hit -> {
-                double amount = hit.amount().evaluateWith(values, caster, target, power.level) * power.scale;
-                if (amount <= 0 || closed || !world.active(caster) || !world.active(target)) return;
-                if (!valid(parent, caster, from, target)) return;
-                var result = damage.apply(new DamageRequest(caster, target, id, amount, hit.type()));
-                if (result.outcome() != DamageResult.Outcome.APPLIED || result.healthLost() <= 0) return;
-                if (closed || !world.active(caster) || parent != null && !parent.running()) return;
-                if (hit.lifeSteal() > 0) world.heal(caster, caster, result.healthLost() * hit.lifeSteal());
-                for (var effect : hit.onDamage()) {
-                    if (closed || !world.active(caster) || !world.active(target)) break;
-                    if (!valid(parent, caster, from, target)) break;
-                    immediate(effect, caster, from, target, id, parent, power, selection, point);
-                }
-            }
-            case Action.Extension actionExtension -> {
-                try {
-                    var signature = actionExtension.signature();
-                    if (!world.extensionAvailable(signature)) return;
-                    Map<String, Double> args = actionExtension.args().isEmpty() ? Map.of() : new HashMap<>();
-                    for (var arg : actionExtension.args().entrySet()) {
-                        if (!valid(parent, caster, from, target)) return;
-                        args.put(arg.getKey(), arg.getValue().number(values, caster, target, power.level));
-                    }
-                    if (!world.active(caster) || !world.active(target) || !valid(parent, caster, from, target)) return;
-                    world.extension(new ExtensionCall(signature, caster, from, target, id, now, power.level,
-                            power.scale, args, actionExtension.options(), point));
-                } catch (RuntimeException error) {
-                    report(caster, id, error);
-                }
-            }
-            case Action.Heal heal -> {
-                double amount = heal.amount().evaluateWith(values, caster, target, power.level) * power.scale;
-                if (amount > 0 && !closed && (parent == null || parent.running())
-                        && (!friendly || selection.permits(world.areas(), caster, target))
-                        && (parent == null || !parent.skill.allyTarget() || parent.canAssist())
-                        && valid(parent, caster, from, target))
-                    world.heal(caster, heal.self() ? caster : target, amount);
-            }
-            case Action.Motion move -> {
-                UUID mover = move.spec().kind() == MotionSpec.Kind.DASH ? caster : target;
-                if (!rooted(mover)) motions.start(caster, target, move.spec());
-            }
-            case Action.Resource resource -> resources.add(resource.self() ? caster : target,
-                    resource.id(), resource.delta(), now);
-            case Action.Status s -> statuses.apply(caster, s.self() ? caster : target, s.definition(), s.stacks());
-            case Action.RemoveStatus s -> statuses.remove(caster, s.self() ? caster : target, s.id());
-            case Action.Fx fx -> {
-                try {
-                    if (point != null && (fx.at() == Action.Fx.Anchor.POINT
-                            || fx.at() == Action.Fx.Anchor.ORIGIN && target != null)) {
-                        world.pointFx(fx, caster, point, false);
-                        return;
-                    }
-                    UUID anchor = switch (fx.at()) {
-                        case CASTER -> caster;
-                        case TARGET -> target;
-                        case ORIGIN -> from;
-                        case POINT -> throw new IllegalStateException("Point FX requires a ground anchor");
-                    };
-                    world.fx(fx, from, anchor);
-                } catch (RuntimeException error) {
-                    report(caster, id, error);
-                }
-            }
-            default -> throw new IllegalArgumentException("Unsupported effect: " + action);
-        }
+        flights.launch(owner, primary, origin, direction, shot.spec(), (source, victim) ->
+                effects.batch(source, source, victim, skillId, null, power, null, null).run(shot.onHit()));
     }
 }
