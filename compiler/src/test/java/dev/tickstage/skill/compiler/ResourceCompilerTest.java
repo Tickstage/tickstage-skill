@@ -24,6 +24,30 @@ class ResourceCompilerTest {
         assertTrue(definitions.compile("resources.yml", "{}").isEmpty());
     }
 
+    @Test void resourceNamesAreOptionalAndKeepTheResourceId() {
+        var label = "🔥".repeat(16);
+        var resources = definitions.compile("resources.yml", """
+                mana: {max: 100}
+                emberblade:heat: {max: 100, name: 热量, initial: 20}
+                rage: {name: '%s', max: 20}
+                """.formatted(label));
+        assertNull(new ResourceDefinition(100, 100, 0).name());
+        assertNull(resources.get("mana").name());
+        assertEquals(new ResourceDefinition(100, 20, 0, "热量"), resources.get("emberblade:heat"));
+        assertEquals(label, resources.get("rage").name());
+    }
+
+    @Test void invalidDisplayNamesFailAtTheirSourceAndInDirectConstruction() {
+        for (var label : List.of("", "  ", "\u3000", "\u00a0", "a\nb", "a\u0080b", "a".repeat(33), "🔥".repeat(16) + "a"))
+            assertThrows(IllegalArgumentException.class, () -> new ResourceDefinition(10, 10, 0, label));
+        for (var name : List.of("''", "'  '", "'\u00a0'", "\"a\\nb\"", "\"a\\u007fb\"", "\"a\\u0080b\"",
+                "'" + "🔥".repeat(16) + "a'", "null", "true", "42", "{}", "[]", "Heat, name: Flame")) {
+            var error = assertThrows(IllegalArgumentException.class,
+                    () -> definitions.compile("r.yml", "sword:rage: {max: 20, name: " + name + "}"), name);
+            assertTrue(error.getMessage().contains("$.sword:rage.name:"), error.getMessage());
+        }
+    }
+
     @Test void bindsCostAndResourceActionsAcrossScopes() {
         var skill = skills.compile("heal.yml", """
                 id: heal

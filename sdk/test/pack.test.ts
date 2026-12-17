@@ -114,7 +114,7 @@ test("Emberblade generates a standalone loop and never overwrites existing outpu
   const stoke = read("fragments/emberblade~stoke");
   assert.deepEqual(skill("kindle").release, [{ use: stoke.id }]);
   assert.deepEqual(skill("cleave").release[0].area.effects[0].damage.onDamage, [{ use: stoke.id }]);
-  assert.deepEqual(read("resources"), { "emberblade:heat": { max: 100, initial: 20, regenPerSecond: 0 } });
+  assert.deepEqual(read("resources"), { "emberblade:heat": { name: "热量", max: 100, initial: 20, regenPerSecond: 0 } });
   assert.deepEqual(stoke.effects[1].resource, { id: "emberblade:heat", add: 10 });
   const burst = read("fragments/emberblade~burst");
   assert.deepEqual(skill("rupture").release, [{ use: burst.id }]);

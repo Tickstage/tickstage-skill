@@ -41,6 +41,20 @@ test("resource pools support empty and default configurations and enforce balanc
   assert.throws(() => serializeResources({ "Bad Key": { max: 5 } }));
 });
 
+test("resource names preserve the identifier and count UTF-16 units", () => {
+  for (const name of ["热量", "a".repeat(32), "🔥".repeat(16)]) {
+    const pools = { "emberblade:heat": { max: 100, name } };
+    assert.deepEqual(JSON.parse(serializeResources(pools)), pools);
+  }
+  for (const name of ["", " ", "\u3000", "\u00a0", "a\nb", "a\u007fb", "a\u0080b", "a".repeat(33), "🔥".repeat(16) + "a"]) {
+    assert.throws(() => defineResources({ heat: { name, max: 100 } }), /resource name/);
+  }
+  for (const name of [false, 123, null, []]) {
+    // @ts-expect-error untyped clients may still supply a non-string name
+    assert.throws(() => serializeResources({ heat: { name, max: 100 } }), /resource name/);
+  }
+});
+
 test("effect anchors are opt-in and the short form remains unchanged", () => {
   assert.deepEqual(fx("spark"), { fx: "spark" });
   for (const at of ["origin", "caster", "target"] as const) {

@@ -11,13 +11,19 @@ public final class ResourceCompiler {
         var entries = YamlValue.parse(sourceName, yaml).fields(SkillCompiler::identifier).values();
         Map<String, ResourceDefinition> definitions = new LinkedHashMap<>();
         entries.forEach((id, body) -> {
-            var fields = body.fields("max", "initial", "regenPerSecond");
+            var fields = body.fields("max", "initial", "regenPerSecond", "name");
             var max = amount(fields.require("max"), false);
             var initial = fields.get("initial") == null ? max : amount(fields.get("initial"), true);
             if (initial.compareTo(max) > 0) throw fields.get("initial").error("initial exceeds max");
             var regen = fields.get("regenPerSecond");
-            definitions.put(id, new ResourceDefinition(max.doubleValue(), initial.doubleValue(),
-                    regen == null ? 0 : amount(regen, true).doubleValue()));
+            double rate = regen == null ? 0 : amount(regen, true).doubleValue();
+            var name = fields.get("name");
+            String display = name == null ? null : name.string();
+            try {
+                definitions.put(id, new ResourceDefinition(max.doubleValue(), initial.doubleValue(), rate, display));
+            } catch (IllegalArgumentException error) {
+                throw (name == null ? body : name).error(error.getMessage());
+            }
         });
         return Map.copyOf(definitions);
     }

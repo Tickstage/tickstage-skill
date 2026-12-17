@@ -44,8 +44,11 @@ export function defineStatus(definition: StatusDefinition): StatusDefinition {
 }
 
 export function defineResources(resources: Resources): Resources {
-  for (const [id, { max, initial = max, regenPerSecond = 0 }] of Object.entries(resources)) {
+  for (const [id, { name, max, initial = max, regenPerSecond = 0 }] of Object.entries(resources)) {
     identifier(id);
+    if (name !== undefined && (typeof name !== "string" || name.length > 32 || /^\p{Z}*$/u.test(name) || /\p{Cc}/u.test(name))) {
+      throw new RangeError("Expected a nonblank resource name of at most 32 UTF-16 units without controls for " + id);
+    }
     if (!Number.isFinite(max) || max <= 0) throw new RangeError(`Expected positive finite max for ${id}`);
     if (!Number.isFinite(initial) || initial < 0 || initial > max) {
       throw new RangeError(`Expected initial in [0, max] for ${id}`);

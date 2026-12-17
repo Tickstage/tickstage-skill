@@ -38,7 +38,7 @@ test("the Java checker links generated skills, statuses, resources, passives, co
   write("statuses/frost_bind.yml", serializeStatus({ id: "frost_bind", duration: "8t", controls: ["root"] }));
   write("statuses/fire.yml", serializeStatus({ id: "fire:ember", duration: "1s" }));
   const pools = defineResources({
-    mana: { max: 100, initial: 60, regenPerSecond: 2.5 }, rage: { max: 20 }, "core:rage": { max: 30 },
+    mana: { max: 100, initial: 60, regenPerSecond: 2.5 }, rage: { max: 20 }, "core:rage": { name: "🔥".repeat(16), max: 30 },
   });
   const resources = write("resources.yml", serializeResources(pools));
   function check(...files: string[]) {
@@ -294,6 +294,11 @@ test("the Java checker links generated skills, statuses, resources, passives, co
   const overBudget = check(drainFile);
   assert.equal(overBudget.status, 1);
   assert.match(overBudget.stderr, /消耗超过资源上限 rage/);
+
+  write("resources.yml", JSON.stringify({ ...pools, mana: { max: 100, name: "🔥".repeat(16) + "a" } }));
+  const badName = check(drainFile);
+  assert.equal(badName.status, 1);
+  assert.match(badName.stderr, /resources\.yml:.*\$\.mana\.name/);
 
   write("resources.yml", JSON.stringify({ ...pools, mana: { max: 100, initial: 101 } }));
   const badResource = check(drainFile);

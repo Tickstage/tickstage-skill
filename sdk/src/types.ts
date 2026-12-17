@@ -182,6 +182,8 @@ export interface StatusDefinition {
 }
 
 export interface ResourceDefinition {
+  /** Optional nonblank display name, at most 32 UTF-16 units without control characters. */
+  name?: string;
   max: number;
   initial?: number;
   regenPerSecond?: number;
