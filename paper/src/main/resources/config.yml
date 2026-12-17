@@ -1,4 +1,15 @@
-# vanilla 直接向游戏提交公式结果。internal 先计算技能属性的暴击、穿透、防御与减伤。
-# 两种模式均保留游戏的伤害事件及其后续处理。外部插件已处理这些属性时应选 vanilla。
-# 更改此项后重启服务器。/tskill reload 仅重载技能内容。
+# 更改后重启服务器。/tskill reload 只更新技能、状态与输入绑定。
+# vanilla   将公式结果交给游戏处理，保留原版伤害事件。
+# internal  先应用内置暴击、穿透、防御与减伤，再交给游戏处理。
+# mapped    从指定服务读取映射属性，使用 internal 的结算流程。
+# delegated 只向指定服务提交一次基础伤害，由服务负责结算与游戏事件。
+# 选择 mapped 时确保同一套属性不会被其他伤害监听器重复计算。
 damage-mode: vanilla
+
+# 外部模式需要第三方插件注册 SkillCombatProvider。填写其 id，未就绪时暂停施法。
+combat-provider: ""
+attribute-mapping: {}
+# 将上面的空映射替换为实际服务提供的属性键，例如
+# attribute-mapping:
+#   attack: physicalAttack
+#   magic_defense: magicDefense

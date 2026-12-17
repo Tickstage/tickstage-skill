@@ -32,13 +32,13 @@ final class PaperCombatWorld implements CombatWorld {
         return ATTRIBUTES.contains(name) || DamagePipeline.DEFAULTS.containsKey(name);
     }
 
-    private final boolean builtin;
+    private final CombatBridge bridge;
     private final Server server;
     private final Logger logger;
     private final PaperAreas areas;
 
-    PaperCombatWorld(Server server, Logger logger, boolean builtin) {
-        this.builtin = builtin;
+    PaperCombatWorld(Server server, Logger logger, CombatBridge bridge) {
+        this.bridge = bridge;
         this.server = server;
         this.logger = logger;
         areas = new PaperAreas(server, this);
@@ -113,7 +113,14 @@ final class PaperCombatWorld implements CombatWorld {
     }
 
     @Override
+    public boolean combatAvailable() { return bridge.available(); }
+
+    @Override
     public double attribute(UUID actor, String key) {
+        return bridge.attribute(actor, key, this::localAttribute);
+    }
+
+    private double localAttribute(UUID actor, String key) {
         Double base = DamagePipeline.DEFAULTS.get(key);
         if (base != null) return base;
         var entity = living(actor);
@@ -131,9 +138,7 @@ final class PaperCombatWorld implements CombatWorld {
 
     @Override
     public DamagePipeline damagePipeline(Attributes attributes) {
-        if (!builtin) return CombatWorld.super.damagePipeline(attributes);
-        return new DamagePipeline(DamagePipeline.builtin(attributes,
-                () -> ThreadLocalRandom.current().nextDouble()), this::damage);
+        return bridge.pipeline(attributes, this::damage);
     }
 
     @Override
@@ -151,6 +156,7 @@ final class PaperCombatWorld implements CombatWorld {
         var caster = living(request.caster());
         var victim = living(request.target());
         if (!permitted(caster, victim)) return DamageResult.unknown();
+        if (bridge.delegated()) return bridge.submit(request);
         if (request.amount() > Float.MAX_VALUE) throw new IllegalArgumentException("伤害超过游戏数值范围");
         double before = victim.getHealth();
         if (request.type().equals("magic")) {

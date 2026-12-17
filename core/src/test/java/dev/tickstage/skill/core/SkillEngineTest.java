@@ -190,6 +190,20 @@ class SkillEngineTest {
         idle();
     }
 
+    @Test void providerLossDuringWindupDoesNotChargeOrTriggerCooldown() {
+        var account = new dev.tickstage.skill.core.resource.ResourcePool(java.util.Map.of("mana",
+                new dev.tickstage.skill.core.resource.ResourceDefinition(20, 20, 0)));
+        var guarded = new SkillEngine(world, account);
+        var spell = new Skill("bolt", "Bolt", 8, 1, true, 12, List.of(HIT), java.util.Map.of("mana", 10d));
+        assertEquals(ACCEPTED, guarded.cast(A, B, spell));
+        world.available = false;
+        guarded.tick();
+        assertEquals(COMBAT_UNAVAILABLE, guarded.cast(A, B, spell));
+        assertEquals(0, guarded.cooldownRemaining(A, spell.id()));
+        assertEquals(20, guarded.balance(A, "mana"));
+        assertTrue(world.hits.isEmpty());
+    }
+
     @Test void zeroDamageDoesNotFireWorldDamageCallback() {
         var damage = new Action.Damage(Formula.compile("0"), "magic");
         engine.cast(A, B, skill(0, 0, damage, FLASH));
@@ -246,6 +260,8 @@ class SkillEngineTest {
         final List<UUID> origins = new ArrayList<>(), targets = new ArrayList<>();
         final List<Set<UUID>> exclusions = new ArrayList<>();
         final List<String> errors = new ArrayList<>();
+        boolean available = true;
+        public boolean combatAvailable() { return available; }
         double distance;
         boolean failFx;
         Runnable afterHit = () -> {};

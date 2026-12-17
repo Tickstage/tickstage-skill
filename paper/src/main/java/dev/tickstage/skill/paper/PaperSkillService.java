@@ -39,6 +39,7 @@ final class PaperSkillService implements TickstageSkillApi {
         if (skill == null) return Result.UNKNOWN_SKILL;
         return switch (engine.cast(caster, target, skill)) {
             case ACCEPTED -> Result.ACCEPTED;
+            case COMBAT_UNAVAILABLE -> Result.COMBAT_UNAVAILABLE;
             case BUSY -> Result.BUSY;
             case COOLDOWN -> Result.COOLDOWN;
             case INSUFFICIENT_RESOURCE -> Result.INSUFFICIENT_RESOURCE;

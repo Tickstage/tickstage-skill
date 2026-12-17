@@ -39,6 +39,8 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
     private Set<String> items;
     private SkillEngine engine;
     private PaperSkillService service;
+    private CombatBridge bridge;
+    private Set<String> mapped;
     private BukkitTask ticker;
     private Path directory;
     private Map<String, ResourceDefinition> resources;
@@ -51,7 +53,12 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         static final Catalog EMPTY = new Catalog(Map.of(), InputBindings.EMPTY);
 
         static Catalog load(Path folder, Map<String, ResourceDefinition> resources, Set<String> items) throws IOException {
-            var skills = SkillFiles.load(folder, folder.resolveSibling("statuses"), resources);
+            return load(folder, resources, items, Set.of());
+        }
+
+        static Catalog load(Path folder, Map<String, ResourceDefinition> resources, Set<String> items,
+                            Set<String> mapped) throws IOException {
+            var skills = SkillFiles.load(folder, folder.resolveSibling("statuses"), resources, mapped);
             var bindings = InputBindings.load(folder.resolveSibling("bindings.yml"), skills.keySet(), items);
             return new Catalog(skills, bindings);
         }
@@ -79,19 +86,27 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         }
         if (Files.notExists(directory.resolveSibling("bindings.yml"))) saveResource("bindings.yml", false);
         items = InputBindings.items();
+        saveDefaultConfig();
+        String mode = getConfig().getString("damage-mode", "vanilla");
+        var mapping = new java.util.LinkedHashMap<String, String>();
+        var section = getConfig().getConfigurationSection("attribute-mapping");
+        if (section != null) {
+            for (String key : section.getKeys(false)) {
+                if (!section.isString(key)) throw new IllegalArgumentException("无效的属性映射 " + key);
+                mapping.put(key, section.getString(key));
+            }
+        }
+        mapped = mode.equals("mapped") || mode.equals("delegated") ? Set.copyOf(mapping.keySet()) : Set.of();
+        bridge = new CombatBridge(getServer().getServicesManager(), getLogger(), mode,
+                getConfig().getString("combat-provider", ""), Map.copyOf(mapping));
+        getServer().getPluginManager().registerEvents(bridge, this);
         try {
-            catalog = Catalog.load(directory, resources, items);
+            catalog = Catalog.load(directory, resources, items, mapped);
             getLogger().info("已加载技能 " + catalog.skills().keySet());
         } catch (IOException | RuntimeException error) {
             getLogger().severe("技能加载失败，修复后可执行 /tskill reload。 " + error.getMessage());
         }
-        saveDefaultConfig();
-        boolean builtin = switch (getConfig().getString("damage-mode", "vanilla")) {
-            case "vanilla" -> false;
-            case "internal" -> true;
-            default -> throw new IllegalArgumentException("damage-mode 应为 vanilla 或 internal");
-        };
-        engine = new SkillEngine(new PaperCombatWorld(getServer(), getLogger(), builtin), new ResourcePool(resources));
+        engine = new SkillEngine(new PaperCombatWorld(getServer(), getLogger(), bridge), new ResourcePool(resources));
         service = new PaperSkillService(engine, () -> catalog.skills(), getServer()::isPrimaryThread);
         getServer().getServicesManager().register(TickstageSkillApi.class, service, this, ServicePriority.Normal);
         getServer().getPluginManager().registerEvents(this, this);
@@ -109,6 +124,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         }
         if (ticker != null) ticker.cancel();
         if (engine != null) engine.close();
+        if (bridge != null) bridge.close();
         catalog = Catalog.EMPTY;
         if (reload != null) reload.task().cancel(false);
         reload = null;
@@ -190,6 +206,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
             case COOLDOWN -> "冷却剩余 " + engine.cooldownRemaining(actor, id) + " tick";
             case INSUFFICIENT_RESOURCE -> "施法资源不足";
             case RESOURCE_ERROR -> "无法确认资源扣除，请联系管理员";
+            case COMBAT_UNAVAILABLE -> "战斗服务未就绪，请联系管理员";
             case BUSY -> "正在施法";
             case INVALID_TARGET -> "目标不可攻击、被遮挡或超出范围";
             case INVALID_CASTER -> "施法者不可用";
@@ -216,7 +233,8 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         Path path = directory;
         var definitions = resources;
         var materials = items;
-        var read = new FutureTask<>(() -> Catalog.load(path, definitions, materials));
+        var attributes = mapped;
+        var read = new FutureTask<>(() -> Catalog.load(path, definitions, materials, attributes));
         reload = new PendingReload(sender, read);
         getServer().getScheduler().runTaskAsynchronously(this, read);
     }

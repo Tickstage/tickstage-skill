@@ -1,0 +1,203 @@
+package dev.tickstage.skill.paper;
+
+import dev.tickstage.skill.core.DamageRequest;
+import dev.tickstage.skill.core.DamageResult;
+import dev.tickstage.skill.core.combat.Attributes;
+import dev.tickstage.skill.core.combat.DamagePipeline;
+import dev.tickstage.skill.paper.api.SkillCombatProvider;
+import dev.tickstage.skill.paper.api.SkillCombatProvider.DamageOutcome;
+import dev.tickstage.skill.paper.api.SkillCombatProvider.Outcome;
+import org.bukkit.plugin.Plugin;
+import org.bukkit.plugin.RegisteredServiceProvider;
+import org.bukkit.plugin.ServicePriority;
+import org.bukkit.plugin.ServicesManager;
+import org.bukkit.plugin.SimpleServicesManager;
+import org.junit.jupiter.api.Test;
+
+import java.lang.reflect.Proxy;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class CombatBridgeTest {
+    private final UUID caster = UUID.randomUUID(), target = UUID.randomUUID();
+    private final DamageRequest request = new DamageRequest(caster, target, "hit", 100, "physical");
+    private final List<RegisteredServiceProvider<SkillCombatProvider>> registrations = new ArrayList<>();
+    private final List<DamageRequest> paper = new ArrayList<>();
+    private boolean enabled = true;
+    private int scans;
+    private final ServicesManager services = new SimpleServicesManager() {
+        @Override @SuppressWarnings("unchecked")
+        public <T> List<RegisteredServiceProvider<T>> getRegistrations(Class<T> service) {
+            assertEquals(SkillCombatProvider.class, service);
+            scans++;
+            return (List<RegisteredServiceProvider<T>>) (List<?>) List.copyOf(registrations);
+        }
+    };
+
+    private static final class Provider implements SkillCombatProvider {
+        final String id;
+        final List<DamageRequest> hits = new ArrayList<>();
+        DamageOutcome outcome = DamageOutcome.unknown();
+        RuntimeException failure;
+        double defense = 100;
+
+        Provider(String id) { this.id = id; }
+        @Override public String id() { return id; }
+        @Override public double attribute(UUID actor, String key) {
+            if (failure != null) throw failure;
+            assertEquals("stats.Defense", key);
+            return defense;
+        }
+        @Override public DamageOutcome damage(UUID caster, UUID target, String skillId, double amount, String type) {
+            hits.add(new DamageRequest(caster, target, skillId, amount, type));
+            if (failure != null) throw failure;
+            return outcome;
+        }
+    }
+
+    private RegisteredServiceProvider<SkillCombatProvider> register(String owner, Provider provider) {
+        Plugin plugin = (Plugin) Proxy.newProxyInstance(Plugin.class.getClassLoader(), new Class<?>[]{Plugin.class},
+                (proxy, method, args) -> switch (method.getName()) {
+                    case "getName" -> owner;
+                    case "isEnabled" -> enabled;
+                    default -> throw new AssertionError(method);
+                });
+        var registration = new RegisteredServiceProvider<>(SkillCombatProvider.class, provider, ServicePriority.Normal, plugin);
+        registrations.add(registration);
+        return registration;
+    }
+
+    private CombatBridge bridge(String mode) {
+        Logger logger = Logger.getAnonymousLogger();
+        logger.setLevel(Level.OFF);
+        return new CombatBridge(services, logger, mode, "combat", Map.of("physical_defense", "stats.Defense"));
+    }
+
+    private DamagePipeline pipeline(CombatBridge bridge) {
+        var attrs = new Attributes((id, key) -> bridge.attribute(id, key,
+                (actor, name) -> name.equals("physical_defense") ? 300 : DamagePipeline.DEFAULTS.get(name)));
+        return bridge.pipeline(attrs, hit -> {
+            if (bridge.delegated()) return bridge.submit(hit);
+            paper.add(hit);
+            return DamageResult.unknown();
+        });
+    }
+
+    @Test void localModesIgnoreServicesAndOnlyInternalResolvesDefense() {
+        pipeline(bridge("vanilla")).apply(request);
+        pipeline(bridge("internal")).apply(request);
+        assertEquals(0, scans);
+        assertEquals(request, paper.getFirst());
+        assertEquals(25, paper.getLast().amount());
+        assertEquals(2, paper.size());
+    }
+
+    @Test void mappedReadsLiveKeysAndCommitsResolvedAmountToPaperOnly() {
+        var provider = new Provider("combat");
+        register("Stats", provider);
+        var bridge = bridge("mapped");
+        var pipeline = pipeline(bridge);
+        pipeline.apply(request);
+        bridge.serviceChanged(Runnable.class);
+        assertEquals(50, paper.getFirst().amount());
+        provider.defense = 0;
+        pipeline.apply(request);
+        assertEquals(100, paper.getLast().amount());
+        assertEquals(7, bridge.attribute(caster, "health", (id, key) -> 7));
+        provider.defense = Double.NaN;
+        assertThrows(ArithmeticException.class, () -> pipeline.apply(request));
+        provider.failure = new IllegalStateException("missing attribute");
+        assertSame(provider.failure, assertThrows(IllegalStateException.class, () -> pipeline.apply(request)));
+        assertEquals(2, paper.size());
+        assertTrue(provider.hits.isEmpty());
+        assertEquals(1, scans);
+    }
+
+    @Test void delegatedPassesBaseHitAndAllOutcomesWithoutFallbackOrRetry() {
+        var provider = new Provider("combat");
+        register("Stats", provider);
+        var pipeline = pipeline(bridge("delegated"));
+        for (var outcome : List.of(DamageOutcome.unknown(), new DamageOutcome(Outcome.APPLIED, 4),
+                new DamageOutcome(Outcome.CANCELLED, 0), new DamageOutcome(Outcome.IMMUNE, 0))) {
+            provider.outcome = outcome;
+            var result = pipeline.apply(request);
+            assertEquals(outcome.outcome().name(), result.outcome().name());
+            assertEquals(outcome.healthLost(), result.healthLost());
+        }
+        provider.outcome = null;
+        assertThrows(NullPointerException.class, () -> pipeline.apply(request));
+        provider.failure = new IllegalStateException("already applied");
+        assertSame(provider.failure, assertThrows(IllegalStateException.class, () -> pipeline.apply(request)));
+        assertEquals(6, provider.hits.size());
+        assertTrue(provider.hits.stream().allMatch(request::equals));
+        assertTrue(paper.isEmpty());
+        assertEquals(1, scans);
+    }
+
+    @Test void refreshesOnRegistrationAndNeverSwitchesToAnotherOwner() {
+        register("Unrelated", new Provider("other"));
+        var bridge = bridge("delegated");
+        var pipeline = pipeline(bridge);
+        assertFalse(bridge.available());
+        assertThrows(IllegalStateException.class, () -> pipeline.apply(request));
+        var provider = new Provider("combat");
+        var first = register("Stats", provider);
+        bridge.serviceChanged(first.getService());
+        assertTrue(bridge.available());
+        enabled = false;
+        assertFalse(bridge.available());
+        assertThrows(IllegalStateException.class, () -> pipeline.apply(request));
+        enabled = true;
+        var duplicate = register("Other", new Provider("combat"));
+        bridge.serviceChanged(duplicate.getService());
+        assertFalse(bridge.available());
+        registrations.remove(first);
+        bridge.serviceChanged(first.getService());
+        assertFalse(bridge.available());
+        assertThrows(IllegalStateException.class, () -> pipeline.apply(request));
+        registrations.remove(duplicate);
+        bridge.serviceChanged(duplicate.getService());
+        assertFalse(bridge.available());
+        var replacement = register("Stats", provider);
+        bridge.serviceChanged(replacement.getService());
+        assertTrue(bridge.available());
+        pipeline.apply(request);
+        assertEquals(List.of(request), provider.hits);
+        bridge.close();
+        bridge.serviceChanged(replacement.getService());
+        assertFalse(bridge.available());
+        assertThrows(IllegalStateException.class, () -> pipeline.apply(request));
+        assertTrue(paper.isEmpty());
+    }
+
+    @Test void missingProviderCannotSubstituteLocalMappedValuesOrCommitDirectly() {
+        var bridge = bridge("mapped");
+        assertThrows(IllegalStateException.class, () -> bridge.attribute(target, "physical_defense", (a, k) -> 10));
+        assertEquals(10, bridge.attribute(target, "health", (a, k) -> 10));
+        var foreign = new DamageRequest(caster, target, "hit", 5, "custom");
+        assertThrows(IllegalStateException.class, () -> pipeline(bridge).apply(foreign));
+        assertThrows(IllegalStateException.class, () -> bridge.submit(request));
+        assertTrue(paper.isEmpty());
+    }
+
+    @Test void rejectsInvalidConfigurationAndInconsistentProviderResults() {
+        var logger = Logger.getAnonymousLogger();
+        assertThrows(IllegalArgumentException.class, () -> bridge("missing"));
+        for (String id : List.of("", " ", "wrong id", "Bad"))
+            assertThrows(IllegalArgumentException.class, () ->
+                    new CombatBridge(services, logger, "mapped", id, Map.of()));
+        for (var mapping : List.of(Map.of("bad.key", "value"), Map.of("", "value"),
+                Map.of("key", " "), Map.of("key", " value")))
+            assertThrows(IllegalArgumentException.class, () ->
+                    new CombatBridge(services, logger, "delegated", "combat", mapping));
+        assertThrows(IllegalArgumentException.class, () -> new DamageOutcome(Outcome.APPLIED, -1));
+        assertThrows(IllegalArgumentException.class, () -> new DamageOutcome(Outcome.CANCELLED, 1));
+        assertThrows(IllegalArgumentException.class, () -> new DamageOutcome(Outcome.UNKNOWN, 0));
+    }
+}

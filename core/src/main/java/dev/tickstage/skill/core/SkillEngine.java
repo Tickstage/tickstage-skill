@@ -184,6 +184,7 @@ public final class SkillEngine implements AutoCloseable {
                 if (!cast.alive(cast.target)
                         || (!cast.skill.selfTarget() && !world.canTarget(cast.caster, cast.caster, cast.target, cast.skill.range()))
                         || !cast.running()) return CastResult.INVALID_TARGET;
+                if (!world.combatAvailable() || !cast.running()) return CastResult.COMBAT_UNAVAILABLE;
                 boolean preparing = initial && cast.skill.windupTicks() > 0;
                 if (!cast.skill.cost().isEmpty()) {
                     try {

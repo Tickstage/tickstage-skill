@@ -12,6 +12,9 @@ import java.util.UUID;
 public interface CombatWorld {
     boolean active(UUID actor);
 
+    /** Rechecked just before charging costs, including after a windup. */
+    default boolean combatAvailable() { return true; }
+
     /** Apply range, visibility and relationship checks from the current origin. */
     boolean canTarget(UUID caster, UUID from, UUID target, double range);
 
