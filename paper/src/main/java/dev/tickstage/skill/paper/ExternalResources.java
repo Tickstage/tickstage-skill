@@ -4,10 +4,6 @@ import dev.tickstage.skill.core.Skill;
 import dev.tickstage.skill.core.resource.ResourceDefinition;
 import dev.tickstage.skill.core.resource.ResourcePort;
 import dev.tickstage.skill.paper.api.SkillResourceProvider;
-import org.bukkit.event.EventHandler;
-import org.bukkit.event.Listener;
-import org.bukkit.event.server.ServiceRegisterEvent;
-import org.bukkit.event.server.ServiceUnregisterEvent;
 import org.bukkit.plugin.ServicesManager;
 
 import java.util.Map;
@@ -16,7 +12,7 @@ import java.util.UUID;
 import java.util.logging.Logger;
 
 /** One provider owns the whole ledger. Server ticks never regenerate a second balance locally. */
-final class ExternalResources implements ResourcePort, Listener {
+final class ExternalResources implements ResourcePort {
     private final NamedService<SkillResourceProvider> service;
     private final Map<String, ResourceDefinition> definitions;
     private boolean busy;
@@ -29,19 +25,7 @@ final class ExternalResources implements ResourcePort, Listener {
                 SkillResourceProvider::id);
     }
 
-    @EventHandler
-    public void registered(ServiceRegisterEvent event) {
-        serviceChanged(event.getProvider().getService(), event.isAsynchronous());
-    }
-
-    @EventHandler
-    public void unregistered(ServiceUnregisterEvent event) {
-        serviceChanged(event.getProvider().getService(), event.isAsynchronous());
-    }
-
-    void serviceChanged(Class<?> type, boolean asynchronous) {
-        service.serviceChanged(type, asynchronous);
-    }
+    NamedService<?> selector() { return service; }
 
     @Override
     public boolean available() {

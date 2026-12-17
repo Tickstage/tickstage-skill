@@ -1,25 +1,21 @@
 package dev.tickstage.skill.paper;
 
+import dev.tickstage.skill.compiler.BindingCompiler.Binding;
 import dev.tickstage.skill.compiler.DefinitionFiles;
 import dev.tickstage.skill.compiler.PassiveCompiler;
-import dev.tickstage.skill.core.passive.Passive;
 import dev.tickstage.skill.compiler.ResourceCompiler;
-import dev.tickstage.skill.core.resource.ResourceDefinition;
-import dev.tickstage.skill.core.resource.ResourcePool;
-import dev.tickstage.skill.core.resource.ResourcePort;
 import dev.tickstage.skill.core.CastResult;
 import dev.tickstage.skill.core.CombatLimits;
 import dev.tickstage.skill.core.Skill;
-import dev.tickstage.skill.compiler.BindingCompiler.Binding;
+import dev.tickstage.skill.core.SkillEngine;
 import dev.tickstage.skill.core.combo.Combo;
 import dev.tickstage.skill.core.combo.ComboEngine;
-import dev.tickstage.skill.core.SkillEngine;
-import dev.tickstage.skill.paper.api.TickstageSkillApi;
-import org.bukkit.plugin.ServicePriority;
+import dev.tickstage.skill.core.passive.Passive;
+import dev.tickstage.skill.core.resource.ResourceDefinition;
+import dev.tickstage.skill.core.resource.ResourcePool;
+import dev.tickstage.skill.core.resource.ResourcePort;
 import dev.tickstage.skill.paper.api.TickstageFxApi;
-import studio.fx.player.bukkit.EmbeddedFx;
-import studio.fx.player.bukkit.PlaybackLibrary;
-import studio.fx.player.format.Playback;
+import dev.tickstage.skill.paper.api.TickstageSkillApi;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Entity;
@@ -29,10 +25,14 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.EntityDeathEvent;
-import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.plugin.ServicePriority;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
+import studio.fx.player.bukkit.EmbeddedFx;
+import studio.fx.player.bukkit.PlaybackLibrary;
+import studio.fx.player.format.Playback;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -40,8 +40,8 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.UUID;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.FutureTask;
 
 public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
@@ -145,7 +145,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
                 getConfig().getString("combat-provider", ""), Map.copyOf(mapping), getServer());
         if (bridge.placeholders() != null)
             getServer().getPluginManager().registerEvents(bridge.placeholders(), this);
-        getServer().getPluginManager().registerEvents(bridge, this);
+        if (bridge.selector() != null) getServer().getPluginManager().registerEvents(bridge.selector(), this);
         library = PlaybackLibrary.capture(getServer().getMinecraftVersion(),
                 getConfig().getString("resource-pack.sha1", "").trim());
         playback = new EmbeddedFx(this, getConfig().getInt("limits.fx-instances", 128),
@@ -166,7 +166,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         if (resourceProvider.isBlank()) accounts = new ResourcePool(resources);
         else {
             var external = new ExternalResources(getServer().getServicesManager(), getLogger(), resourceProvider, resources);
-            getServer().getPluginManager().registerEvents(external, this);
+            getServer().getPluginManager().registerEvents(external.selector(), this);
             accounts = external;
         }
         enemyCastersTargetPlayers = getConfig().getBoolean("enemy-casters-target-players", false);
@@ -177,7 +177,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
                 getConfig().getBoolean("feedback.action-bar", true));
         levels = new PlayerSkillLevels(getServer().getServicesManager(), getLogger(),
                 getConfig().getString("level-provider", ""));
-        getServer().getPluginManager().registerEvents(levels, this);
+        if (levels.selector() != null) getServer().getPluginManager().registerEvents(levels.selector(), this);
         passives = new PassiveListener(getServer(), engine, PaperCombatWorld::skillDamageActive, levels::level);
         passives.reload(catalog.passives(), catalog.skills());
         getServer().getPluginManager().registerEvents(passives, this);

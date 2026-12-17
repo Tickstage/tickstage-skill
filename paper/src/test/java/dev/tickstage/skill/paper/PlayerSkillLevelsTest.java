@@ -137,28 +137,28 @@ class PlayerSkillLevelsTest {
         var levels = levels();
         assertEquals(-1, levels.level(player, skill));
         register("RPG");
-        levels.serviceChanged(Runnable.class, false);
+        levels.selector().serviceChanged(Runnable.class, false);
         assertEquals(-1, levels.level(player, skill));
-        levels.serviceChanged(SkillLevelProvider.class, true);
+        levels.selector().serviceChanged(SkillLevelProvider.class, true);
         assertEquals(1, scans);
         assertEquals(3, levels.level(player, skill));
         enabled = false;
         assertEquals(-1, levels.level(player, skill));
         enabled = true;
         register("Other");
-        levels.serviceChanged(SkillLevelProvider.class, false);
+        levels.selector().serviceChanged(SkillLevelProvider.class, false);
         assertEquals(-1, levels.level(player, skill));
         registrations.removeFirst();
-        levels.serviceChanged(SkillLevelProvider.class, false);
+        levels.selector().serviceChanged(SkillLevelProvider.class, false);
         assertEquals(-1, levels.level(player, skill));
         registrations.clear();
-        levels.serviceChanged(SkillLevelProvider.class, false);
+        levels.selector().serviceChanged(SkillLevelProvider.class, false);
         assertEquals(-1, levels.level(player, skill));
         register("RPG");
-        levels.serviceChanged(SkillLevelProvider.class, false);
+        levels.selector().serviceChanged(SkillLevelProvider.class, false);
         assertEquals(3, levels.level(player, skill));
         levels.close();
-        levels.serviceChanged(SkillLevelProvider.class, false);
+        levels.selector().serviceChanged(SkillLevelProvider.class, false);
         assertEquals(-1, levels.level(player, skill));
         assertEquals(2, calls);
     }
@@ -169,7 +169,7 @@ class PlayerSkillLevelsTest {
         read = () -> {
             registrations.clear();
             register("RPG");
-            levels.serviceChanged(SkillLevelProvider.class, false);
+            levels.selector().serviceChanged(SkillLevelProvider.class, false);
             return 3;
         };
         assertEquals(-1, levels.level(player, skill));

@@ -6,10 +6,6 @@ import dev.tickstage.skill.core.combat.Attributes;
 import dev.tickstage.skill.core.combat.DamagePipeline;
 import dev.tickstage.skill.paper.api.SkillCombatProvider;
 import org.bukkit.Server;
-import org.bukkit.event.EventHandler;
-import org.bukkit.event.Listener;
-import org.bukkit.event.server.ServiceRegisterEvent;
-import org.bukkit.event.server.ServiceUnregisterEvent;
 import org.bukkit.plugin.ServicesManager;
 
 import java.util.Map;
@@ -19,7 +15,7 @@ import java.util.concurrent.ThreadLocalRandom;
 import java.util.logging.Logger;
 
 /** Main-thread bridge. Resolve registrations only at startup and when this service changes. */
-final class CombatBridge implements Listener {
+final class CombatBridge {
     private enum Mode { VANILLA, INTERNAL, PLACEHOLDER, MAPPED, DELEGATED }
 
     private final Mode mode;
@@ -75,19 +71,7 @@ final class CombatBridge implements Listener {
         return provider == null || provider.available();
     }
 
-    @EventHandler
-    public void registered(ServiceRegisterEvent event) {
-        serviceChanged(event.getProvider().getService(), event.isAsynchronous());
-    }
-
-    @EventHandler
-    public void unregistered(ServiceUnregisterEvent event) {
-        serviceChanged(event.getProvider().getService(), event.isAsynchronous());
-    }
-
-    void serviceChanged(Class<?> service, boolean asynchronous) {
-        if (provider != null) provider.serviceChanged(service, asynchronous);
-    }
+    NamedService<?> selector() { return provider; }
 
     double attribute(UUID actor, String key, Attributes.Base local) {
         if (placeholders != null) return placeholders.attribute(actor, key, local);

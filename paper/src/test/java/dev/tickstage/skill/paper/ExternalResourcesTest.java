@@ -94,18 +94,18 @@ class ExternalResourcesTest {
         assertThrows(IllegalStateException.class, () -> resources.canPay(actor, cost, 0));
         assertThrows(IllegalStateException.class, () -> resources.pay(actor, cost, 0));
         var first = register(provider);
-        resources.serviceChanged(first.getService(), true);
+        resources.selector().serviceChanged(first.getService(), true);
         assertTrue(resources.available());
         assertEquals(35, resources.amount(actor, "mana", 0));
         var second = register(new Provider());
-        resources.serviceChanged(second.getService(), false);
+        resources.selector().serviceChanged(second.getService(), false);
         assertFalse(resources.available());
         assertThrows(IllegalStateException.class, () -> resources.pay(actor, cost, 1));
         registrations.remove(second);
-        resources.serviceChanged(second.getService(), false);
+        resources.selector().serviceChanged(second.getService(), false);
         assertTrue(resources.available());
         registrations.remove(first);
-        resources.serviceChanged(first.getService(), false);
+        resources.selector().serviceChanged(first.getService(), false);
         assertFalse(resources.available());
         assertThrows(IllegalStateException.class, () -> resources.pay(actor, cost, 2));
         assertEquals(0, provider.commits);
@@ -137,8 +137,8 @@ class ExternalResourcesTest {
         var failure = new IllegalStateException("uncertain payment");
         provider.duringPayment = () -> {
             registrations.remove(first);
-            resources.serviceChanged(first.getService(), false);
-            resources.serviceChanged(register(replacement).getService(), false);
+            resources.selector().serviceChanged(first.getService(), false);
+            resources.selector().serviceChanged(register(replacement).getService(), false);
             throw failure;
         };
         assertSame(failure, assertThrows(IllegalStateException.class, () -> resources.pay(actor, cost, 1)));
@@ -208,7 +208,7 @@ class ExternalResourcesTest {
         assertEquals(90, resources.amount(actor, "mana", 5000));
         resources.clear();
         resources.clear();
-        resources.serviceChanged(first.getService(), false);
+        resources.selector().serviceChanged(first.getService(), false);
         assertFalse(resources.available());
         assertThrows(IllegalStateException.class, () -> resources.amount(actor, "mana", 5001));
         assertEquals(90, provider.balance);

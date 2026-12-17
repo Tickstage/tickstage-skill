@@ -1,9 +1,9 @@
 package dev.tickstage.skill.paper;
 
-import dev.tickstage.skill.compiler.BindingCompiler;
 import dev.tickstage.skill.compiler.BindingCompiler.Binding;
 import dev.tickstage.skill.compiler.BindingCompiler.Input;
 import dev.tickstage.skill.compiler.BindingCompiler.Trigger;
+import dev.tickstage.skill.compiler.BindingCompiler;
 import dev.tickstage.skill.compiler.DefinitionFiles;
 import org.bukkit.Material;
 

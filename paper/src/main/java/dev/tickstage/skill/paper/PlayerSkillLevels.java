@@ -2,10 +2,6 @@ package dev.tickstage.skill.paper;
 
 import dev.tickstage.skill.core.Skill;
 import dev.tickstage.skill.paper.api.SkillLevelProvider;
-import org.bukkit.event.EventHandler;
-import org.bukkit.event.Listener;
-import org.bukkit.event.server.ServiceRegisterEvent;
-import org.bukkit.event.server.ServiceUnregisterEvent;
 import org.bukkit.plugin.ServicesManager;
 
 import java.util.UUID;
@@ -15,7 +11,7 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 
 /** Main-thread player progression lookup. The trusted cast API supplies its own level. */
-final class PlayerSkillLevels implements Listener {
+final class PlayerSkillLevels {
     private final NamedService<SkillLevelProvider> service;
     private final Logger logger;
     private final String providerId;
@@ -71,19 +67,7 @@ final class PlayerSkillLevels implements Listener {
         logger.log(Level.WARNING, "技能等级服务 " + providerId + " " + reason + "，拒绝施放 " + skill.id(), error);
     }
 
-    @EventHandler
-    public void registered(ServiceRegisterEvent event) {
-        serviceChanged(event.getProvider().getService(), event.isAsynchronous());
-    }
-
-    @EventHandler
-    public void unregistered(ServiceUnregisterEvent event) {
-        serviceChanged(event.getProvider().getService(), event.isAsynchronous());
-    }
-
-    void serviceChanged(Class<?> type, boolean asynchronous) {
-        if (service != null) service.serviceChanged(type, asynchronous);
-    }
+    NamedService<?> selector() { return service; }
 
     void close() {
         closed = true;

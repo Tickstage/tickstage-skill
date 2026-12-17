@@ -1,22 +1,22 @@
 package dev.tickstage.skill.paper;
 
+import dev.tickstage.skill.compiler.ComboCompiler;
 import dev.tickstage.skill.compiler.DefinitionFiles;
 import dev.tickstage.skill.compiler.SkillCompiler;
-import dev.tickstage.skill.compiler.ComboCompiler;
-import dev.tickstage.skill.core.combo.Combo;
-import dev.tickstage.skill.compiler.StatusCompiler;
-import dev.tickstage.skill.core.status.StatusDefinition;
 import dev.tickstage.skill.compiler.SkillValidation;
-import dev.tickstage.skill.core.Skill;
+import dev.tickstage.skill.compiler.StatusCompiler;
 import dev.tickstage.skill.core.Action;
+import dev.tickstage.skill.core.Skill;
+import dev.tickstage.skill.core.combo.Combo;
+import dev.tickstage.skill.core.resource.ResourceDefinition;
+import dev.tickstage.skill.core.status.StatusDefinition;
 import studio.fx.player.format.Playback;
 
-import dev.tickstage.skill.core.resource.ResourceDefinition;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Set;
 import java.util.Map;
+import java.util.Set;
 
 final class SkillFiles {
     record StudioAsset(Playback data) implements Action.Fx.Asset {

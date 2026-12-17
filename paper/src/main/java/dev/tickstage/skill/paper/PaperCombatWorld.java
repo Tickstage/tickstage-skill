@@ -1,8 +1,7 @@
 package dev.tickstage.skill.paper;
 
-import dev.tickstage.skill.core.CombatWorld;
 import dev.tickstage.skill.core.Action;
-import studio.fx.player.format.Playback;
+import dev.tickstage.skill.core.CombatWorld;
 import dev.tickstage.skill.core.DamageRequest;
 import dev.tickstage.skill.core.DamageResult;
 import dev.tickstage.skill.core.combat.Attributes;
@@ -14,11 +13,12 @@ import org.bukkit.attribute.Attribute;
 import org.bukkit.damage.DamageSource;
 import org.bukkit.damage.DamageType;
 import org.bukkit.entity.LivingEntity;
+import studio.fx.player.format.Playback;
 
-import java.util.function.BiConsumer;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BiConsumer;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
