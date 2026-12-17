@@ -12,6 +12,7 @@ import dev.tickstage.skill.core.combo.ComboEngine;
 import dev.tickstage.skill.core.SkillEngine;
 import dev.tickstage.skill.paper.api.TickstageSkillApi;
 import org.bukkit.plugin.ServicePriority;
+import dev.tickstage.skill.paper.api.TickstageFxApi;
 import studio.fx.player.bukkit.EmbeddedFx;
 import studio.fx.player.bukkit.PlaybackLibrary;
 import studio.fx.player.format.Playback;
@@ -47,6 +48,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
     private SkillEngine engine;
     private final ComboEngine combos = new ComboEngine();
     private PaperSkillService service;
+    private PaperFxService fxService;
     private SkillFeedback feedback;
     private ControlListener controls;
     private CombatBridge bridge;
@@ -143,6 +145,8 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
                 getConfig().getBoolean("feedback.action-bar", true));
         controls = new ControlListener(engine);
         getServer().getPluginManager().registerEvents(controls, this);
+        fxService = new PaperFxService(playback, () -> catalog.effects(), getServer()::isPrimaryThread);
+        getServer().getServicesManager().register(TickstageFxApi.class, fxService, this, ServicePriority.Normal);
         service = new PaperSkillService(engine, () -> catalog.skills(), getServer()::isPrimaryThread);
         getServer().getServicesManager().register(TickstageSkillApi.class, service, this, ServicePriority.Normal);
         getServer().getPluginManager().registerEvents(this, this);
@@ -153,6 +157,11 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
 
     @Override
     public void onDisable() {
+        if (fxService != null) {
+            fxService.close();
+            getServer().getServicesManager().unregister(TickstageFxApi.class, fxService);
+            fxService = null;
+        }
         if (service != null) {
             service.close();
             getServer().getServicesManager().unregister(TickstageSkillApi.class, service);
