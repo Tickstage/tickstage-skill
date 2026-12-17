@@ -1,0 +1,250 @@
+package dev.tickstage.skill.core;
+
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
+
+/**
+ * Single-threaded simulation. The host drives time one tick at a time.
+ * Each caster owns at most one cast, with at most one scheduled continuation.
+ */
+public final class SkillEngine implements AutoCloseable {
+    private final CombatWorld world;
+    private final Map<UUID, Cast> active = new HashMap<>();
+    private final Map<Long, LinkedHashSet<Cast>> schedule = new HashMap<>();
+    private final Cooldowns cooldowns = new Cooldowns();
+    private long now;
+    private int pending;
+    private boolean closed;
+    private boolean dispatching;
+
+    public SkillEngine(CombatWorld world) {
+        this.world = Objects.requireNonNull(world);
+    }
+
+    public long currentTick() { return now; }
+    public int activeCasts() { return active.size(); }
+    public int pendingTasks() { return pending; }
+
+    public long cooldownRemaining(UUID caster, String skillId) {
+        return cooldowns.remaining(caster, skillId, now);
+    }
+
+    /** Callbacks may interrupt, forget or close. Recursive casts are rejected. */
+    public CastResult cast(UUID caster, UUID target, Skill skill) {
+        if (closed) return CastResult.CLOSED;
+        if (dispatching || active.containsKey(caster)) return CastResult.BUSY;
+        Objects.requireNonNull(skill);
+        if (caster == null) return CastResult.INVALID_CASTER;
+        if (target == null) return CastResult.INVALID_TARGET;
+        if (cooldownRemaining(caster, skill.id()) > 0) return CastResult.COOLDOWN;
+        Cast cast = new Cast(caster, target, skill);
+        active.put(caster, cast);
+        dispatching = true;
+        try {
+            return advance(cast, true);
+        } finally {
+            dispatching = false;
+        }
+    }
+
+    public void tick() {
+        if (closed || dispatching) return;
+        dispatching = true;
+        try {
+            cooldowns.expire(++now);
+            var due = schedule.get(now);
+            // A callback can remove other entries, including all remaining work.
+            while (!closed && due != null && !due.isEmpty()) {
+                Cast cast = due.removeFirst();
+                pending--;
+                cast.due = 0;
+                advance(cast, false);
+            }
+            schedule.remove(now);
+        } finally {
+            dispatching = false;
+        }
+    }
+
+    public boolean interrupt(UUID caster) {
+        Cast cast = active.get(caster);
+        if (cast == null || !cast.skill.interruptible()) return false;
+        finish(cast);
+        return true;
+    }
+
+    /** Force cancellation even for uninterruptible casts. Retains cooldowns. */
+    public void cancel(UUID actor) {
+        Cast cast = active.get(actor);
+        if (cast != null) finish(cast);
+    }
+
+    /** Discard the caster and its cooldowns. Other casts revalidate their targets on execution. */
+    public void forget(UUID actor) {
+        cancel(actor);
+        cooldowns.forget(actor);
+    }
+
+    @Override
+    public void close() {
+        closed = true;
+        active.clear();
+        schedule.clear();
+        cooldowns.clear();
+        pending = 0;
+    }
+
+    private void finish(Cast cast) {
+        if (!active.remove(cast.caster, cast) || cast.due == 0) return;
+        var bucket = schedule.get(cast.due);
+        bucket.remove(cast);
+        if (bucket.isEmpty()) schedule.remove(cast.due);
+        pending--;
+        cast.due = 0;
+    }
+
+    private CastResult advance(Cast cast, boolean initial) {
+        try {
+            if (!cast.released) {
+                if (!cast.alive(cast.caster)) return CastResult.INVALID_CASTER;
+                if (!cast.alive(cast.target)
+                        || !world.canTarget(cast.caster, cast.caster, cast.target, cast.skill.range())
+                        || !cast.running()) return CastResult.INVALID_TARGET;
+                if (initial && cast.skill.windupTicks() > 0) {
+                    cast.scheduleAfter(cast.skill.windupTicks());
+                    return CastResult.ACCEPTED;
+                }
+                cast.released = true;
+                cooldowns.start(cast.caster, cast.skill.id(), now, cast.skill.cooldownTicks());
+            }
+            cast.execute();
+            return CastResult.ACCEPTED;
+        } catch (RuntimeException error) {
+            try {
+                world.onError(cast.caster, cast.skill.id(), error);
+            } catch (RuntimeException ignored) {
+                // A broken diagnostic callback must not stop other casters.
+            }
+            return cast.released ? CastResult.ACCEPTED : CastResult.INVALID_TARGET;
+        } finally {
+            if (cast.due == 0) finish(cast);
+        }
+    }
+
+    private final class Cast {
+        final UUID caster;
+        final UUID target;
+        final Skill skill;
+        long due;
+        boolean released;
+        int index;
+        int iteration;
+        Set<UUID> excluded;
+        UUID previous;
+
+        Cast(UUID caster, UUID target, Skill skill) {
+            this.caster = caster;
+            this.target = target;
+            this.skill = skill;
+        }
+
+        boolean running() {
+            return active.get(caster) == this;
+        }
+
+        boolean alive(UUID actor) {
+            return running() && world.active(actor) && running();
+        }
+
+        void scheduleAfter(int ticks) {
+            due = now + ticks;
+            schedule.computeIfAbsent(due, ignored -> new LinkedHashSet<>()).add(this);
+            pending++;
+        }
+
+        void execute() {
+            while (index < skill.release().size() && alive(caster) && alive(target)) {
+                switch (skill.release().get(index)) {
+                    case Action.Delay delay -> {
+                        index++;
+                        scheduleAfter(delay.ticks());
+                        return;
+                    }
+                    case Action.Repeat repeat -> {
+                        if (!effects(repeat.effects(), caster, target)) return;
+                        if (++iteration < repeat.count()) {
+                            scheduleAfter(repeat.intervalTicks());
+                            return;
+                        }
+                    }
+                    case Action.Chain chain -> {
+                        if (!jump(chain)) return;
+                    }
+                    case Action action -> {
+                        if (!effect(action, caster, target)) return;
+                    }
+                }
+                iteration = 0;
+                index++;
+            }
+        }
+
+        // True resumes the parent sequence immediately. False yields or ends the cast.
+        boolean jump(Action.Chain chain) {
+            UUID from = caster;
+            UUID current = target;
+            if (excluded == null) {
+                excluded = new HashSet<>();
+                excluded.add(caster);
+            } else {
+                from = previous;
+                if (!alive(from)) return false;
+                var next = world.nearestEnemy(caster, from, chain.radius(), Set.copyOf(excluded));
+                if (!running()) return false;
+                if (next.isEmpty() || excluded.contains(next.get())) {
+                    excluded = null;
+                    return true;
+                }
+                current = next.get();
+                if (!alive(caster) || !alive(current)) return false;
+            }
+            excluded.add(current);
+            if (!effects(chain.effects(), from, current)) return false;
+            if (++iteration < chain.maxTargets()) {
+                previous = current;
+                scheduleAfter(chain.intervalTicks());
+                return false;
+            }
+            excluded = null;
+            return true;
+        }
+
+        boolean effects(List<Action> actions, UUID from, UUID current) {
+            for (Action action : actions) {
+                if (!effect(action, from, current)) return false;
+            }
+            return true;
+        }
+
+        boolean effect(Action action, UUID from, UUID current) {
+            switch (action) {
+                case Action.Damage damage -> {
+                    double amount = damage.amount().evaluate(world, caster, current);
+                    if (!alive(caster) || !alive(current)) return false;
+                    if (amount > 0) {
+                        world.damage(new DamageRequest(caster, current, skill.id(), amount, damage.type()));
+                    }
+                }
+                case Action.Fx fx -> world.fx(fx.id(), from, current);
+                default -> throw new IllegalArgumentException("Unsupported effect: " + action);
+            }
+            return alive(caster) && alive(current);
+        }
+    }
+}

@@ -1,0 +1,246 @@
+package dev.tickstage.skill.core;
+
+import org.junit.jupiter.api.Test;
+
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+
+import static dev.tickstage.skill.core.CastResult.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+class SkillEngineTest {
+    private static final UUID A = new UUID(0, 1), B = new UUID(0, 2), C = new UUID(0, 3), D = new UUID(0, 4);
+    private static final Action.Fx FLASH = new Action.Fx("flash");
+    private static final Action.Damage HIT = new Action.Damage(Formula.compile("3"), "magic");
+    private final World world = new World();
+    private final SkillEngine engine = new SkillEngine(world);
+
+    private Skill skill(int windup, int cooldown, Action... actions) {
+        return new Skill("spark", "Spark", 5, windup, true, cooldown, List.of(actions));
+    }
+
+    private void idle() {
+        assertEquals(0, engine.activeCasts());
+        assertEquals(0, engine.pendingTasks());
+    }
+
+    @Test void validatesBothBeforeWindupAndAtRelease() {
+        Skill skill = skill(1, 5, HIT);
+        world.dead.add(A);
+        assertEquals(INVALID_CASTER, engine.cast(A, B, skill));
+        world.dead.clear();
+        world.dead.add(B);
+        assertEquals(INVALID_TARGET, engine.cast(A, B, skill));
+        world.dead.clear();
+        world.distance = 6;
+        assertEquals(INVALID_TARGET, engine.cast(A, B, skill));
+        idle();
+        world.distance = 5;
+        assertEquals(ACCEPTED, engine.cast(A, B, skill));
+        assertEquals(BUSY, engine.cast(A, C, skill));
+        assertEquals(0, engine.cooldownRemaining(A, "spark"));
+        world.distance = 6;
+        engine.tick();
+        assertTrue(world.hits.isEmpty());
+        assertEquals(0, engine.cooldownRemaining(A, "spark"));
+        idle();
+    }
+
+    @Test void cooldownStartsOnReleaseAndExpiresAtExactTick() {
+        Skill skill = skill(2, 2, HIT);
+        engine.cast(A, B, skill);
+        engine.tick();
+        assertTrue(world.hits.isEmpty());
+        assertEquals(0, engine.cooldownRemaining(A, "spark"));
+        engine.tick();
+        idle();
+        assertEquals(List.of(new DamageRequest(A, B, "spark", 3, "magic")), world.hits);
+        assertEquals(2, engine.cooldownRemaining(A, "spark"));
+        assertEquals(COOLDOWN, engine.cast(A, C, skill(0, 0, HIT)));
+        assertEquals(ACCEPTED, engine.cast(C, B, skill));
+        engine.tick();
+        assertEquals(1, engine.cooldownRemaining(A, "spark"));
+        engine.tick();
+        assertEquals(0, engine.cooldownRemaining(A, "spark"));
+        assertEquals(ACCEPTED, engine.cast(A, B, skill));
+    }
+
+    @Test void interruptBeforeReleaseCostsNothingAndInterruptAfterReleaseKeepsCooldown() {
+        Skill skill = skill(1, 5, HIT, new Action.Delay(2), HIT);
+        engine.cast(A, B, skill);
+        assertTrue(engine.interrupt(A));
+        assertFalse(engine.interrupt(A));
+        idle();
+        assertEquals(ACCEPTED, engine.cast(A, B, skill));
+        engine.tick();
+        assertEquals(1, engine.pendingTasks());
+        assertTrue(engine.interrupt(A));
+        idle();
+        assertEquals(5, engine.cooldownRemaining(A, "spark"));
+        engine.tick();
+        engine.tick();
+        assertEquals(1, world.hits.size());
+    }
+
+    @Test void forcedCancelPreservesCooldownAndForgetRemovesItEvenForUninterruptibleSkills() {
+        Skill skill = new Skill("spark", "Spark", 5, 0, false, 2, List.of(HIT, new Action.Delay(5), HIT));
+        engine.cast(A, B, skill);
+        engine.cast(C, B, skill);
+        assertFalse(engine.interrupt(A));
+        engine.cancel(A);
+        assertEquals(COOLDOWN, engine.cast(A, B, skill));
+        engine.forget(A);
+        assertEquals(ACCEPTED, engine.cast(A, B, skill(0, 4, HIT)));
+        engine.forget(C);
+        idle();
+        engine.tick();
+        engine.tick();
+        assertEquals(2, engine.cooldownRemaining(A, "spark"));
+        assertEquals(0, engine.cooldownRemaining(C, "spark"));
+    }
+
+    @Test void repeatAndDelayResumeAtExactTicksWithoutAnExtraInterval() {
+        var repeat = new Action.Repeat(3, 2, List.of(FLASH, HIT));
+        engine.cast(A, B, skill(0, 0, repeat, FLASH, new Action.Delay(1), repeat));
+        assertEquals(1, world.hits.size());
+        for (int i = 1; i <= 9; i++) {
+            assertEquals(1, engine.pendingTasks());
+            engine.tick();
+        }
+        assertEquals(List.of(0L, 2L, 4L, 4L, 5L, 7L, 9L), world.fxTicks);
+        assertEquals(6, world.hits.size());
+        idle();
+    }
+
+    @Test void chainExcludesPriorTargetsUsesPreviousOriginAndRestoresOriginalTarget() {
+        var chain = new Action.Chain(3, 4, 1, List.of(FLASH, HIT));
+        engine.cast(A, B, skill(0, 0, chain, FLASH));
+        engine.tick();
+        engine.tick();
+        assertEquals(List.of(A, B, C, A), world.origins);
+        assertEquals(List.of(B, C, D, B), world.targets);
+        assertEquals(List.of(0L, 1L, 2L, 2L), world.fxTicks);
+        assertEquals(List.of(Set.of(A, B), Set.of(A, B, C)), world.exclusions);
+        assertEquals(List.of(B, C, D), world.hits.stream().map(DamageRequest::target).toList());
+        assertTrue(world.hits.stream().allMatch(hit -> hit.caster().equals(A)));
+        idle();
+    }
+
+    @Test void chainStopsSearchingIfNoMoreTargets() {
+        world.dead.addAll(List.of(C, D));
+        engine.cast(A, B, skill(0, 0, new Action.Chain(3, 4, 1, List.of(HIT)), FLASH));
+        engine.tick();
+        assertEquals(List.of(1L), world.fxTicks);
+        idle();
+    }
+
+    @Test void lethalHitStopsRemainingEffectsAndLaterCastsOnSameTick() {
+        world.afterHit = () -> world.dead.add(B);
+        engine.cast(A, B, skill(1, 0, new Action.Repeat(2, 1, List.of(HIT, FLASH)), HIT));
+        engine.cast(C, B, skill(1, 5, HIT));
+        engine.tick();
+        assertEquals(1, world.hits.size());
+        assertEquals(A, world.hits.getFirst().caster());
+        assertTrue(world.fxTicks.isEmpty());
+        assertEquals(0, engine.cooldownRemaining(C, "spark"));
+        idle();
+    }
+
+    @Test void sameTickOrderFollowsSchedulingOrderAcrossWindupsAndContinuations() {
+        engine.cast(A, B, skill(0, 0, new Action.Delay(1), FLASH, new Action.Delay(1), FLASH));
+        engine.cast(C, B, skill(2, 0, FLASH));
+        engine.cast(D, B, skill(1, 0, FLASH));
+        engine.tick();
+        engine.tick();
+        assertEquals(List.of(A, D, C, A), world.origins);
+        idle();
+    }
+
+    @Test void zeroDamageDoesNotFireWorldDamageCallback() {
+        var damage = new Action.Damage(Formula.compile("0"), "magic");
+        engine.cast(A, B, skill(0, 0, damage, FLASH));
+        assertTrue(world.hits.isEmpty());
+        assertEquals(List.of(B), world.targets);
+        idle();
+    }
+
+    @Test void callbackMayCancelOtherDueWorkAndItselfWithoutRecursiveDispatch() {
+        world.afterHit = () -> {
+            engine.tick();
+            assertEquals(1, engine.currentTick());
+            assertEquals(BUSY, engine.cast(A, B, skill(0, 0, HIT)));
+            engine.forget(A);
+            engine.interrupt(C);
+        };
+        engine.cast(A, B, skill(1, 5, HIT, new Action.Delay(1), FLASH));
+        engine.cast(C, B, skill(1, 0, FLASH));
+        engine.tick();
+        assertEquals(0, engine.cooldownRemaining(A, "spark"));
+        assertTrue(world.fxTicks.isEmpty());
+        idle();
+    }
+
+    @Test void exceptionInActionAndErrorHandlerDoesNotBlockNextCaster() {
+        world.afterHit = () -> { throw new IllegalStateException("damage"); };
+        engine.cast(A, B, skill(1, 5, HIT, FLASH));
+        engine.cast(C, B, skill(1, 0, FLASH));
+        engine.tick();
+        assertEquals(List.of("damage"), world.errors);
+        assertEquals(List.of(C), world.origins);
+        assertEquals(5, engine.cooldownRemaining(A, "spark"));
+        idle();
+    }
+
+    @Test void closeInsideCallbackIsTerminalAndIdempotent() {
+        world.afterHit = engine::close;
+        engine.cast(A, B, skill(1, 5, HIT, FLASH));
+        engine.cast(C, B, skill(1, 0, FLASH));
+        engine.tick();
+        engine.close();
+        engine.tick();
+        assertEquals(CLOSED, engine.cast(A, B, skill(0, 0, HIT)));
+        assertEquals(1, engine.currentTick());
+        assertEquals(0, engine.cooldownRemaining(A, "spark"));
+        assertTrue(world.fxTicks.isEmpty());
+        idle();
+    }
+
+    private final class World implements CombatWorld {
+        final Set<UUID> dead = new HashSet<>();
+        final List<DamageRequest> hits = new ArrayList<>();
+        final List<Long> fxTicks = new ArrayList<>();
+        final List<UUID> origins = new ArrayList<>(), targets = new ArrayList<>();
+        final List<Set<UUID>> exclusions = new ArrayList<>();
+        final List<String> errors = new ArrayList<>();
+        double distance;
+        Runnable afterHit = () -> {};
+
+        public boolean active(UUID actor) { return !dead.contains(actor); }
+        public boolean canTarget(UUID caster, UUID from, UUID target, double range) { return distance <= range; }
+        public Optional<UUID> nearestEnemy(UUID caster, UUID from, double radius, Set<UUID> excluded) {
+            assertEquals(4, radius);
+            assertEquals(targets.isEmpty() ? B : targets.getLast(), from);
+            exclusions.add(Set.copyOf(excluded));
+            return List.of(A, B, C, D).stream().filter(this::active).filter(id -> !excluded.contains(id)).findFirst();
+        }
+        public double attribute(UUID actor, String key) { return 0; }
+        public DamageResult damage(DamageRequest request) {
+            hits.add(request);
+            afterHit.run();
+            return DamageResult.unknown();
+        }
+        public void fx(String id, UUID from, UUID target) {
+            fxTicks.add(engine.currentTick());
+            origins.add(from);
+            targets.add(target);
+        }
+        public void onError(UUID caster, String skillId, RuntimeException error) {
+            errors.add(error.getMessage());
+            throw new IllegalStateException("logger");
+        }
+    }
+}
