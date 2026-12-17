@@ -26,6 +26,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 
 /**
  * Single-threaded simulation. The host drives time one tick at a time.
@@ -132,17 +133,24 @@ public final class SkillEngine implements AutoCloseable {
 
     /** A trusted caller chooses the level. All levels share the same cooldown and resource costs. */
     public CastResult cast(UUID caster, UUID target, Skill skill, int level) {
-        return begin(caster, target, null, skill, level);
+        return begin(caster, target, null, skill, level, null);
+    }
+
+    /** Recheck host authorization at admission and every preparation boundary before payment.
+     * Once released, delayed effects no longer consult the host policy. */
+    public CastResult castChecked(UUID caster, UUID target, Skill skill, int level, BooleanSupplier permit) {
+        return begin(caster, target, null, skill, level, Objects.requireNonNull(permit));
     }
 
     /** Cast at a specific surface without rotating the caster. The host still verifies reachability. */
     public CastResult castAt(UUID caster, GroundPoint point, Skill skill, int level) {
         if (dispatch.closed()) return CastResult.CLOSED;
         if (point == null || !skill.pointTarget()) return CastResult.INVALID_TARGET;
-        return begin(caster, null, point, skill, level);
+        return begin(caster, null, point, skill, level, null);
     }
 
-    private CastResult begin(UUID caster, UUID target, GroundPoint point, Skill skill, int level) {
+    private CastResult begin(UUID caster, UUID target, GroundPoint point, Skill skill, int level,
+                             BooleanSupplier permit) {
         if (dispatch.closed()) return CastResult.CLOSED;
         Objects.requireNonNull(skill);
         if (level < 1 || level > skill.maxLevel())
@@ -165,7 +173,7 @@ public final class SkillEngine implements AutoCloseable {
             claim.release();
             return CastResult.COMBAT_UNAVAILABLE;
         }
-        Cast cast = new Cast(caster, target, skill, claim, level);
+        Cast cast = new Cast(caster, target, skill, claim, level, permit);
         cast.point = point;
         active.put(caster, cast);
         dispatch.enter();
@@ -359,6 +367,14 @@ public final class SkillEngine implements AutoCloseable {
                 }
                 if (needsParty && (!world.areas().allied(cast.caster, cast.caster) || !cast.running()))
                     return CastResult.PARTY_UNAVAILABLE;
+                if (cast.permit != null) {
+                    try {
+                        if (!cast.permit.getAsBoolean() || !cast.running()) return CastResult.NOT_AUTHORIZED;
+                    } catch (RuntimeException failure) {
+                        report(cast.caster, cast.skill.id(), failure);
+                        return CastResult.NOT_AUTHORIZED;
+                    }
+                }
                 try {
                     if (!resources.available() || !cast.running()) return CastResult.RESOURCE_UNAVAILABLE;
                     if (!cast.skill.cost().isEmpty()) {
@@ -466,6 +482,7 @@ public final class SkillEngine implements AutoCloseable {
         final UUID target;
         final Skill skill;
         final Reservations.Claim claim;
+        final BooleanSupplier permit;
         long due;
         boolean released;
         long chargeStart = -1;
@@ -478,7 +495,8 @@ public final class SkillEngine implements AutoCloseable {
         Set<UUID> excluded;
         UUID previous;
 
-        Cast(UUID caster, UUID target, Skill skill, Reservations.Claim claim, int level) {
+        Cast(UUID caster, UUID target, Skill skill, Reservations.Claim claim, int level, BooleanSupplier permit) {
+            this.permit = permit;
             this.power = level == 1 ? Power.BASE : new Power(level, 1);
             this.claim = claim;
             this.caster = caster;

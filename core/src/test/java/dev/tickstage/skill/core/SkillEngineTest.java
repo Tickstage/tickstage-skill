@@ -35,6 +35,58 @@ class SkillEngineTest {
         return new Skill("spark", "Spark", 5, windup, true, cooldown, List.of(actions));
     }
 
+    @Test void classMembershipIsImmutableAndLegacySkillsAreShared() {
+        var shared = skill(0, 0, HIT);
+        assertTrue(shared.allowsClass(null));
+        assertTrue(shared.allowsClass("cleric"));
+        var ids = new HashSet<>(List.of("rpg:mage", "cleric"));
+        var heal = new Skill("heal", "Heal", 1, shared.preparation(), 0, List.of(FLASH),
+                Map.of(), Skill.Target.SELF, 0, 1, ids);
+        ids.clear();
+        assertTrue(heal.allowsClass("rpg:mage"));
+        assertTrue(heal.allowsClass("cleric"));
+        assertFalse(heal.allowsClass("fighter"));
+        assertFalse(heal.allowsClass(null));
+        assertThrows(UnsupportedOperationException.class, () -> heal.classes().clear());
+        assertThrows(IllegalArgumentException.class, () -> new Skill("bad", "Bad", 1, shared.preparation(), 0,
+                List.of(FLASH), Map.of(), Skill.Target.SELF, 0, 1, Set.of("*")));
+    }
+
+    @Test void revokedAccessStopsWindupAndManualOrAutomaticChargeWithoutSpending() {
+        var pools = new ResourcePool(Map.of("mana", new ResourceDefinition(20, 20, 0)));
+        try (var guarded = new SkillEngine(world, pools)) {
+            var allowed = new java.util.concurrent.atomic.AtomicBoolean();
+            var charged = new Skill("bolt", "Bolt", 5, 1, true, 10, List.of(HIT),
+                    Map.of("mana", 10d), false, new Charge(0, 1, 2), 1);
+            assertEquals(NOT_AUTHORIZED, guarded.castChecked(A, B, charged, 1, allowed::get));
+            assertEquals(NOT_AUTHORIZED, guarded.castChecked(A, B, charged, 1, () -> { throw new IllegalStateException(); }));
+            for (int stage = 0; stage < 3; stage++) {
+                allowed.set(true);
+                assertEquals(ACCEPTED, guarded.castChecked(A, B, charged, 1, allowed::get));
+                if (stage > 0) guarded.tick();
+                allowed.set(false);
+                if (stage == 1) assertEquals(NOT_AUTHORIZED, guarded.release(A));
+                else guarded.tick();
+                assertEquals(20, guarded.balance(A, "mana"));
+                assertEquals(0, guarded.cooldownRemaining(A, "bolt"));
+                assertEquals(0, guarded.recoveryRemaining(A));
+                assertEquals(0, guarded.pendingTasks());
+                assertEquals(0, guarded.activeCasts());
+                assertTrue(world.hits.isEmpty());
+            }
+        }
+    }
+
+    @Test void releasedSequenceKeepsItsOriginalAuthorization() {
+        var checks = new java.util.concurrent.atomic.AtomicInteger();
+        assertEquals(ACCEPTED, engine.castChecked(A, B, skill(0, 0, HIT, new Action.Delay(1), HIT), 1,
+                () -> checks.incrementAndGet() == 1));
+        engine.tick();
+        assertEquals(1, checks.get());
+        assertEquals(2, world.hits.size());
+        idle();
+    }
+
     private void idle() {
         assertEquals(0, engine.activeCasts());
         assertEquals(0, engine.pendingTasks());

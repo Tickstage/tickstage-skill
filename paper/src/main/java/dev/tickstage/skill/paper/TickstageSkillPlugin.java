@@ -480,6 +480,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
             case INVALID_TARGET -> "目标不可攻击、被遮挡或超出范围";
             case INVALID_CASTER -> "施法者不可用";
             case CLOSED -> "技能系统已关闭";
+            case NOT_AUTHORIZED -> "当前无法使用该技能";
         };
     }
 

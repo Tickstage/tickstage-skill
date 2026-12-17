@@ -95,6 +95,7 @@ final class PaperSkillService implements TickstageSkillApi {
             case INVALID_CASTER -> Result.INVALID_CASTER;
             case INVALID_TARGET -> Result.INVALID_TARGET;
             case CLOSED -> Result.CLOSED;
+            case NOT_AUTHORIZED -> Result.NOT_AUTHORIZED;
         };
     }
 
