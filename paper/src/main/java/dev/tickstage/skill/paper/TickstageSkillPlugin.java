@@ -118,7 +118,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         }
         enemyCastersTargetPlayers = getConfig().getBoolean("enemy-casters-target-players", false);
         engine = new SkillEngine(new PaperCombatWorld(getServer(), getLogger(), bridge, effects,
-                playback::play, this::syncControls, enemyCastersTargetPlayers),
+                playback, this::syncControls, enemyCastersTargetPlayers),
                 accounts, limits);
         casts = new CastMetrics(engine, SAMPLE_WINDOW);
         feedback = new SkillFeedback(getServer(), engine, resources.containsKey("mana"),

@@ -55,6 +55,14 @@ public interface CombatWorld {
 
     void fx(String id, UUID from, UUID target);
 
+    /** A null handle denotes a one-shot or unavailable visual. Never return a live game object. */
+    default UUID startPreparationFx(Action.Fx effect, UUID caster, UUID anchor) {
+        fx(effect, caster, anchor);
+        return null;
+    }
+
+    default void stopPreparationFx(UUID instance) {}
+
     default void onError(UUID caster, String skillId, RuntimeException error) {
         System.getLogger(CombatWorld.class.getName()).log(System.Logger.Level.WARNING,
                 "Skill " + skillId + " failed for " + caster, error);

@@ -6,9 +6,28 @@ import java.util.Map;
 import java.util.regex.Pattern;
 
 /** Immutable and shareable by casts, even across a registry reload. */
-public record Skill(String id, String name, double range, int windupTicks, boolean interruptible,
-                    int cooldownTicks, List<Action> release, Map<String, Double> cost, boolean selfTarget,
-                    Charge charge, int recoveryTicks, int maxLevel) {
+public record Skill(String id, String name, double range, Preparation preparation, int cooldownTicks,
+                    List<Action> release, Map<String, Double> cost, boolean selfTarget, int recoveryTicks, int maxLevel) {
+    /** The optional effect spans windup and charge, and ends before release. */
+    public record Preparation(int windupTicks, boolean interruptible, Charge charge, Action.Fx fx) {
+        public Preparation {
+            checkTicks(windupTicks, 0);
+            if (fx != null && windupTicks == 0 && charge == null)
+                throw new IllegalArgumentException("Preparation FX requires windup or charge");
+        }
+    }
+
+    public int windupTicks() { return preparation.windupTicks(); }
+    public boolean interruptible() { return preparation.interruptible(); }
+    public Charge charge() { return preparation.charge(); }
+
+    public Skill(String id, String name, double range, int windupTicks, boolean interruptible,
+                 int cooldownTicks, List<Action> release, Map<String, Double> cost, boolean selfTarget,
+                 Charge charge, int recoveryTicks, int maxLevel) {
+        this(id, name, range, new Preparation(windupTicks, interruptible, charge, null), cooldownTicks,
+                release, cost, selfTarget, recoveryTicks, maxLevel);
+    }
+
     public Skill(String id, String name, double range, int windupTicks, boolean interruptible,
                  int cooldownTicks, List<Action> release, Map<String, Double> cost, boolean selfTarget,
                  Charge charge, int recoveryTicks) {
@@ -37,7 +56,7 @@ public record Skill(String id, String name, double range, int windupTicks, boole
         Formula.checkLevel(maxLevel);
         if (name.isBlank() || name.length() > 128) throw new IllegalArgumentException("Invalid name");
         checkRange(range);
-        checkTicks(windupTicks, 0);
+        java.util.Objects.requireNonNull(preparation);
         checkTicks(cooldownTicks, 0);
         checkTicks(recoveryTicks, 0);
         cost = Map.copyOf(cost);

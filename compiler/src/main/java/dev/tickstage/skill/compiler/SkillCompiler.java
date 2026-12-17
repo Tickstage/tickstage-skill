@@ -85,12 +85,18 @@ public final class SkillCompiler {
         }
         int windup = 0;
         boolean interruptible = true;
+        YamlValue visual = null;
         if (root.get("cast") != null) {
-            var cast = root.get("cast").fields("duration", "interruptible");
+            var cast = root.get("cast").fields("duration", "interruptible", "fx");
+            visual = cast.get("fx");
             if (cast.get("duration") != null) windup = ticks(cast.get("duration"), 0);
             if (cast.get("interruptible") != null) interruptible = cast.get("interruptible").bool();
         }
         Charge charge = root.get("charge") == null ? null : charge(root.get("charge"));
+        if (visual != null && windup == 0 && charge == null)
+            throw visual.error("cast.fx requires a positive duration or charge");
+        var preparation = new Skill.Preparation(windup, interruptible, charge,
+                visual == null ? null : fx(visual, Action.Fx.Anchor.CASTER));
         int recovery = root.get("recovery") == null ? 0
                 : ticks(root.get("recovery").fields("duration").require("duration"), 0);
         int cooldown = root.get("cooldown") == null ? 0 : ticks(root.get("cooldown"), 0);
@@ -103,7 +109,7 @@ public final class SkillCompiler {
         YamlValue release = root.require("release");
         List<Action> actions = new ActionCompiler(root).compile(release);
         try {
-            return new Skill(id, name, range, windup, interruptible, cooldown, actions, cost, selfTarget, charge, recovery, maxLevel);
+            return new Skill(id, name, range, preparation, cooldown, actions, cost, selfTarget, recovery, maxLevel);
         } catch (IllegalArgumentException e) {
             throw release.error(e.getMessage());
         }
@@ -262,7 +268,7 @@ public final class SkillCompiler {
                     case "resource" -> resource(body);
                     case "status" -> status(body, false);
                     case "removeStatus" -> status(body, true);
-                    case "fx" -> fx(body);
+                    case "fx" -> fx(body, Action.Fx.Anchor.TARGET);
                     case "area" -> area(body);
                     case "zone" -> zone(body);
                     case "projectile" -> projectile(body);
@@ -347,14 +353,14 @@ public final class SkillCompiler {
         }
     }
 
-    private Action.Fx fx(YamlValue body) {
+    private Action.Fx fx(YamlValue body, Action.Fx.Anchor fallback) {
         if (body.isString()) {
             String id = identifier(body);
-            return new Action.Fx(id, Action.Fx.Anchor.TARGET, assets.apply(id));
+            return new Action.Fx(id, fallback, assets.apply(id));
         }
         var fields = body.fields("id", "at");
         var at = fields.get("at");
-        var anchor = at == null ? Action.Fx.Anchor.TARGET : switch (at.string()) {
+        var anchor = at == null ? fallback : switch (at.string()) {
             case "caster" -> Action.Fx.Anchor.CASTER;
             case "target" -> Action.Fx.Anchor.TARGET;
             case "origin" -> Action.Fx.Anchor.ORIGIN;

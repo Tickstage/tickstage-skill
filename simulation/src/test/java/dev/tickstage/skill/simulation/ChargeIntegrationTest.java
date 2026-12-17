@@ -5,6 +5,7 @@ import dev.tickstage.skill.core.Skill;
 import dev.tickstage.skill.core.resource.ResourceDefinition;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
 import java.util.Map;
 
 import static dev.tickstage.skill.core.CastResult.*;
@@ -22,6 +23,22 @@ class ChargeIntegrationTest {
             recovery: {duration: 5t}
             release: [{damage: 10}]
             """);
+
+    @Test void preparationFxDefaultsToCasterAndAcceptsExplicitTarget() {
+        for (var value : List.of("aura", "{id: aura, at: target}")) {
+            var skill = new SkillCompiler().compile("aura", """
+                    id: glow
+                    cast: {duration: 1t, fx: %s}
+                    release: [{damage: 2}]
+                    """.formatted(value));
+            assertEquals(ACCEPTED, sim.engine().cast(caster, target, skill));
+            assertEquals(value.equals("aura") ? caster : target, sim.effects().getLast().target());
+            sim.advance(1);
+        }
+        var error = assertThrows(IllegalArgumentException.class, () -> new SkillCompiler().compile("instant",
+                "id: glow\ncast: {fx: aura}\nrelease: [{damage: 2}]"));
+        assertTrue(error.getMessage().contains("$.cast.fx"));
+    }
 
     @Test void windupIsNotChargeAndEarlyInputDoesNotCancel() {
         var engine = sim.engine();

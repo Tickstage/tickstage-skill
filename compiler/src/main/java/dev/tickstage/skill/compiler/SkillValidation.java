@@ -30,6 +30,7 @@ public final class SkillValidation {
             if (resource == null) throw new IllegalArgumentException(source + " 未定义的资源 " + id);
             if (price > resource.max()) throw new IllegalArgumentException(source + " 消耗超过资源上限 " + id);
         });
+        if (skill.preparation().fx() != null) check(source, List.of(skill.preparation().fx()));
         check(source, skill.release());
     }
 

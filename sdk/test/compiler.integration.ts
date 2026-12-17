@@ -61,7 +61,7 @@ test("the Java checker links generated skills, statuses, resources, passives, co
     })],
   });
   const shot = defineSkill({
-    id: "shot", cast: { duration: "2t" }, charge: { min: "0.1s", max: "2s", maxScale: 2 },
+    id: "shot", cast: { duration: "2t", fx: { id: "charge", at: "caster" } }, charge: { min: "0.1s", max: "2s", maxScale: 2 },
     recovery: { duration: "6t" },
     release: [fx("aura", "caster"), fx("impact", "target"), fx("trail", "origin"), damage(10)],
   });

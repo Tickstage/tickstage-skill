@@ -13,12 +13,11 @@ import org.bukkit.attribute.Attribute;
 import org.bukkit.damage.DamageSource;
 import org.bukkit.damage.DamageType;
 import org.bukkit.entity.LivingEntity;
-import studio.fx.player.format.Playback;
+import studio.fx.player.bukkit.EmbeddedFx;
 
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
-import java.util.function.BiConsumer;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -37,19 +36,19 @@ final class PaperCombatWorld implements CombatWorld {
     @Override public void movementControlsChanged() { syncControls.run(); }
 
     private final PaperEffects effects;
-    private final BiConsumer<Playback, UUID> playback;
+    private final EmbeddedFx playback;
     private final Server server;
     private final Logger logger;
     private final PaperAreas areas;
     private final boolean enemyCastersTargetPlayers;
 
     PaperCombatWorld(Server server, Logger logger, CombatBridge bridge, PaperEffects effects,
-                     BiConsumer<Playback, UUID> playback, Runnable syncControls) {
+                     EmbeddedFx playback, Runnable syncControls) {
         this(server, logger, bridge, effects, playback, syncControls, false);
     }
 
     PaperCombatWorld(Server server, Logger logger, CombatBridge bridge, PaperEffects effects,
-                     BiConsumer<Playback, UUID> playback, Runnable syncControls, boolean enemyCastersTargetPlayers) {
+                     EmbeddedFx playback, Runnable syncControls, boolean enemyCastersTargetPlayers) {
         this.enemyCastersTargetPlayers = enemyCastersTargetPlayers;
         this.syncControls = syncControls;
         this.playback = playback;
@@ -206,8 +205,19 @@ final class PaperCombatWorld implements CombatWorld {
     }
 
     @Override
+    public UUID startPreparationFx(Action.Fx effect, UUID caster, UUID anchor) {
+        if (effect.asset() instanceof SkillFiles.StudioAsset asset) return playback.start(asset.data(), anchor, true);
+        return CombatWorld.super.startPreparationFx(effect, caster, anchor);
+    }
+
+    @Override
+    public void stopPreparationFx(UUID instance) {
+        playback.stop(instance);
+    }
+
+    @Override
     public void fx(Action.Fx effect, UUID from, UUID target) {
-        if (effect.asset() instanceof SkillFiles.StudioAsset asset) playback.accept(asset.data(), target);
+        if (effect.asset() instanceof SkillFiles.StudioAsset asset) playback.play(asset.data(), target);
         else fx(effect.id(), from, target);
     }
 

@@ -295,7 +295,84 @@ class SkillEngineTest {
         assertThrows(IllegalArgumentException.class, () -> new Action.Fx("other", Action.Fx.Anchor.TARGET, old));
     }
 
+    private Skill charging() {
+        return new Skill("prepare", "Prepare", 5, new Skill.Preparation(2, true,
+                new Charge(1, 3, 2), new Action.Fx("circle", Action.Fx.Anchor.CASTER)),
+                10, List.of(HIT), Map.of(), false, 0, 1);
+    }
+
+    @Test void onePreparationEffectSpansWindupAndChargeAndStopsBeforeRelease() {
+        assertEquals(ACCEPTED, engine.cast(A, B, charging()));
+        assertEquals(List.of(A), world.preparations);
+        engine.tick();
+        engine.tick();
+        assertEquals(TOO_EARLY, engine.release(A));
+        assertTrue(world.stopped.isEmpty());
+        engine.tick();
+        world.afterHit = () -> assertEquals(List.of(A), world.stopped);
+        assertEquals(ACCEPTED, engine.release(A));
+        assertEquals(List.of(A), world.preparations);
+        assertEquals(List.of(A), world.stopped);
+        assertEquals(1, world.hits.size());
+        idle();
+    }
+
+    @Test void interruptionDuringSpawnAndStopDoesNotLeakOrCommit() {
+        world.afterStart = () -> engine.cancel(A);
+        assertEquals(INVALID_CASTER, engine.cast(A, B, charging()));
+        assertEquals(List.of(A), world.stopped);
+        idle();
+        world.afterStart = () -> {};
+        world.afterStop = () -> engine.cancel(A);
+        assertEquals(ACCEPTED, engine.cast(A, B, charging()));
+        for (int i = 0; i < 5; i++) engine.tick();
+        assertEquals(List.of(A, A), world.stopped);
+        assertEquals(0, engine.cooldownRemaining(A, "prepare"));
+        assertTrue(world.hits.isEmpty());
+        idle();
+    }
+
+    @Test void targetLossDisconnectAndShutdownStopEachOwnedEffectOnce() {
+        engine.cast(A, B, charging());
+        world.dead.add(B);
+        engine.tick();
+        engine.tick();
+        assertEquals(List.of(A), world.stopped);
+        world.dead.clear();
+        engine.cast(A, B, charging());
+        engine.detach(A);
+        engine.cast(C, B, charging());
+        world.afterStop = engine::close;
+        engine.close();
+        assertEquals(List.of(A, A, C), world.stopped);
+        idle();
+    }
+
+    @Test void preparationVisualFailuresNeverBlockCombat() {
+        world.afterStart = () -> { throw new IllegalStateException("start"); };
+        engine.cast(A, B, charging());
+        world.afterStart = () -> {};
+        world.afterStop = () -> { throw new IllegalStateException("stop"); };
+        engine.cast(C, B, charging());
+        for (int i = 0; i < 5; i++) engine.tick();
+        assertEquals(List.of("start", "stop"), world.errors);
+        assertEquals(2, world.hits.size());
+        idle();
+    }
+
     private final class World implements CombatWorld {
+        final List<UUID> preparations = new ArrayList<>(), stopped = new ArrayList<>();
+        Runnable afterStart = () -> {}, afterStop = () -> {};
+        @Override public UUID startPreparationFx(Action.Fx effect, UUID caster, UUID anchor) {
+            preparations.add(anchor);
+            afterStart.run();
+            return caster;
+        }
+        @Override public void stopPreparationFx(UUID instance) {
+            stopped.add(instance);
+            afterStop.run();
+        }
+
         final List<Action.Fx.Asset> assets = new ArrayList<>();
         @Override public void fx(Action.Fx effect, UUID from, UUID target) {
             if (effect.asset() != null) assets.add(effect.asset());

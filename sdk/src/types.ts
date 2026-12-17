@@ -3,6 +3,7 @@ import type { Condition, Formula } from "./condition.ts";
 export type Duration = `${number}t` | `${number}s` | `${number}m`;
 export type Target = "caster" | "target";
 export type FxAnchor = Target | "origin";
+export type Fx = string | { id: string; at?: FxAnchor };
 export type StatusRef = { id: string; target?: Target };
 export type ResourceChange = StatusRef & (
   | { add: number; consume?: never }
@@ -28,7 +29,7 @@ export type Immediate =
   | { use: string }
   | { damage: Formula | ({ amount: Formula } & DamageOptions) }
   | { heal: Formula | { amount: Formula; target?: Target } }
-  | { fx: string | { id: string; at?: FxAnchor } }
+  | { fx: Fx }
   | { resource: ResourceChange }
   | { status: string | (StatusRef & { stacks?: number }) }
   | { removeStatus: string | StatusRef }
@@ -99,7 +100,7 @@ export interface Skill {
   maxLevel?: number;
   name?: string;
   target?: "self" | { range?: number };
-  cast?: { duration?: Duration; interruptible?: boolean };
+  cast?: { duration?: Duration; interruptible?: boolean; fx?: Fx };
   charge?: { min?: Duration; max: Duration; maxScale?: number };
   recovery?: { duration: Duration };
   cooldown?: Duration;

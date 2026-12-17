@@ -141,13 +141,32 @@ class PaperFxServiceTest {
         var next = SkillFiles.load(directory, null, Map.of(), Set.of(), catalog).get("blink");
         catalog = Map.of();
         assertThrows(IllegalArgumentException.class, () -> SkillFiles.load(directory, null, Map.of(), Set.of(), catalog));
-        var host = new PaperCombatWorld(null, null, null, null, player::play, () -> {});
+        var host = new PaperCombatWorld(null, null, null, null, player, () -> {});
         host.fx((Action.Fx) next.release().get(1), second, second);
         assertEquals(0, player.size());
         host.fx((Action.Fx) old.release().get(1), first, first);
         host.fx((Action.Fx) old.release().get(2), first, second);
         assertEquals(2, player.size());
         assertEquals(UNKNOWN_EFFECT, api.play(second, "spark"));
+    }
+
+    @Test void preparationHoldsTheFinalFrameAndStopsOnlyItsOwnInstance(@TempDir Path dir) throws IOException {
+        Files.writeString(dir.resolve("ward.yml"), """
+                id: ward
+                cast: {duration: 5t, fx: spark}
+                release: [{damage: 1}]
+                """);
+        assertThrows(IllegalArgumentException.class, () -> SkillFiles.load(dir));
+        var data = playback("spark", 0);
+        var skill = SkillFiles.load(dir, null, Map.of(), Set.of(), Map.of("spark", data)).get("ward");
+        var host = new PaperCombatWorld(null, null, null, null, player, () -> {});
+        var id = host.startPreparationFx(skill.preparation().fx(), first, first);
+        assertTrue(player.active(id));
+        var other = api.start(second, "spark", true);
+        host.stopPreparationFx(id);
+        assertFalse(player.active(id));
+        assertTrue(api.active(other.instanceId()));
+        assertEquals(1, player.size());
     }
 
     @Test void missingAnchorsAndSharedCapacityDoNotStopOtherCallers() {

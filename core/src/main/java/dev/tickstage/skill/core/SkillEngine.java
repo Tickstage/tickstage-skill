@@ -241,8 +241,8 @@ public final class SkillEngine implements AutoCloseable {
     public void close() {
         if (closed) return;
         closed = true;
-        for (Cast cast : active.values()) cast.claim.release();
-        active.clear();
+        // Stopping a visual may dispatch a synchronous host callback.
+        for (Cast cast : List.copyOf(active.values())) finish(cast);
         schedule.clear();
         cooldowns.clear();
         motions.close();
@@ -259,6 +259,7 @@ public final class SkillEngine implements AutoCloseable {
         if (active.remove(cast.caster, cast)) {
             cast.claim.release();
             unschedule(cast);
+            cast.stopFx();
         }
     }
 
@@ -274,14 +275,16 @@ public final class SkillEngine implements AutoCloseable {
     private CastResult advance(Cast cast, boolean initial) {
         try {
             if (!cast.released) {
+                boolean windup = initial && cast.skill.windupTicks() > 0;
+                var charge = cast.skill.charge();
+                boolean preparing = windup || charge != null && cast.chargeStart < 0;
+                // Stop before final validation and payment. Removal callbacks can cancel the cast.
+                if (!preparing) cast.stopFx();
                 if (!cast.alive(cast.caster)) return CastResult.INVALID_CASTER;
                 if (!cast.alive(cast.target)
                         || (!cast.skill.selfTarget() && !world.canTarget(cast.caster, cast.caster, cast.target, cast.skill.range()))
                         || !cast.running()) return CastResult.INVALID_TARGET;
                 if (!world.combatAvailable() || !cast.running()) return CastResult.COMBAT_UNAVAILABLE;
-                boolean windup = initial && cast.skill.windupTicks() > 0;
-                var charge = cast.skill.charge();
-                boolean preparing = windup || charge != null && cast.chargeStart < 0;
                 try {
                     if (!resources.available() || !cast.running()) return CastResult.RESOURCE_UNAVAILABLE;
                     if (!cast.skill.cost().isEmpty()) {
@@ -294,6 +297,10 @@ public final class SkillEngine implements AutoCloseable {
                 } catch (RuntimeException error) {
                     report(cast.caster, cast.skill.id(), error);
                     return CastResult.RESOURCE_ERROR;
+                }
+                if (initial && preparing && cast.skill.preparation().fx() != null) {
+                    cast.startFx();
+                    if (!cast.running()) return CastResult.INVALID_CASTER;
                 }
                 if (windup) {
                     cast.scheduleAfter(cast.skill.windupTicks());
@@ -392,6 +399,7 @@ public final class SkillEngine implements AutoCloseable {
         long due;
         boolean released;
         long chargeStart = -1;
+        UUID preparationFx;
         Power power;
         int index;
         int iteration;
@@ -404,6 +412,28 @@ public final class SkillEngine implements AutoCloseable {
             this.caster = caster;
             this.target = target;
             this.skill = skill;
+        }
+
+        void startFx() {
+            var fx = skill.preparation().fx();
+            UUID anchor = fx.at() == Action.Fx.Anchor.TARGET ? target : caster;
+            try {
+                preparationFx = world.startPreparationFx(fx, caster, anchor);
+                if (!running()) stopFx();
+            } catch (RuntimeException failure) {
+                report(caster, skill.id(), failure);
+            }
+        }
+
+        void stopFx() {
+            if (preparationFx == null) return;
+            UUID instance = preparationFx;
+            preparationFx = null;
+            try {
+                world.stopPreparationFx(instance);
+            } catch (RuntimeException failure) {
+                report(caster, skill.id(), failure);
+            }
         }
 
         boolean running() {
