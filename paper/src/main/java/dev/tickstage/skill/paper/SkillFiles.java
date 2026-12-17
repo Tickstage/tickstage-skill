@@ -65,6 +65,7 @@ final class SkillFiles {
     private static void validate(String source, List<Action> actions) {
         for (var action : actions) {
             switch (action) {
+                case Action.Projectile p -> validate(source, p.onHit());
                 case Action.Chain chain -> validate(source, chain.effects());
                 case Action.Repeat repeat -> validate(source, repeat.effects());
                 case Action.Delay ignored -> {}

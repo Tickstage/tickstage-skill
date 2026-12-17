@@ -3,6 +3,7 @@ package dev.tickstage.skill.compiler;
 import dev.tickstage.skill.core.Action;
 import dev.tickstage.skill.core.Formula;
 import dev.tickstage.skill.core.Skill;
+import dev.tickstage.skill.core.projectile.ProjectileSpec;
 import dev.tickstage.skill.core.status.StatusDefinition;
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -46,7 +47,7 @@ public final class SkillCompiler {
         }
         int cooldown = root.get("cooldown") == null ? 0 : ticks(root.get("cooldown"), 0);
         YamlValue release = root.require("release");
-        List<Action> actions = actions(release, false);
+        List<Action> actions = actions(release, Scope.RELEASE);
         try {
             return new Skill(id, name, range, windup, interruptible, cooldown, actions);
         } catch (IllegalArgumentException e) {
@@ -54,13 +55,17 @@ public final class SkillCompiler {
         }
     }
 
-    private List<Action> actions(YamlValue value, boolean effectsOnly) {
-        var sequence = value.sequence(effectsOnly ? 16 : 64);
+    private enum Scope { RELEASE, REPEAT, IMMEDIATE }
+
+    private List<Action> actions(YamlValue value, Scope scope) {
+        var sequence = value.sequence(scope == Scope.RELEASE ? 64 : 16);
         List<Action> actions = new ArrayList<>(sequence.size());
         for (var entry : sequence) {
-            var fields = effectsOnly
-                    ? entry.fields("damage", "fx", "status", "removeStatus")
-                    : entry.fields("damage", "fx", "status", "removeStatus", "delay", "repeat", "chain");
+            var fields = switch (scope) {
+                case RELEASE -> entry.fields("damage", "fx", "status", "removeStatus", "projectile", "delay", "repeat", "chain");
+                case REPEAT -> entry.fields("damage", "fx", "status", "removeStatus", "projectile");
+                case IMMEDIATE -> entry.fields("damage", "fx", "status", "removeStatus");
+            };
             if (fields.values().size() != 1) throw entry.error("expected exactly one action");
             var action = fields.values().entrySet().iterator().next();
             var body = action.getValue();
@@ -69,22 +74,35 @@ public final class SkillCompiler {
                 case "status" -> status(body, false);
                 case "removeStatus" -> status(body, true);
                 case "fx" -> new Action.Fx(identifier(body.isString() ? body : body.fields("id").require("id")));
+                case "projectile" -> projectile(body);
                 case "delay" -> new Action.Delay(ticks(body, 1));
                 case "repeat" -> {
                     var repeat = body.fields("count", "interval", "effects");
                     yield new Action.Repeat(repeat.require("count").integer(1, 64),
-                            ticks(repeat.require("interval"), 1), actions(repeat.require("effects"), true));
+                            ticks(repeat.require("interval"), 1), actions(repeat.require("effects"), Scope.REPEAT));
                 }
                 case "chain" -> {
                     var chain = body.fields("maxTargets", "radius", "interval", "effects");
                     yield new Action.Chain(chain.require("maxTargets").integer(1, 16),
                             distance(chain.require("radius")), ticks(chain.require("interval"), 1),
-                            actions(chain.require("effects"), true));
+                            actions(chain.require("effects"), Scope.IMMEDIATE));
                 }
                 default -> throw entry.error("unknown action");
             });
         }
         return List.copyOf(actions);
+    }
+
+    private Action.Projectile projectile(YamlValue body) {
+        var fields = body.fields("speed", "range", "lifetime", "turnRate", "radius", "pierce", "onHit");
+        var spec = new ProjectileSpec(
+                bounded(fields.require("speed"), 1280, false),
+                distance(fields.require("range")),
+                fields.get("lifetime") == null ? 60 : ticks(fields.get("lifetime"), 1),
+                fields.get("turnRate") == null ? 0 : bounded(fields.get("turnRate"), 180, true),
+                fields.get("radius") == null ? 0.2 : bounded(fields.get("radius"), 4, true),
+                fields.get("pierce") == null ? 0 : fields.get("pierce").integer(0, 16));
+        return new Action.Projectile(spec, actions(fields.require("onHit"), Scope.IMMEDIATE));
     }
 
     private Action status(YamlValue body, boolean remove) {
@@ -137,11 +155,17 @@ public final class SkillCompiler {
     }
 
     private static double distance(YamlValue value) {
-        BigDecimal distance = new BigDecimal(value.decimal());
-        if (distance.doubleValue() <= 0 || distance.compareTo(BigDecimal.valueOf(64)) > 0) {
-            throw value.error("expected distance in (0, 64]");
+        return bounded(value, 64, false);
+    }
+
+    private static double bounded(YamlValue value, int max, boolean allowZero) {
+        BigDecimal decimal = new BigDecimal(value.decimal());
+        double number = decimal.doubleValue();
+        if (decimal.signum() < 0 || (number == 0 && (!allowZero || decimal.signum() != 0))
+                || decimal.compareTo(BigDecimal.valueOf(max)) > 0) {
+            throw value.error("expected number in " + (allowZero ? "[" : "(") + "0, " + max + "]");
         }
-        return distance.doubleValue();
+        return number;
     }
 
     static int ticks(YamlValue value, int min) {

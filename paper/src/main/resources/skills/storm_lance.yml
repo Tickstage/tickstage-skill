@@ -1,0 +1,14 @@
+id: storm_lance
+name: 贯雷枪
+target: {range: 32}
+cooldown: 3s
+cast: {duration: 4t}
+release:
+  - projectile:
+      speed: 40
+      range: 36
+      lifetime: 2s
+      radius: 0.15
+      pierce: 2
+      onHit:
+        - damage: {amount: "4 + caster.attack", type: magic}

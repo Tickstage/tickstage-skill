@@ -2,6 +2,7 @@ package dev.tickstage.skill.core;
 
 import dev.tickstage.skill.core.combat.Attributes;
 import dev.tickstage.skill.core.combat.DamagePipeline;
+import dev.tickstage.skill.core.projectile.ProjectileWorld;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -26,6 +27,9 @@ public interface CombatWorld {
     default DamagePipeline damagePipeline(Attributes attributes) {
         return new DamagePipeline(this::damage);
     }
+
+    /** Optional for test worlds that only implement instantaneous combat. */
+    default ProjectileWorld projectileWorld() { return null; }
 
     void fx(String id, UUID from, UUID target);
 

@@ -1,6 +1,7 @@
 package dev.tickstage.skill.core;
 
 import dev.tickstage.skill.core.status.StatusDefinition;
+import dev.tickstage.skill.core.projectile.ProjectileSpec;
 import java.util.List;
 import java.util.Objects;
 
@@ -27,6 +28,13 @@ public sealed interface Action {
         public RemoveStatus { Skill.checkId(id); }
     }
 
+    record Projectile(ProjectileSpec spec, List<Action> onHit) implements Action {
+        public Projectile {
+            Objects.requireNonNull(spec);
+            onHit = immediate(onHit, false);
+        }
+    }
+
     record Delay(int ticks) implements Action {
         public Delay { Skill.checkTicks(ticks, 1); }
     }
@@ -35,7 +43,7 @@ public sealed interface Action {
         public Repeat {
             if (count < 1 || count > 64) throw new IllegalArgumentException("Expected 1..64 repeats");
             Skill.checkTicks(intervalTicks, 1);
-            effects = immediate(effects);
+            effects = immediate(effects, true);
         }
     }
 
@@ -44,14 +52,15 @@ public sealed interface Action {
             if (maxTargets < 1 || maxTargets > 16) throw new IllegalArgumentException("Expected 1..16 targets");
             Skill.checkRange(radius);
             Skill.checkTicks(intervalTicks, 1);
-            effects = immediate(effects);
+            effects = immediate(effects, false);
         }
     }
 
-    private static List<Action> immediate(List<Action> effects) {
+    private static List<Action> immediate(List<Action> effects, boolean launches) {
         var copy = List.copyOf(effects);
         if (copy.isEmpty() || copy.size() > 16) throw new IllegalArgumentException("Expected 1..16 effects");
         for (Action effect : copy) {
+            if (launches && effect instanceof Projectile) continue;
             if (!(effect instanceof Fx || effect instanceof Damage || effect instanceof Status || effect instanceof RemoveStatus))
                 throw new IllegalArgumentException("Expected an immediate effect");
         }

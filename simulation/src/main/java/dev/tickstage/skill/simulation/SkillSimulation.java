@@ -7,6 +7,7 @@ import dev.tickstage.skill.core.SkillEngine;
 
 import dev.tickstage.skill.core.combat.Attributes;
 import dev.tickstage.skill.core.combat.DamagePipeline;
+import dev.tickstage.skill.core.projectile.Vec3;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -53,6 +54,7 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
         }
     }
 
+    private final SimulationProjectiles projectileWorld = new SimulationProjectiles(this);
     private final SkillEngine engine;
     private final java.util.Random rolls;
 
@@ -145,7 +147,16 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
         return actor != null && actor.health > 0;
     }
 
-    private boolean enemies(UUID caster, UUID target) {
+    public SimulationProjectiles projectileWorld() { return projectileWorld; }
+
+    Set<UUID> actorIds() { return actors.keySet(); }
+
+    Vec3 point(UUID id) {
+        Position point = actor(id).position;
+        return new Vec3(point.x(), point.y(), point.z());
+    }
+
+    boolean enemies(UUID caster, UUID target) {
         return active(caster) && active(target) && !actor(caster).team.equals(actor(target).team);
     }
 

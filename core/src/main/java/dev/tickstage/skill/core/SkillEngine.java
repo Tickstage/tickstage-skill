@@ -5,6 +5,8 @@ import dev.tickstage.skill.core.combat.DamagePipeline;
 import dev.tickstage.skill.core.combat.Modifier;
 import dev.tickstage.skill.core.status.StatusEngine;
 import dev.tickstage.skill.core.status.StatusInstance;
+import dev.tickstage.skill.core.projectile.ProjectileEngine;
+import dev.tickstage.skill.core.projectile.ProjectileWorld;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -23,6 +25,8 @@ public final class SkillEngine implements AutoCloseable {
     private final Attributes attributes;
     private final Attributes.Base readAttribute;
     private final DamagePipeline damage;
+    private final ProjectileWorld space;
+    private final ProjectileEngine flights;
     private final StatusEngine statuses = new StatusEngine(new StatusEffects());
     private final Map<UUID, Cast> active = new HashMap<>();
     private final Map<Long, LinkedHashSet<Cast>> schedule = new HashMap<>();
@@ -37,12 +41,15 @@ public final class SkillEngine implements AutoCloseable {
         attributes = new Attributes(world::attribute);
         readAttribute = attributes::get;
         damage = Objects.requireNonNull(world.damagePipeline(attributes));
+        space = world.projectileWorld();
+        flights = space == null ? null : new ProjectileEngine(space);
     }
 
     public int stacks(UUID source, UUID target, String statusId) {
         return statuses.stacks(source, target, statusId);
     }
 
+    public int activeProjectiles() { return flights == null ? 0 : flights.size(); }
     public int activeStatuses() { return statuses.size(); }
 
     public Attributes attributes() { return attributes; }
@@ -78,6 +85,7 @@ public final class SkillEngine implements AutoCloseable {
         try {
             cooldowns.expire(++now);
             statuses.tick();
+            if (flights != null) flights.tick();
             var due = schedule.get(now);
             // A callback can remove other entries, including all remaining work.
             while (!closed && due != null && !due.isEmpty()) {
@@ -109,6 +117,7 @@ public final class SkillEngine implements AutoCloseable {
     public void detach(UUID actor) {
         cancel(actor);
         statuses.forget(actor);
+        if (flights != null) flights.forget(actor);
         attributes.clearActor(actor);
     }
 
@@ -125,6 +134,7 @@ public final class SkillEngine implements AutoCloseable {
         schedule.clear();
         cooldowns.clear();
         statuses.close();
+        if (flights != null) flights.close();
         attributes.clear();
         pending = 0;
     }
@@ -155,7 +165,7 @@ public final class SkillEngine implements AutoCloseable {
             cast.execute();
             return CastResult.ACCEPTED;
         } catch (RuntimeException error) {
-            cast.report(error);
+            report(cast.caster, cast.skill.id(), error);
             return cast.released ? CastResult.ACCEPTED : CastResult.INVALID_TARGET;
         } finally {
             if (cast.due == 0) finish(cast);
@@ -198,6 +208,14 @@ public final class SkillEngine implements AutoCloseable {
         }
     }
 
+    private void report(UUID caster, String id, RuntimeException error) {
+        try {
+            world.onError(caster, id, error);
+        } catch (RuntimeException ignored) {
+            // A broken diagnostic callback must not stop combat.
+        }
+    }
+
     private final class Cast {
         final UUID caster;
         final UUID target;
@@ -221,14 +239,6 @@ public final class SkillEngine implements AutoCloseable {
 
         boolean alive(UUID actor) {
             return running() && world.active(actor) && running();
-        }
-
-        void report(RuntimeException error) {
-            try {
-                world.onError(caster, skill.id(), error);
-            } catch (RuntimeException ignored) {
-                // A broken diagnostic callback must not stop combat.
-            }
         }
 
         void scheduleAfter(int ticks) {
@@ -302,27 +312,50 @@ public final class SkillEngine implements AutoCloseable {
         }
 
         boolean effect(Action action, UUID from, UUID current) {
-            switch (action) {
-                case Action.Damage damage -> {
-                    double amount = damage.amount().evaluateWith(readAttribute, caster, current);
-                    if (!alive(caster) || !alive(current)) return false;
-                    if (amount > 0) {
-                        SkillEngine.this.damage.apply(new DamageRequest(caster, current, skill.id(), amount, damage.type()));
-                    }
-                }
-                case Action.Status s -> statuses.apply(caster, s.self() ? caster : current, s.definition(), s.stacks());
-                case Action.RemoveStatus s -> statuses.remove(caster, s.self() ? caster : current, s.id());
-                case Action.Fx fx -> {
-                    try {
-                        world.fx(fx.id(), from, current);
-                    } catch (RuntimeException error) {
-                        // A visual failure must not suppress the following damage action.
-                        report(error);
-                    }
-                }
-                default -> throw new IllegalArgumentException("Unsupported effect: " + action);
+            if (action instanceof Action.Projectile shot) {
+                launch(caster, current, skill.id(), shot);
+            } else {
+                immediate(action, caster, from, current, skill.id(), this);
             }
             return alive(caster) && alive(current);
+        }
+    }
+
+    // Flights hold only their own program and origin skill id. Ending the cast
+    // cannot cancel a released projectile or retain a completed cast's state.
+    private void launch(UUID owner, UUID primary, String skillId, Action.Projectile shot) {
+        if (flights == null) throw new IllegalStateException("Missing projectile world");
+        var start = space.position(owner);
+        var end = space.position(primary);
+        if (start.isEmpty() || end.isEmpty()) return;
+        var direction = end.get().subtract(start.get());
+        if (direction.length() == 0) return;
+        flights.launch(owner, primary, start.get(), direction, shot.spec(), (source, victim) -> {
+            for (var effect : shot.onHit()) {
+                if (closed || !world.active(source) || !world.active(victim)) break;
+                immediate(effect, source, source, victim, skillId, null);
+            }
+        });
+    }
+
+    private void immediate(Action action, UUID caster, UUID from, UUID target, String id, Cast parent) {
+        switch (action) {
+            case Action.Damage hit -> {
+                double amount = hit.amount().evaluateWith(readAttribute, caster, target);
+                if (amount <= 0 || closed || !world.active(caster) || !world.active(target)) return;
+                if (parent != null && !parent.running()) return;
+                damage.apply(new DamageRequest(caster, target, id, amount, hit.type()));
+            }
+            case Action.Status s -> statuses.apply(caster, s.self() ? caster : target, s.definition(), s.stacks());
+            case Action.RemoveStatus s -> statuses.remove(caster, s.self() ? caster : target, s.id());
+            case Action.Fx fx -> {
+                try {
+                    world.fx(fx.id(), from, target);
+                } catch (RuntimeException error) {
+                    report(caster, id, error);
+                }
+            }
+            default -> throw new IllegalArgumentException("Unsupported effect: " + action);
         }
     }
 }

@@ -5,6 +5,7 @@ import dev.tickstage.skill.core.combat.Modifier;
 import dev.tickstage.skill.core.status.StatusDefinition;
 import dev.tickstage.skill.core.status.StatusDefinition.Refresh;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 
 import static dev.tickstage.skill.compiler.SkillCompiler.damage;
@@ -57,8 +58,10 @@ public final class StatusCompiler {
     }
 
     private static double number(YamlValue value) {
-        double number = Double.parseDouble(value.decimal());
-        if (!Double.isFinite(number)) throw value.error("expected finite number");
+        var decimal = new BigDecimal(value.decimal());
+        double number = decimal.doubleValue();
+        if (!Double.isFinite(number) || (number == 0 && decimal.signum() != 0))
+            throw value.error("number outside supported range");
         return number;
     }
 }

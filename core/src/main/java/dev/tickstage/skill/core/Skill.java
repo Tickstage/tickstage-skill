@@ -16,15 +16,20 @@ public record Skill(String id, String name, double range, int windupTicks, boole
         checkTicks(cooldownTicks, 0);
         release = List.copyOf(release);
         if (release.isEmpty() || release.size() > 64) throw new IllegalArgumentException("Expected 1..64 actions");
+        if (steps(release) > 1024) throw new IllegalArgumentException("Expanded action count exceeds 1024");
+    }
+
+    private static int steps(List<Action> release) {
         int steps = 0;
         for (Action action : release) {
             steps += switch (action) {
-                case Action.Repeat r -> r.count() * r.effects().size();
+                case Action.Repeat r -> r.count() * steps(r.effects());
+                case Action.Projectile p -> 1 + (1 + p.spec().pierce()) * p.onHit().size();
                 case Action.Chain c -> c.maxTargets() * c.effects().size();
                 default -> 1;
             };
         }
-        if (steps > 1024) throw new IllegalArgumentException("Expanded action count exceeds 1024");
+        return steps;
     }
 
     public static void checkId(String id) {

@@ -42,6 +42,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         if (Files.notExists(directory)) {
             saveResource("skills/chain_lightning.yml", false);
             saveResource("skills/ember_mark.yml", false);
+            saveResource("skills/storm_lance.yml", false);
             if (Files.notExists(directory.resolveSibling("statuses/ember.yml")))
                 saveResource("statuses/ember.yml", false);
         }

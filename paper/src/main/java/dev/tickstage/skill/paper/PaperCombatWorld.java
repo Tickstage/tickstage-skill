@@ -42,6 +42,9 @@ final class PaperCombatWorld implements CombatWorld {
         this.logger = logger;
     }
 
+    @Override
+    public PaperProjectiles projectileWorld() { return new PaperProjectiles(server, this); }
+
     static LivingEntity aim(LivingEntity caster, double range) {
         Location eye = caster.getEyeLocation();
         var hit = caster.getWorld().rayTrace(eye, eye.getDirection(), range,

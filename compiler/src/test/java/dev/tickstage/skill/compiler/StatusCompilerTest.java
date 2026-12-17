@@ -51,6 +51,7 @@ class StatusCompilerTest {
                 "modifiers: []", "modifiers: [{attribute: attack}]", "modifiers: [{add: 4}]",
                 "modifiers: [{attribute: attack, multiplier: -0.1}]", "modifiers: [{attribute: x, add: '5'}]",
                 "modifiers: [{attribute: x, add: " + "9".repeat(310) + "}]",
+                "modifiers: [{attribute: x, multiplier: -0." + "0".repeat(330) + "1}]",
                 "modifiers: [{attribute: x, add: 1, typo: 1}]", "pulse: {interval: 1t}",
                 "pulse: {interval: 0t, damage: 2}", "pulse: {damage: 1}",
                 "onFull: {damage: {amount: '1 +'}}", "onFull: {fx: fire}")) {
