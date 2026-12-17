@@ -1,0 +1,140 @@
+package dev.tickstage.skill.core;
+
+import dev.tickstage.skill.core.combat.Attributes;
+
+import java.util.HashSet;
+import java.util.Set;
+import java.util.UUID;
+
+/** Compiled boolean expression. Comparisons use signed formulas and exact numeric equality. */
+public final class Condition {
+    @FunctionalInterface
+    private interface Predicate {
+        boolean test(Attributes.Base attributes, UUID caster, UUID target);
+    }
+
+    @FunctionalInterface
+    private interface Comparison {
+        boolean compare(double left, double right);
+    }
+
+    private final Predicate root;
+    private final Set<String> attributes;
+
+    private Condition(Predicate root, Set<String> attributes) {
+        this.root = root;
+        this.attributes = Set.copyOf(attributes);
+    }
+
+    public static Condition compile(String text) {
+        if (text.length() > 512) throw new IllegalArgumentException("Condition exceeds 512 characters");
+        var parser = new Parser(text);
+        Predicate root = parser.or(0);
+        parser.space();
+        if (parser.at != text.length()) throw parser.error("Unexpected token");
+        return new Condition(root, parser.attributes);
+    }
+
+    public boolean test(Attributes.Base attributes, UUID caster, UUID target) {
+        return root.test(attributes, caster, target);
+    }
+
+    public Set<String> attributes() {
+        return attributes;
+    }
+
+    private static final class Parser {
+        final String text;
+        final Set<String> attributes = new HashSet<>();
+        int at;
+
+        Parser(String text) { this.text = text; }
+
+        IllegalArgumentException error(String message) {
+            return new IllegalArgumentException(message + " at condition column " + (at + 1));
+        }
+
+        void space() {
+            while (at < text.length() && Character.isWhitespace(text.charAt(at))) at++;
+        }
+
+        boolean take(String token) {
+            space();
+            if (!text.startsWith(token, at)) return false;
+            at += token.length();
+            return true;
+        }
+
+        Predicate or(int depth) {
+            Predicate result = and(depth);
+            while (take("||")) {
+                Predicate left = result, right = and(depth);
+                result = (a, c, t) -> left.test(a, c, t) || right.test(a, c, t);
+            }
+            return result;
+        }
+
+        Predicate and(int depth) {
+            Predicate result = atom(depth);
+            while (take("&&")) {
+                Predicate left = result, right = atom(depth);
+                result = (a, c, t) -> left.test(a, c, t) && right.test(a, c, t);
+            }
+            return result;
+        }
+
+        Predicate atom(int depth) {
+            if (depth > 24) throw error("Nesting limit exceeded");
+            if (take("!")) {
+                Predicate child = atom(depth + 1);
+                return (a, c, t) -> !child.test(a, c, t);
+            }
+            if (take("true")) return (a, c, t) -> true;
+            if (take("false")) return (a, c, t) -> false;
+
+            // A leading parenthesis can group either the left formula or the whole condition.
+            int start = at;
+            int operator = -1;
+            int nested = 0;
+            int end = start;
+            for (; end < text.length(); end++) {
+                char ch = text.charAt(end);
+                if (nested == 0) {
+                    if (ch == ')' || ch == '&' || ch == '|') break;
+                    if (operator < 0 && "<>=!".indexOf(ch) >= 0) operator = end;
+                }
+                if (ch == '(') nested++;
+                if (ch == ')') nested--;
+                if (nested + depth > 24) throw error("Nesting limit exceeded");
+            }
+            if (operator < 0 && take("(")) {
+                Predicate child = or(depth + 1);
+                if (!take(")")) throw error("Expected ')'");
+                return child;
+            }
+            if (operator < 0) throw error("Expected comparison");
+            at = operator;
+            Formula left = formula(start, operator);
+            Comparison comparison = comparison();
+            Formula right = formula(at, end);
+            at = end;
+            return (a, c, t) -> comparison.compare(left.number(a, c, t), right.number(a, c, t));
+        }
+
+        Comparison comparison() {
+            if (take("<=")) return (x, y) -> x <= y;
+            if (take(">=")) return (x, y) -> x >= y;
+            if (take("==")) return (x, y) -> x == y;
+            if (take("!=")) return (x, y) -> x != y;
+            if (take("<")) return (x, y) -> x < y;
+            if (take(">")) return (x, y) -> x > y;
+            throw error("Invalid comparison");
+        }
+
+        Formula formula(int start, int end) {
+            Formula formula = Formula.compile(text.substring(start, end).strip());
+            attributes.addAll(formula.attributes());
+            return formula;
+        }
+    }
+}

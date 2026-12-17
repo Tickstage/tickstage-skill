@@ -38,11 +38,16 @@ public final class Formula {
     }
 
     public double evaluateWith(Attributes.Base attributes, UUID caster, UUID target) {
-        return Math.max(0, finite(root.read(attributes, caster, target)));
+        return Math.max(0, number(attributes, caster, target));
+    }
+
+    /** Signed arithmetic result before applying the damage floor. */
+    public double number(Attributes.Base attributes, UUID caster, UUID target) {
+        return finite(root.read(attributes, caster, target));
     }
 
     private static double finite(double value) {
-        if (!Double.isFinite(value)) throw new ArithmeticException("Non-finite damage expression");
+        if (!Double.isFinite(value)) throw new ArithmeticException("Non-finite arithmetic expression");
         return value;
     }
 
