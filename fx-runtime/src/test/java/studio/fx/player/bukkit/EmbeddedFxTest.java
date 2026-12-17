@@ -198,6 +198,39 @@ class EmbeddedFxTest {
         assertEquals(2, fx.skipped());
     }
 
+    @Test void fixedPlaybackKeepsTheOriginalPoseButStopsWhenTheOwnerDisappearsDuringHold() {
+        var origin = source.pose;
+        var id = fx.start(fixed, first, true);
+        assertNotNull(id);
+        var instance = backend.spawning;
+        source.pose = new AnchorPose("world", 30, 8, 12, 180);
+        for (int i = 0; i <= fixed.durationTicks(); i++) step();
+        assertTrue(fx.active(id));
+        assertEquals(origin, instance.anchor().pose());
+        assertEquals(0, backend.moves);
+        source.pose = null;
+        backend.onRemove = () -> fx.detach(first);
+        step();
+        assertFalse(fx.active(id));
+        assertEquals(EndReason.CASTER_GONE, instance.endReason());
+        assertEquals(1, backend.removals);
+        assertLive(0);
+    }
+
+    @Test void fixedPlaybackStopsOnWorldChangeAndReturnsTheOwnerSlot() {
+        var id = fx.start(fixed, first, false);
+        assertNotNull(id);
+        var instance = backend.spawning;
+        source.pose = new AnchorPose("other", 0, 0, 0, 0);
+        step();
+        assertFalse(fx.active(id));
+        assertEquals(EndReason.WORLD_CHANGED, instance.endReason());
+        assertLive(0);
+        assertTrue(fx.play(fixed, first));
+        assertEquals(source.pose, backend.lastSpawn);
+        fx.close();
+    }
+
     @Test
     void displayBudgetReturnsOnCompletionAndIsReservedBeforeSpawn() {
         fx = player(4, 4, 1);

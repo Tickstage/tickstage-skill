@@ -115,9 +115,7 @@ public final class EmbeddedFx implements AutoCloseable {
             currentTick = clock.getAsLong();
             Anchor source = point == null ? anchors.apply(anchor) : point.get();
             if (source == null) return skip();
-            // A point never moves but must still check its owner and chunk on every tick.
-            if (point == null && playback.anchorFixed()) source = Anchor.fixed(source.pose());
-            var bound = new BoundAnchor(anchor.toString(), source);
+            var bound = new BoundAnchor(anchor.toString(), source, point == null && playback.anchorFixed());
             instance = manager.play(playback, bound, hold ? HOLD : PlayOptions.DEFAULT);
             bound.instanceId = instance.id();
         } catch (InstanceManager.LimitException | RuntimeException failure) {
@@ -201,18 +199,26 @@ public final class EmbeddedFx implements AutoCloseable {
     private final class BoundAnchor implements Anchor {
         private final String key;
         private final Anchor source;
+        private final boolean fixed;
+        private AnchorPose origin;
         private UUID instanceId;
 
-        BoundAnchor(String key, Anchor source) {
+        BoundAnchor(String key, Anchor source, boolean fixed) {
             this.key = key;
             this.source = source;
+            this.fixed = fixed;
         }
 
         @Override public String key() { return key; }
-        @Override public boolean moves() { return source.moves(); }
+        @Override public boolean moves() { return !fixed && source.moves(); }
         @Override public AnchorPose pose() {
             // A peer may have requested this stop earlier in the same tickAll snapshot.
-            return closed || pendingDetach.contains(key) || pendingStop.contains(instanceId) ? null : source.pose();
+            if (closed || pendingDetach.contains(key) || pendingStop.contains(instanceId)) return null;
+            var current = source.pose();
+            if (!fixed || current == null) return current;
+            // Freeze the transform, not the owner's lifetime. EffectInstance detects world changes.
+            if (origin == null) origin = current;
+            return origin.world().equals(current.world()) ? origin : current;
         }
         @Override public EndReason goneReason() {
             return pendingStop.contains(instanceId) ? EndReason.STOPPED : EndReason.CASTER_GONE;
