@@ -91,6 +91,37 @@ class PreviewTest {
         assertEquals(2, stopped.events().stream().filter(e -> e.get("type").getAsString().equals("studio")).count());
     }
 
+    @Test void followUpDetonatesTheExistingZoneAndPreservesItsDamageSource() {
+        var combo = trace("--combo", "frost_style", "--press", "20");
+        var frames = combo.getAsJsonArray("frames");
+        assertEquals("frost_style", combo.getAsJsonObject("combo").get("id").getAsString());
+        assertEquals(80, frames.get(0).getAsJsonObject().getAsJsonObject("resources").get("mana").getAsDouble());
+        assertEquals(0, frames.get(19).getAsJsonObject().get("step").getAsInt());
+        assertEquals(1, frames.get(20).getAsJsonObject().get("step").getAsInt());
+        assertEquals("windup", frames.get(20).getAsJsonObject().get("phase").getAsString());
+        assertEquals(1, frames.get(22).getAsJsonObject().get("zones").getAsInt());
+        assertEquals(0, frames.get(23).getAsJsonObject().get("zones").getAsInt());
+        assertEquals(3, events(combo, "hit").size());
+        assertTrue(events(combo, "hit").stream().allMatch(e -> e.get("tick").getAsInt() == 23
+                && e.get("id").getAsString().equals("frost_seal")));
+        assertEquals(2, events(combo, "release").size());
+        assertEquals("frost_break", events(combo, "release").getLast().get("id").getAsString());
+        var cancelled = trace("--combo", "frost_style", "--press", "20", "--interrupt", "21");
+        assertEquals(1, events(cancelled, "release").size());
+        assertEquals(80, events(cancelled, "hit").getFirst().get("tick").getAsInt());
+    }
+
+    @Test void comboRequiresLegalPressesAndDoesNotSkipRecovery() {
+        assertEquals(73, events(trace("--combo", "frost_style", "--press", "70"), "hit").getFirst().get("tick").getAsInt());
+        assertTrue(run(1, "--combo", "frost_style", "--press", "71").contains("连招窗口"));
+        assertTrue(run(1, "--combo", "gale_style", "--press", "5").contains("RECOVERING"));
+        assertEquals(2, events(trace("--combo", "gale_style", "--press", "6", "--distance", "8"), "release").size());
+        assertEquals(3, events(trace("--combo", "thunder_style", "--press", "13,31"), "release").size());
+        assertTrue(run(1, "--combo", "thunder_style", "--press", "13").contains("需要 2 个后续输入"));
+        assertTrue(run(2, "--combo", "thunder_style", "--press", "13,13").contains("严格递增"));
+        assertTrue(run(2, "--skill", "frost_seal", "--press", "5").contains("配合使用"));
+    }
+
     @Test void rejectsFailuresInsteadOfProducingEmptyOrFabricatedFrames() {
         assertTrue(run(1, "--skill", "frost_break").contains("NO_ZONE"));
         assertTrue(run(1, "--skill", "charged_lance", "--release", "5").contains("TOO_EARLY"));

@@ -36,8 +36,13 @@ import static dev.tickstage.skill.compiler.DefinitionFiles.read;
 
 /** Validated inputs for offline tools. The checker alone never retains playback timelines. */
 public record OfflinePack(Map<String, Skill> skills, Map<String, ResourceDefinition> resources,
-                          Map<String, Playback> effects) {
+                          Map<String, Playback> effects, Map<String, Combo> combos) {
+    public OfflinePack(Map<String, Skill> skills, Map<String, ResourceDefinition> resources, Map<String, Playback> effects) {
+        this(skills, resources, effects, Map.of());
+    }
+
     public OfflinePack {
+        combos = Map.copyOf(combos);
         skills = Map.copyOf(skills);
         resources = Map.copyOf(resources);
         effects = Map.copyOf(effects);
@@ -205,8 +210,8 @@ public record OfflinePack(Map<String, Skill> skills, Map<String, ResourceDefinit
         }
         var combos = options.get("--combos");
         var bindings = options.get("--bindings");
+        Map<String, Combo> sequences = Map.of();
         try {
-            Map<String, Combo> sequences = Map.of();
             if (combos != null) {
                 var comboCompiler = new ComboCompiler();
                 sequences = DefinitionFiles.load(combos, "连招",
@@ -233,7 +238,7 @@ public record OfflinePack(Map<String, Skill> skills, Map<String, ResourceDefinit
         }
         if (result == 0 && pack != null) {
             out.println("OK pack " + skills.size() + " " + pack);
-            if (publish != null) publish.accept(new OfflinePack(skills, definitions == null ? Map.of() : definitions, timelines));
+            if (publish != null) publish.accept(new OfflinePack(skills, definitions == null ? Map.of() : definitions, timelines, sequences));
         }
         return result;
     }

@@ -43,7 +43,10 @@ header>.wrap{height:58px}
 .title{gap:12px;min-width:0}
 h1{font-size:clamp(21px,2vw,29px);line-height:1.3;letter-spacing:.02em}
 .level{flex-shrink:0;font:600 12px var(--mono);padding:4px 7px;border:1px solid #22505f;border-radius:5px;background:#0d2a36;color:var(--cyan)}
-#skillId{font-size:13px;color:#92a9c4;display:block;margin-top:6px}
+.ids{font-size:13px;color:#92a9c4;margin-top:6px}
+#comboId{color:#b5c9e3}
+#stepPicker{flex-shrink:0;font-weight:600;color:var(--gold);border-color:#57482c;background:#2b241b}
+#stepPicker option{color:var(--ink);background:var(--surface)}
 .totals{display:flex;gap:clamp(18px,3.8vw,66px);flex-shrink:0;padding-right:10px}
 .totals dt{font-size:12px;color:var(--muted);gap:6px}
 .totals svg{width:15px;height:15px}
@@ -136,7 +139,8 @@ kbd{font:12px var(--mono);background:#22344c;padding:4px 8px;border:1px solid #3
  header>.wrap{height:48px}.brand{font-size:16px;gap:6px}.brand small{margin-left:4px;padding-left:10px;font-size:12px}
  .brand svg{width:25px;height:25px}.local,#keys span{display:none}
  .summary{align-items:flex-start;flex-direction:column;gap:12px;padding:12px 3px}
- .skill{max-width:100%}#skillId{margin-top:3px;font-size:12px}
+ .skill{max-width:100%}.ids{margin-top:3px;font-size:12px}
+ .title{gap:8px}.ids:has(#comboId:not([hidden])) #skillId{display:none}
  .totals{width:100%;justify-content:space-between;padding:0;gap:5px}.totals dd{font-size:18px}
  .right{grid-template-columns:1fr}.events{height:380px}
  .hud{inset:9px 9px auto}.legend{left:9px;bottom:9px;gap:10px;padding:5px 8px}
@@ -182,8 +186,11 @@ kbd{font:12px var(--mono);background:#22344c;padding:4px 8px;border:1px solid #3
 <main class="wrap">
  <section class="summary row between" aria-label="技能与整段回放统计">
   <div class="skill">
-   <div class="title row"><h1 class="clip" id="name">载入回放</h1><span class="level" id="level"></span></div>
-   <span class="mono clip" id="skillId"></span>
+   <div class="title row">
+    <select hidden id="stepPicker" aria-label="跳到连招段首"></select>
+    <h1 class="clip" id="name">载入回放</h1><span class="level" id="level"></span>
+   </div>
+   <div class="row mono ids"><span hidden class="clip" id="comboId"></span><span class="clip" id="skillId"></span></div>
   </div>
   <dl class="totals">
    <div><dt class="row"><svg class="cyan"><use href="#cross"/></svg>命中次数</dt><dd id="hits"></dd></div>
@@ -289,7 +296,7 @@ try {
   $("name").textContent = "无法打开回放";
   warn([error.message]); $("notes").open = true;
 }
-function viewer({skill, ticks, mode, frames, events, warnings}) {
+function viewer({skill, combo, ticks, mode, frames, events, warnings}) {
   const aqua="#45e1de", red="#ff8178", green="#76e4a2", gold="#ffc361", violet="#ba9fff", steel="#91a9c7";
   const phases={windup:"前摇",charge:"蓄力",release:"释放",recovery:"后摇",idle:"空闲"};
   const targets={enemy:"敌方单体",self:"自身",point:"地面定点",aim:"准星方向",ally:"队友单体"};
@@ -313,11 +320,25 @@ function viewer({skill, ticks, mode, frames, events, warnings}) {
   for (const e of events) rows[e.tick].push(e);
   const hits=events.filter(e=>e.type==="hit");
   const total=list=>fmt(list.reduce((sum,e)=>sum+(e.actual??0),0));
-  const title=skill.name||skill.id;
-  document.title=title+" · Tickstage 技能回放";
-  $("name").textContent=title; $("name").title=title;
-  $("level").textContent="Lv. "+skill.level;
-  $("skillId").textContent=skill.id; $("skillId").title=skill.id;
+  const steps=combo?.steps??[skill], picker=$("stepPicker");
+  const stepAt=i=>combo ? frames[i].step??0 : 0;
+  const skillName=step=>step.name||step.id;
+  const starts=[];
+  if(combo){
+    $("comboId").hidden=false;
+    $("comboId").textContent="连招 "+combo.id;
+    $("comboId").title=combo.id;
+    picker.hidden=false;
+    frames.forEach((f,i)=>{ starts[stepAt(i)]??=i });
+    steps.forEach((step,i)=>{
+      const option=node("option","第 "+(i+1)+" / "+steps.length+" 段");
+      option.value=i;
+      option.disabled=starts[i]===undefined;
+      option.title=skillName(step);
+      picker.append(option);
+    });
+    picker.onchange=()=>seek(starts[picker.selectedIndex]);
+  }
   $("hits").textContent=hits.length;
   $("dealt").textContent=total(hits);
   $("restored").textContent=total(events.filter(e=>e.type==="heal"));
@@ -334,14 +355,30 @@ function viewer({skill, ticks, mode, frames, events, warnings}) {
     item.append(node("dt",label),value); $(group).append(item);
     return value;
   }
-  stat("info","目标",at(targets,skill.target));
-  stat("info","前摇",duration(skill.windup));
-  stat("info","冷却",duration(skill.cooldown));
-  if(skill.chargeMax) stat("info","蓄力区间",fmt(skill.chargeMin)+"–"+fmt(skill.chargeMax)+" 刻");
-  if(skill.recovery) stat("info","后摇",duration(skill.recovery));
-  const labels={cooldown:"冷却剩余",recovery:"后摇剩余",...(skill.chargeMax?{charge:"已蓄力"}:{hp:"自身生命"}),
-    projectiles:"投射物",zones:"持续区域",statuses:"状态数"};
-  const counters=Object.entries(labels).map(([key,label])=>[key,stat("metrics",label)]);
+  let currentStep=-1, counters=[];
+  function showStep(index){
+    if(index===currentStep)return;
+    currentStep=index;
+    const step=steps[index], title=skillName(step);
+    if(combo){
+      picker.selectedIndex=index;
+      picker.title="跳到段首 · "+title;
+    }
+    document.title=(combo ? combo.id+" · 第 "+(index+1)+" 段 · " : "")+title+" · Tickstage 技能回放";
+    $("name").textContent=title; $("name").title=title;
+    $("level").textContent="Lv. "+step.level;
+    $("skillId").textContent=step.id; $("skillId").title=step.id;
+    $("info").replaceChildren();
+    stat("info","目标",at(targets,step.target));
+    stat("info","前摇",duration(step.windup));
+    stat("info","冷却",duration(step.cooldown));
+    if(step.chargeMax) stat("info","蓄力区间",fmt(step.chargeMin)+"–"+fmt(step.chargeMax)+" 刻");
+    if(step.recovery) stat("info","后摇",duration(step.recovery));
+    const labels={cooldown:"冷却剩余",recovery:"后摇剩余",...(step.chargeMax?{charge:"已蓄力"}:{hp:"自身生命"}),
+      projectiles:"投射物",zones:"持续区域",statuses:"状态数"};
+    $("metrics").replaceChildren();
+    counters=Object.entries(labels).map(([key,label])=>[key,stat("metrics",label)]);
+  }
   const resources=new Map();
   for(const frame of frames) for(const id of Object.keys(frame.resources)) if(!resources.has(id)){
     const line=node("div",null,"resource"), label=node("span",id==="mana"?"法力":id,"clip");
@@ -624,6 +661,10 @@ function viewer({skill, ticks, mode, frames, events, warnings}) {
       c.fillStyle=colors[phase];
       c.fillRect(px(start),y(0)-4,Math.max(2,px(Math.min(ticks,i+1))-px(start)),8);
     }
+    starts.forEach((start,index)=>{
+      const x=px(start);
+      line(c,x,18,x,h,index===currentStep?"#ffc361a6":"#7891af80");
+    });
     for(let i=0;i<=ticks;i++){
       const placed=new Set();
       for(const event of rows[i]){
@@ -644,17 +685,26 @@ function viewer({skill, ticks, mode, frames, events, warnings}) {
     c.fillStyle=gold;c.beginPath();c.moveTo(x-5,17);c.lineTo(x+5,17);c.lineTo(x+5,22);
     c.lineTo(x,27);c.lineTo(x-5,22);c.closePath();c.fill();
     ruler.setAttribute("aria-valuenow",tick);
-    ruler.setAttribute("aria-valuetext","第 "+tick+" 刻");
+    ruler.setAttribute("aria-valuetext",timeLabel(tick));
+  }
+  function timeLabel(i){
+    const index=stepAt(i);
+    return "第 "+i+" 刻"+(combo?" · 第 "+(index+1)+" 段 "+skillName(steps[index]):"");
   }
   function describe(e) {
     const [name,group]=kinds[e.type];
-    if(group==="impact")return [name+" · "+actorName(e.to),actorName(e.from)+" · 原始 "+fmt(e.amount),
-      (e.type==="hit"?"−":"+")+fmt(e.actual)];
+    if(group==="impact"){
+      // A projectile or zone can still deal damage during a later step.
+      const source=combo && e.id ? e.id : actorName(e.from);
+      return [name+" · "+actorName(e.to),source+" · 原始 "+fmt(e.amount),
+        (e.type==="hit"?"−":"+")+fmt(e.actual)];
+    }
     if(e.type==="trail")return [name,coords(e)+" → "+coords({x:e.endX,y:e.endY,z:e.endZ})];
     if(e.type==="boundary")return [name,e.id==="box"?fmt(e.width)+" × "+fmt(e.depth)+" 格":"半径 "+fmt(e.radius)+" 格"];
     if(e.type==="studio")return ["Studio · "+at(ops,e.phase),e.id||"锚点","指令 "+e.count];
     if(e.type==="fx")return [name+(e.phase?" · "+at(ops,e.phase):""),e.id||actorName(e.to)];
-    return [name,e.id||skill.id];
+    const index=stepAt(e.tick);
+    return [name,(combo?"第 "+(index+1)+" 段 · ":"")+(e.id||steps[index].id)];
   }
   const log=$("events"),filter=$("filter");
   let visible=[], byTick=[], active=[];
@@ -671,7 +721,7 @@ function viewer({skill, ticks, mode, frames, events, warnings}) {
       const body=node("span",null,"clip");
       body.append(node("b",label),node("small",detail,"clip"));
       button.append(node("span",e.tick+"t","stamp"),mark,body,node("span",value,"value"));
-      button.title="第 "+e.tick+" 刻 · "+label+" · "+detail+(e.x!=null?" · X Y Z  "+coords(e):"");
+      button.title=timeLabel(e.tick)+" · "+label+" · "+detail+(e.x!=null?" · X Y Z  "+coords(e):"");
       fragment.append(button);byTick[e.tick].push(button);
     });
     log.replaceChildren(fragment);
@@ -700,6 +750,7 @@ function viewer({skill, ticks, mode, frames, events, warnings}) {
   filter.onchange=()=>{showEvents();stage()};
   function draw() {
     const frame=frames[tick];
+    showStep(stepAt(tick));
     const current=rows[tick];
     if(!$("studioNote").hidden){
       const commands=current.reduce((n,e)=>n+(e.type==="studio"?e.count:0),0);
@@ -768,7 +819,7 @@ function viewer({skill, ticks, mode, frames, events, warnings}) {
   ruler.onpointermove=e=>{
     const n=pointerTick(e);
     if(ruler.hasPointerCapture(e.pointerId))seek(n);
-    ruler.title="第 "+n+" 刻 · "+at(phases,frames[n].phase)+rows[n].slice(0,4).map(ev=>" · "+describe(ev)[0]).join("");
+    ruler.title=timeLabel(n)+" · "+at(phases,frames[n].phase)+rows[n].slice(0,4).map(ev=>" · "+describe(ev)[0]).join("");
   };
   function fit(){zoom=1;dx=dy=0;$("zoom").textContent="100%";stage()}
   function scaleBy(factor,x=0,y=0){
@@ -810,7 +861,9 @@ function viewer({skill, ticks, mode, frames, events, warnings}) {
   $("closeHelp").onclick=()=>help.close();
   document.addEventListener("visibilitychange",()=>{if(document.hidden)play(false)});
   document.addEventListener("keydown",e=>{
-    if(help.open||e.altKey||e.ctrlKey||e.metaKey||e.target.tagName==="SELECT")return;
+    if(help.open||e.defaultPrevented||e.isComposing||e.altKey||e.ctrlKey||e.metaKey)return;
+    if(e.target.closest("select, input, textarea, [contenteditable]"))return;
+    if(e.key===" "&&e.target.closest("button, summary"))return;
     switch(e.key.toLowerCase()){
       case " ":if(!e.repeat)play(!playing);break;
       case "arrowleft":seek(tick-(e.shiftKey?20:1));break;

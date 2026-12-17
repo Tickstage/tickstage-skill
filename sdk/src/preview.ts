@@ -11,13 +11,17 @@ type Values = Readonly<Record<string, number>>;
 type Mode = "vanilla" | "internal";
 
 /** Tick positions are absolute. The CLI applies its usual defaults to omitted options. */
-export type PreviewOptions = {
-  skill: string;
+export type PreviewOptions = (
+  | { skill: string; combo?: never; press?: never }
+  /** First input at tick zero. List only subsequent absolute press ticks in strictly increasing order. */
+  | { combo: string; press: readonly number[]; skill?: never }
+) & {
   /** Defaults to preview/target/skill-preview.jar in this checkout. */
   jar?: string;
   effects?: string;
   packSha1?: string;
   config?: string;
+  /** Applied to every step of a combo. */
   level?: number;
   ticks?: number;
   distance?: number;
@@ -41,6 +45,8 @@ export interface PreviewActor {
 
 export interface PreviewFrame {
   tick: number;
+  /** Zero-based step, always zero for a single skill. */
+  step: number;
   phase: "windup" | "charge" | "release" | "recovery" | "idle";
   cooldown: number;
   recovery: number;
@@ -52,10 +58,11 @@ export interface PreviewFrame {
   actors: PreviewActor[];
 }
 
-export interface PreviewEvent {
+export type PreviewEvent = (
+  | { type: "hit"; id: string }
+  | { type: "cast" | "release" | "heal" | "trail" | "boundary" | "fx" | "studio" | "interrupt"; id?: string }
+) & {
   tick: number;
-  type: "cast" | "release" | "hit" | "heal" | "trail" | "boundary" | "fx" | "studio" | "interrupt";
-  id?: string;
   from?: string;
   to?: string;
   amount?: number;
@@ -72,21 +79,25 @@ export interface PreviewEvent {
   phase?: string;
   count?: number;
   instance?: number;
+};
+
+export interface PreviewDefinition {
+  id: string;
+  name: string;
+  level: number;
+  target: "enemy" | "self" | "point" | "aim" | "ally";
+  windup: number;
+  chargeMin: number;
+  chargeMax: number;
+  cooldown: number;
+  recovery: number;
 }
 
 export interface SkillPreview {
   schema: "tickstage-skill-preview/v1";
-  skill: {
-    id: string;
-    name: string;
-    level: number;
-    target: "enemy" | "self" | "point" | "aim" | "ally";
-    windup: number;
-    chargeMin: number;
-    chargeMax: number;
-    cooldown: number;
-    recovery: number;
-  };
+  /** For combos this is the first step. */
+  skill: PreviewDefinition;
+  combo?: { id: string; steps: PreviewDefinition[] };
   ticks: number;
   mode: Mode;
   frames: PreviewFrame[];
@@ -98,11 +109,29 @@ const defaultJar = fileURLToPath(new URL("../../preview/target/skill-preview.jar
 const execute = promisify(execFile);
 
 function argumentsFor(options: PreviewOptions): string[] {
-  identifier(options.skill);
+  const args: string[] = [];
+  if (options.combo !== undefined) {
+    if (options.skill !== undefined) throw new RangeError("Choose either skill or combo");
+    identifier(options.combo);
+    if (!Array.isArray(options.press) || !options.press.length) {
+      throw new RangeError("Expected subsequent combo press ticks");
+    }
+    let previous = 0;
+    for (const tick of options.press) {
+      if (!Number.isSafeInteger(tick) || tick <= previous) {
+        throw new RangeError("Expected strictly increasing positive combo press ticks");
+      }
+      previous = tick;
+    }
+    args.push("--combo", options.combo, "--press", options.press.join(","));
+  } else {
+    if (options.press !== undefined) throw new RangeError("Only combos accept press ticks");
+    identifier(options.skill);
+    args.push("--skill", options.skill);
+  }
   if (options.release !== undefined && options.interrupt !== undefined) {
     throw new RangeError("Choose either release or interrupt");
   }
-  const args = ["--skill", options.skill];
   if (options.effects !== undefined) args.push("--effects", resolve(options.effects));
   if (options.config !== undefined) args.push("--config", resolve(options.config));
   if (options.packSha1 !== undefined) args.push("--pack-sha1", options.packSha1);
@@ -146,13 +175,20 @@ async function render(pack: SkillPack, options: PreviewOptions, format: "json" |
   }
 }
 
-/** Simulate one skill from a freshly compiled pack using the local Java preview tool. */
+/** Simulate a skill or combo from a freshly compiled pack using the local Java preview tool. */
 export async function previewSkill(pack: SkillPack, options: PreviewOptions): Promise<SkillPreview> {
   const preview = JSON.parse(await render(pack, options, "json"));
-  if (preview?.schema !== "tickstage-skill-preview/v1" || preview.skill?.id !== options.skill ||
+  const steps = preview?.combo?.steps;
+  const matches = options.combo === undefined
+    ? preview?.combo === undefined && preview?.skill?.id === options.skill
+    : preview?.combo?.id === options.combo && Array.isArray(steps) && steps.length >= 2
+      && preview.skill?.id === steps[0]?.id;
+  if (!matches || preview?.schema !== "tickstage-skill-preview/v1" ||
       !Array.isArray(preview.frames) || preview.frames.length !== preview.ticks + 1 ||
+      !preview.frames.every((frame: PreviewFrame) => Number.isInteger(frame?.step)
+        && frame.step >= 0 && frame.step < (steps?.length ?? 1)) ||
       !Array.isArray(preview.events) || !Array.isArray(preview.warnings)) {
-    throw new TypeError("Expected a tickstage-skill-preview/v1 recording for " + options.skill);
+    throw new TypeError("Expected a tickstage-skill-preview/v1 recording for " + (options.combo ?? options.skill));
   }
   return preview;
 }

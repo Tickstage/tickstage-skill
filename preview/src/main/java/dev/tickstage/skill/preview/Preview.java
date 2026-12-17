@@ -16,14 +16,17 @@ import java.util.Set;
 /** A single offline invocation. Stdout contains only the requested artifact. */
 public final class Preview {
     private static final String HELP = """
-            java -jar skill-preview.jar --pack <技能包目录> --skill <技能ID> [--format json|html]
+            java -jar skill-preview.jar --pack <技能包目录> (--skill <技能ID> | --combo <连招ID> --press 12,24)
+              [--format json|html]
               [--effects <Studio effects 目录>] [--pack-sha1 <资源包 SHA-1>] [--config <配置路径>]
               [--level 1] [--ticks 120] [--distance 4] [--targets 3] [--mode vanilla|internal] [--seed 1]
               [--release <绝对刻> | --interrupt <绝对刻>]
               [--caster attack=10] [--target armor=0] [--resource mana=100]
             输出到标准输出，默认 JSON。属性和初始资源参数可重复指定不同的键。
             20 刻为 1 秒。第 0 刻受理，操作安排在对应刻推进之后。默认自动满蓄。
-            离线世界按点模拟角色，没有原版受伤无敌帧和第三方伤害事件。只预览一次技能执行。
+            离线世界按点模拟角色，没有原版受伤无敌帧和第三方伤害事件。连招第一段在第 0 刻触发。
+            --press 仅填写后续各段的绝对刻，逗号分隔，严格递增。使用实际连招窗口，无按键缓冲。
+            --level 适用于所有段。--caster 和 --target 支持 health、max_health、attack 等属性。
             """;
     private Preview() {}
 
@@ -72,7 +75,8 @@ public final class Preview {
     static final class Options {
         private static final Set<String> PACK = Set.of("--pack", "--effects", "--pack-sha1", "--config");
         final Map<String, Double> caster = new HashMap<>(), target = new HashMap<>(), resources = new HashMap<>();
-        String id;
+        String id, combo;
+        final ArrayList<Integer> presses = new ArrayList<>();
         boolean html, internal;
         int ticks = 120, level = 1, targets = 3, release = -1, interrupt = -1;
         long seed = 1;
@@ -104,6 +108,17 @@ public final class Preview {
                 }
                 switch (key) {
                     case "--skill" -> id = value;
+                    case "--combo" -> combo = value;
+                    case "--press" -> {
+                        int last = 0;
+                        for (var time : value.split(",", -1)) {
+                            int tick = integer(key, time, 1, 1200);
+                            if (tick <= last || presses.size() >= 15)
+                                throw new IllegalArgumentException("连招输入须严格递增，最多 15 个后续输入");
+                            presses.add(tick);
+                            last = tick;
+                        }
+                    }
                     case "--ticks" -> ticks = integer(key, value, 1, 1200);
                     case "--level" -> level = integer(key, value, 1, 1000);
                     case "--targets" -> targets = integer(key, value, 1, 12);
@@ -119,7 +134,10 @@ public final class Preview {
                     default -> throw new IllegalArgumentException("未知参数 " + key);
                 }
             }
-            if (!seen.contains("--pack") || id == null) throw new IllegalArgumentException("需要 --pack 和 --skill");
+            if (!seen.contains("--pack") || (id == null) == (combo == null))
+                throw new IllegalArgumentException("需要 --pack，并选择 --skill 或 --combo");
+            if ((combo == null) != presses.isEmpty()) throw new IllegalArgumentException("--combo 和 --press 必须配合使用");
+            if (!presses.isEmpty() && presses.getLast() > ticks) throw new IllegalArgumentException("连招输入超过回放时长");
             if (release >= 0 && interrupt >= 0) throw new IllegalArgumentException("不能同时指定释放和打断");
             if (Math.max(release, interrupt) > ticks) throw new IllegalArgumentException("操作时刻超过回放时长");
         }

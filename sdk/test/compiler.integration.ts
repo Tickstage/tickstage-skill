@@ -672,6 +672,8 @@ test("Java preview records charge, release, damage and resource changes", async 
   });
   assert.equal(replay.schema, "tickstage-skill-preview/v1");
   assert.equal(replay.skill.target, "aim");
+  assert.equal(replay.combo, undefined);
+  assert.ok(replay.frames.every(frame => frame.step === 0));
   assert.equal(replay.frames.length, 25);
   assert.equal(replay.frames[5].phase, "charge");
   assert.equal(replay.frames[14].resources["emberblade:heat"], 50);
@@ -685,6 +687,43 @@ test("Java preview records charge, release, damage and resource changes", async 
   assert.equal(cancelled.frames[30].resources["emberblade:heat"], 50);
   assert.ok(cancelled.events.some(event => event.type === "interrupt"));
   assert.ok(!cancelled.events.some(event => event.type === "hit"));
+});
+
+test("Java preview runs Emberblade assault and checks the actual recovery and combo window", async () => {
+  const options = {
+    combo: "emberblade:assault", press: [8], distance: 7, ticks: 40, targets: 1, caster: { attack: 6 },
+  } as const;
+  const replay = await previewSkill(emberblade, options);
+  assert.equal(replay.combo?.id, options.combo);
+  assert.deepEqual(replay.combo.steps.map(step => step.id), ["emberblade:rush", "emberblade:cleave"]);
+  assert.deepEqual(replay.skill, replay.combo.steps[0]);
+  assert.equal(replay.frames[0].step, 0);
+  assert.equal(replay.frames[7].step, 0);
+  assert.equal(replay.frames[8].step, 1);
+  assert.equal(replay.frames[8].actors.find(actor => actor.id === "caster")?.x, 6);
+  assert.deepEqual(replay.events.filter(event => event.type === "hit").map(e => [e.tick, e.id, e.actual]),
+    [[8, "emberblade:cleave", 5]]);
+  assert.equal(replay.frames[8].resources["emberblade:heat"], 30);
+
+  await assert.rejects(previewSkill(emberblade, { ...options, press: [5] }), /RECOVERING|后摇/);
+  await assert.rejects(previewSkill(emberblade, { ...options, press: [31] }), /过期|窗口/);
+  const html = await previewHtml(emberblade, { ...options, press: [30] });
+  assert.match(html, /emberblade:assault/);
+});
+
+test("Java preview passes multiple press ticks and the same level to every step", async () => {
+  const combo = "emberblade:guarded";
+  const pack = {
+    ...emberblade,
+    combos: [...emberblade.combos, { id: combo, steps: [comboStep("emberblade:guard"), ...emberblade.combos[0].steps] }],
+    skills: emberblade.skills.map(skill => ({ ...skill, maxLevel: 2 })),
+  };
+  const options = { combo, press: [4, 12], level: 2, ticks: 15, distance: 7 };
+  const replay = await previewSkill(pack, options);
+  assert.deepEqual(replay.combo?.steps.map(skill => skill.level), [2, 2, 2]);
+  assert.deepEqual([0, 4, 12].map(tick => replay.frames[tick].step), [0, 1, 2]);
+  const limited = pack.skills.map(skill => skill.id === "emberblade:cleave" ? { ...skill, maxLevel: 1 } : skill);
+  await assert.rejects(previewSkill({ ...pack, skills: limited }, options), /emberblade:cleave.*等级上限/);
 });
 
 test("Java preview accepts literal paths, propagates stderr and removes temporary packs", async t => {

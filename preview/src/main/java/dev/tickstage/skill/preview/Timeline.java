@@ -52,12 +52,13 @@ final class Timeline {
         e.addProperty("z", position.z());
     }
 
-    private void impact(long tick, String type, UUID from, UUID to, double amount, double actual) {
+    private JsonObject impact(long tick, String type, UUID from, UUID to, double amount, double actual) {
         var e = event(tick, type);
         e.addProperty("from", names.get(from));
         e.addProperty("to", names.get(to));
         e.addProperty("amount", amount);
         e.addProperty("actual", actual);
+        return e;
     }
 
     private Replay.Actor actor(UUID id, int tick) {
@@ -92,7 +93,7 @@ final class Timeline {
         }
         for (var hit : world.hits()) {
             var r = hit.request();
-            impact(hit.tick(), "hit", r.caster(), r.target(), r.amount(), hit.healthLost());
+            impact(hit.tick(), "hit", r.caster(), r.target(), r.amount(), hit.healthLost()).addProperty("id", r.skillId());
         }
         for (var h : world.heals()) impact(h.tick(), "heal", h.source(), h.recipient(), h.requested(), h.restored());
         for (var b : world.boundaries()) boundary(b);
