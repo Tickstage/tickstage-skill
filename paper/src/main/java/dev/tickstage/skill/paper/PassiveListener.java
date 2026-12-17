@@ -1,6 +1,7 @@
 package dev.tickstage.skill.paper;
 
 import dev.tickstage.skill.core.Skill;
+import dev.tickstage.skill.core.CastResult;
 import dev.tickstage.skill.core.SkillEngine;
 import dev.tickstage.skill.core.passive.Passive;
 import dev.tickstage.skill.core.passive.PassiveQueue;
@@ -21,6 +22,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
+import java.util.function.BiConsumer;
 import java.util.function.ToIntBiFunction;
 
 /** Capture confirmed melee events now and dispatch through the shared engine on its next tick. */
@@ -30,6 +32,7 @@ final class PassiveListener implements Listener {
     private CastMetrics metrics;
     private final BooleanSupplier dealingDamage;
     private final ToIntBiFunction<UUID, Skill> levels;
+    private final BiConsumer<UUID, Skill> accepted;
     private final PassiveQueue queue = new PassiveQueue(1024);
     private Map<PassiveTrigger, List<Passive>> byTrigger = Map.of();
     private Map<String, Skill> skills = Map.of();
@@ -42,6 +45,12 @@ final class PassiveListener implements Listener {
 
     PassiveListener(Server server, CastMetrics metrics, BooleanSupplier dealingDamage,
                     ToIntBiFunction<UUID, Skill> levels) {
+        this(server, metrics, dealingDamage, levels, (actor, skill) -> {});
+    }
+
+    PassiveListener(Server server, CastMetrics metrics, BooleanSupplier dealingDamage,
+                    ToIntBiFunction<UUID, Skill> levels, BiConsumer<UUID, Skill> accepted) {
+        this.accepted = accepted;
         this.levels = levels;
         this.server = server;
         this.metrics = metrics;
@@ -102,7 +111,9 @@ final class PassiveListener implements Listener {
         Skill skill = skills.get(passive.skillId());
         if (skill == null) return;
         int level = levels.applyAsInt(actor, skill);
-        if (!closed && level > 0) metrics.cast(actor, skill.selfTarget() ? null : other, skill, level);
+        if (closed || level <= 0) return;
+        var result = metrics.cast(actor, skill.selfTarget() ? null : other, skill, level);
+        if (result == CastResult.ACCEPTED && !closed) accepted.accept(actor, skill);
     }
 
     void forget(UUID entity) { queue.forget(entity); }

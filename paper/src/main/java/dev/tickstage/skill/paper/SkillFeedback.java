@@ -11,6 +11,8 @@ import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
 import java.util.LinkedHashMap;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.BiPredicate;
 
@@ -23,14 +25,14 @@ final class SkillFeedback {
     private static final int BAR_WIDTH = 10;
     private final LinkedHashMap<UUID, Notice> viewers = new LinkedHashMap<>();
     private final SkillEngine engine;
-    private final boolean mana;
+    private final Map<String, String> labels;
     private final BiPredicate<UUID, Component> send;
     private final DecimalFormat balance = new DecimalFormat("0.#", DecimalFormatSymbols.getInstance(Locale.ROOT));
     private boolean enabled;
     private boolean warned;
 
-    SkillFeedback(Server server, SkillEngine engine, boolean mana, boolean enabled) {
-        this(engine, mana, enabled, (id, text) -> {
+    SkillFeedback(Server server, SkillEngine engine, Map<String, String> labels, boolean enabled) {
+        this(engine, labels, enabled, (id, text) -> {
             var player = server.getPlayer(id);
             if (player == null || !player.isOnline()) return false;
             player.sendActionBar(text);
@@ -38,9 +40,9 @@ final class SkillFeedback {
         });
     }
 
-    SkillFeedback(SkillEngine engine, boolean mana, boolean enabled, BiPredicate<UUID, Component> send) {
+    SkillFeedback(SkillEngine engine, Map<String, String> labels, boolean enabled, BiPredicate<UUID, Component> send) {
         this.engine = engine;
-        this.mana = mana;
+        this.labels = Map.copyOf(labels);
         this.enabled = enabled;
         this.send = send;
     }
@@ -49,11 +51,52 @@ final class SkillFeedback {
     boolean show(UUID actor, Skill skill, CastResult result) {
         if (!enabled || (result != CastResult.ACCEPTED && result != CastResult.COOLDOWN
                 && result != CastResult.INSUFFICIENT_RESOURCE)) return false;
-        var notice = new Notice(actor, skill, result);
+        var notice = new Notice(actor, skill, result, resource(skill));
         viewers.putLast(actor, notice);
         if (viewers.size() > MAX_VIEWERS) viewers.pollFirstEntry();
         update(notice);
         return notice.last != null;
+    }
+
+    // One balance lookup per render. Pick a stable key even for a multi-resource skill.
+    private String resource(Skill skill) {
+        Set<String> keys = skill.cost().isEmpty() ? skill.casterResources() : skill.cost().keySet();
+        if (keys.contains("mana") && labels.containsKey("mana")) return "mana";
+        String first = null;
+        for (String key : keys)
+            if (labels.containsKey(key) && (first == null || key.compareTo(first) < 0)) first = key;
+        return first == null && labels.containsKey("mana") ? "mana" : first;
+    }
+
+    /** Refresh the active notice on a passive gain, without replacing charge or cooldown feedback. */
+    void passive(UUID actor, Skill skill) {
+        if (!enabled || skill.casterResources().isEmpty()) return;
+        var notice = viewers.get(actor);
+        if (notice != null) {
+            if (notice.fallback && !engine.preparing(actor, notice.id)) {
+                String key = resource(skill);
+                if (key != null && skill.casterResources().contains(key)) notice.resource = key;
+            }
+            if (notice.resource != null && skill.casterResources().contains(notice.resource)) update(notice);
+            return;
+        }
+        String key = resource(skill);
+        if (key == null || !skill.casterResources().contains(key) || engine.preparing(actor, skill.id())) return;
+        try {
+            var text = Component.text(skill.name(), WHITE).append(balance(actor, key));
+            if (enabled && !viewers.containsKey(actor)) send.test(actor, text);
+        } catch (RuntimeException failure) {
+            warn(failure);
+        }
+    }
+
+    private Component balance(UUID actor, String key) {
+        String name = labels.get(key);
+        try {
+            return Component.text("  " + name + " " + balance.format(engine.balance(actor, key)), AQUA);
+        } catch (RuntimeException unavailable) {
+            return Component.text("  " + name + "未知", GRAY);
+        }
     }
 
     void tick() {
@@ -69,12 +112,15 @@ final class SkillFeedback {
             if (!render(notice)) viewers.remove(notice.actor, notice);
         } catch (RuntimeException error) {
             viewers.remove(notice.actor, notice);
-            if (!warned) {
-                warned = true;
-                System.getLogger(SkillFeedback.class.getName()).log(System.Logger.Level.WARNING,
-                        "技能提示发送失败，已停止该玩家本次提示", error);
-            }
+            warn(error);
         }
+    }
+
+    private void warn(RuntimeException error) {
+        if (warned) return;
+        warned = true;
+        System.getLogger(SkillFeedback.class.getName()).log(System.Logger.Level.WARNING,
+                "技能提示发送失败，已停止该玩家本次提示", error);
     }
 
     private boolean render(Notice notice) {
@@ -102,13 +148,8 @@ final class SkillFeedback {
             text = text.append(keep ? Component.text("冷却 " + seconds(remaining) + " 秒", GOLD)
                     : Component.text("就绪", GREEN));
         }
-        if (mana) {
-            try {
-                text = text.append(Component.text("  法力 " + balance.format(engine.balance(actor, "mana")), AQUA));
-            } catch (RuntimeException unavailable) {
-                // An external balance lookup can fail independently of the cast.
-                text = text.append(Component.text("  法力未知", GRAY));
-            }
+        if (notice.resource != null) {
+            text = text.append(balance(actor, notice.resource));
             if (viewers.get(actor) != notice) return false;
         }
         if (!text.equals(notice.last) || now - notice.lastSent >= 20) {
@@ -160,11 +201,15 @@ final class SkillFeedback {
         final Component title;
         final Charge charge;
         final CastResult result;
+        final boolean fallback;
+        String resource;
         long expires = Long.MAX_VALUE;
         long lastSent;
         Component last;
 
-        Notice(UUID actor, Skill skill, CastResult result) {
+        Notice(UUID actor, Skill skill, CastResult result, String resource) {
+            this.resource = resource;
+            this.fallback = skill.cost().isEmpty() && skill.casterResources().isEmpty();
             this.actor = actor;
             this.id = skill.id();
             this.title = Component.text(skill.name() + "  ", WHITE);

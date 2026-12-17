@@ -88,6 +88,7 @@ limits:
 resource-pack:
   sha1: ""
 
-# 仅短时显示主动施法者的蓄力、冷却及法力。其他插件占用 ActionBar 时可关闭。
+# 短时显示蓄力、冷却和资源余额。优先显示消耗的资源，其次是技能给自身增减的资源，默认法力。
+# 同组多项优先法力，再按 ID 排序选一项。可在 resources.yml 为资源设置 name。
 feedback:
   action-bar: true

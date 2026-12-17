@@ -14,13 +14,14 @@ import java.util.RandomAccess;
 final class ReleasePlan extends AbstractList<Action> implements RandomAccess {
     private final List<Action> actions;
     final List<ExtensionSignature> extensions;
-    final Set<String> explicitAttributes, builtinAttributes;
+    final Set<String> explicitAttributes, builtinAttributes, casterResources;
 
     /** Collected during the existing bounded action walk. Never queries the host or a live actor. */
     static final class Dependencies {
         final Map<String, ExtensionSignature> contracts = new LinkedHashMap<>();
         final Set<String> explicit = new HashSet<>();
         final Set<String> implicit = new HashSet<>();
+        final Set<String> casterResources = new HashSet<>();
 
         void damage(Action.Damage hit) {
             if (hit == null) return;
@@ -36,6 +37,7 @@ final class ReleasePlan extends AbstractList<Action> implements RandomAccess {
         var dependencies = Skill.inspect(actions);
         extensions = List.copyOf(dependencies.contracts.values());
         explicitAttributes = Set.copyOf(dependencies.explicit);
+        casterResources = Set.copyOf(dependencies.casterResources);
         dependencies.explicit.addAll(dependencies.implicit);
         builtinAttributes = dependencies.implicit.isEmpty() ? explicitAttributes : Set.copyOf(dependencies.explicit);
         int shots = 0, areas = 0;

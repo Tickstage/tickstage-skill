@@ -44,7 +44,7 @@ class SkillFeedbackTest {
     private final Skill charged = new Skill("bolt", "蓄雷枪", 16, 2, true, 80,
             List.of(new Action.Fx("bolt")), Map.of("mana", 25d), false, new Charge(4, 10, 2), 0);
     private final Skill instant = new Skill("arc", "闪电", 16, 0, true, 3, List.of(new Action.Fx("arc")));
-    private final SkillFeedback feedback = new SkillFeedback(engine, true, true, (id, text) -> {
+    private final SkillFeedback feedback = new SkillFeedback(engine, Map.of("mana", "法力"), true, (id, text) -> {
         messages.add(plain(text));
         return true;
     });
@@ -90,6 +90,39 @@ class SkillFeedbackTest {
         assertEquals(75, engine.balance(actor, "mana"));
     }
 
+    @Test void aPassiveGrantShowsHeatAlongsideAFreeSkillCooldownAndOnItsOwn() {
+        String heat = "emberblade:heat";
+        var pool = new ResourcePool(Map.of(heat, new ResourceDefinition(100, 0, 0, "热量")));
+        try (var game = new SkillEngine(world, pool)) {
+            var hud = new SkillFeedback(game, Map.of(heat, "热量"), true, (id, text) -> messages.add(plain(text)));
+            var rush = new Skill("rush", "踏火", 8, 0, true, 40, List.of(new Action.Fx("rush")));
+            var kindle = new Skill("kindle", "余烬", 8, 0, true, 0,
+                    List.of(new Action.Resource(heat, 10, true)));
+            assertTrue(hud.show(actor, rush, game.cast(actor, target, rush)));
+            for (int i = 0; i < 12; i++) game.tick();
+            assertEquals(CastResult.ACCEPTED, game.cast(actor, target, kindle));
+            hud.passive(actor, kindle);
+            assertEquals("踏火  冷却 1.4 秒  热量 10", messages.getLast());
+            hud.forget(actor);
+            assertEquals(CastResult.ACCEPTED, game.cast(actor, target, kindle));
+            hud.passive(actor, kindle);
+            assertEquals("余烬  热量 20", messages.getLast());
+            assertEquals(0, hud.size());
+            var flare = new Skill("flare", "焚天", 8, 0, true, 80, List.of(new Action.Fx("flare")),
+                    Map.of(heat, 30d));
+            assertTrue(hud.show(actor, flare, game.cast(actor, target, flare)));
+            assertEquals("焚天  资源不足  热量 20", messages.getLast());
+        }
+    }
+
+    @Test void nestedCasterRewardsAreVisibleWithoutShowingResourcesGrantedToTheTarget() {
+        var reward = new Action.Resource("emberblade:heat", 10, true);
+        var other = new Action.Resource("focus", 5, false);
+        var hit = new Action.Damage(dev.tickstage.skill.core.Formula.compile("1"), "magic", 0, List.of(reward, other));
+        var skill = new Skill("cleave", "回锋", 8, 0, true, 10, List.of(hit));
+        assertEquals(Set.of("emberblade:heat"), skill.casterResources());
+    }
+
     @Test void automaticReleaseAndCooldownRejectionNeverRecast() {
         feedback.show(actor, charged, engine.cast(actor, target, charged));
         advance(12);
@@ -103,7 +136,7 @@ class SkillFeedbackTest {
 
     @Test void unregisteredManaIsNotReadAndShortCooldownRoundsUp() {
         try (var empty = new SkillEngine(world)) {
-            var hud = new SkillFeedback(empty, false, true, (id, text) -> messages.add(plain(text)));
+            var hud = new SkillFeedback(empty, Map.of(), true, (id, text) -> messages.add(plain(text)));
             assertTrue(hud.show(actor, instant, empty.cast(actor, target, instant)));
             assertEquals("闪电  冷却 0.2 秒", messages.getLast());
             for (int i = 0; i < 4; i++) {
@@ -126,7 +159,7 @@ class SkillFeedbackTest {
     }
 
     @Test void optOutForgetAndCloseStopUpdatesWithoutClearingSomeoneElsesBar() {
-        var disabled = new SkillFeedback(engine, true, false, (id, text) -> fail());
+        var disabled = new SkillFeedback(engine, Map.of("mana", "法力"), false, (id, text) -> fail());
         assertFalse(disabled.show(actor, charged, CastResult.ACCEPTED));
         assertEquals(0, disabled.size());
         assertFalse(feedback.show(actor, charged, CastResult.INVALID_TARGET));
@@ -145,7 +178,7 @@ class SkillFeedbackTest {
     }
 
     @Test void boundedViewerCacheEvictsOldestAndDropsOfflineViewers() {
-        var offline = new SkillFeedback(engine, true, true, (id, text) -> false);
+        var offline = new SkillFeedback(engine, Map.of("mana", "法力"), true, (id, text) -> false);
         assertFalse(offline.show(actor, instant, engine.cast(actor, target, instant)));
         assertEquals(0, offline.size());
         for (int i = 0; i < 520; i++) {
@@ -171,14 +204,14 @@ class SkillFeedbackTest {
 
     @Test void unavailableManaDoesNotHideTheCooldownPrompt() {
         try (var unavailable = new SkillEngine(world)) {
-            var hud = new SkillFeedback(unavailable, true, true, (id, text) -> messages.add(plain(text)));
+            var hud = new SkillFeedback(unavailable, Map.of("mana", "法力"), true, (id, text) -> messages.add(plain(text)));
             assertTrue(hud.show(actor, instant, unavailable.cast(actor, target, instant)));
             assertEquals("闪电  冷却 0.2 秒  法力未知", messages.getLast());
         }
     }
 
     @Test void deliveryFailureCannotPreventReleaseOrChargeTwice() {
-        var broken = new SkillFeedback(engine, true, true, (id, text) -> {
+        var broken = new SkillFeedback(engine, Map.of("mana", "法力"), true, (id, text) -> {
             throw new IllegalStateException("test delivery failure");
         });
         assertFalse(broken.show(actor, charged, engine.cast(actor, target, charged)));

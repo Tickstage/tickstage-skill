@@ -153,12 +153,15 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         engine = new SkillEngine(combat, accounts, limits);
         getServer().getPluginManager().registerEvents(new ActorRemovalListener(engine::forget), this);
         casts = new CastMetrics(engine, SAMPLE_WINDOW);
-        feedback = new SkillFeedback(getServer(), engine, resources.containsKey("mana"),
+        var labels = new java.util.HashMap<String, String>();
+        resources.forEach((id, definition) -> labels.put(id, definition.name() != null
+                ? definition.name() : id.equals("mana") ? "法力" : id));
+        feedback = new SkillFeedback(getServer(), engine, labels,
                 getConfig().getBoolean("feedback.action-bar", true));
         levels = new PlayerSkillLevels(getServer().getServicesManager(), getLogger(),
                 getConfig().getString("level-provider", ""));
         if (levels.selector() != null) getServer().getPluginManager().registerEvents(levels.selector(), this);
-        passives = new PassiveListener(getServer(), casts, PaperCombatWorld::skillDamageActive, levels::level);
+        passives = new PassiveListener(getServer(), casts, PaperCombatWorld::skillDamageActive, levels::level, feedback::passive);
         passives.reload(catalog.passives(), catalog.skills());
         getServer().getPluginManager().registerEvents(passives, this);
         controls = new ControlListener(engine);
@@ -299,7 +302,9 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
                         player.sendMessage("无法查询资源 " + key + "，请联系管理员");
                         break;
                     }
-                    player.sendMessage(String.format(Locale.ROOT, "%s %.1f / %.1f", key, value, resources.get(key).max()));
+                    var definition = resources.get(key);
+                    String resourceName = definition.name() == null ? key : definition.name() + " (" + key + ")";
+                    player.sendMessage(String.format(Locale.ROOT, "%s %.1f / %.1f", resourceName, value, definition.max()));
                 }
             }
             case "release" -> {

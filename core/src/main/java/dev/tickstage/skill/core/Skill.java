@@ -105,6 +105,9 @@ public record Skill(String id, String name, double range, Preparation preparatio
         return builtinDamage ? plan().builtinAttributes : plan().explicitAttributes;
     }
 
+    /** Resource actions on the caster, including conditional grants. Costs are listed separately. */
+    public Set<String> casterResources() { return plan().casterResources; }
+
     ReleasePlan plan() { return (ReleasePlan) release; }
 
     /** Target-independent bounds, also applied to shared fragments before they are linked. */
@@ -233,6 +236,10 @@ public record Skill(String id, String name, double range, Preparation preparatio
                 case Action.Damage d -> {
                     dependencies.damage(d);
                     yield 1 + steps(d.onDamage(), depth + 1, dependencies);
+                }
+                case Action.Resource change -> {
+                    if (change.self()) dependencies.casterResources.add(change.id());
+                    yield 1;
                 }
                 case Action.Heal heal -> {
                     dependencies.explicit.addAll(heal.amount().attributes());
