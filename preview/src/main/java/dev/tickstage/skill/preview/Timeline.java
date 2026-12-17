@@ -82,7 +82,7 @@ final class Timeline {
         }
     }
 
-    List<JsonObject> finish(SkillSimulation world, Map<String, Playback> effects, List<String> warnings) {
+    List<JsonObject> finish(SkillSimulation world, Map<String, Playback> effects, List<String> warnings, boolean withModels) {
         for (var trail : world.projectileWorld().trails()) {
             var e = event(trail.tick(), "trail");
             e.addProperty("from", names.get(trail.owner()));
@@ -113,7 +113,9 @@ final class Timeline {
             if (playback != null && !cue.phase().equals("stop"))
                 studio(playback, cue, stops.getOrDefault(cue.instance(), Long.MAX_VALUE));
         }
-        if (!summaries.isEmpty()) warnings.add("Studio 显示锚点和各刻指令数量，未渲染资源包模型或播放声音。");
+        if (!summaries.isEmpty()) warnings.add(withModels
+                ? "3D 视图按刻展示资源包模型。粒子和声音显示为时间轴指令，未模拟客户端光影。"
+                : "Studio 显示锚点和各刻指令数量。可用 --resource-pack 加载三维模型。");
         events.sort(Comparator.comparingInt(e -> e.get("tick").getAsInt()));
         return events;
     }

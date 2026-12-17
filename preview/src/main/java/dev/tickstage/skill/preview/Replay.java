@@ -37,7 +37,7 @@ final class Replay {
                  int statuses, Map<String, Double> resources, List<Actor> actors) {}
     record Sequence(String id, List<Definition> steps) {}
     record Trace(String schema, Definition skill, Sequence combo, int ticks, String mode, List<Frame> frames,
-                 List<JsonObject> events, List<String> warnings) {}
+                 List<JsonObject> events, List<String> warnings, Preview.Scene scene) {}
 
     private final SkillSimulation world;
     private final List<Skill> steps;
@@ -203,10 +203,10 @@ final class Replay {
         }
         if (engine.activeCasts() + engine.activeProjectiles() + engine.activeZones() + engine.activeMotions()
                 + engine.activeStatuses() > 0) warnings.add("回放结束时仍有技能、状态或运动在执行，可增大 --ticks。");
-        var events = timeline.finish(world, pack.effects(), warnings);
+        var events = timeline.finish(world, pack.effects(), warnings, options.resourcePack != null);
         var definitions = steps.stream().map(s -> new Definition(s, options.level)).toList();
         var sequence = combo == null ? null : new Sequence(combo.id(), definitions);
         return new Trace("tickstage-skill-preview/v1", definitions.getFirst(), sequence, options.ticks,
-                options.internal ? "internal" : "vanilla", frames, events, warnings);
+                options.internal ? "internal" : "vanilla", frames, events, warnings, null);
     }
 }

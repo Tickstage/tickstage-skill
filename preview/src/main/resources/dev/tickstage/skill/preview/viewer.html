@@ -59,8 +59,33 @@ summary{cursor:pointer}
 .panel{border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--surface)}
 .left{min-width:0;display:grid;grid-template-rows:minmax(0,1fr) auto;gap:14px}
 .stage{position:relative;background:#091321;isolation:isolate}
-#field{position:absolute;inset:0;cursor:grab;touch-action:none}
-#field.drag{cursor:grabbing}
+#field,#models{position:absolute;inset:0;cursor:grab;touch-action:none}
+#field.drag,#models.drag{cursor:grabbing}
+#views{pointer-events:auto;gap:3px;padding:3px;border-radius:8px;background:#091627ed;border:1px solid #2a4057}
+#views button{font-size:12px;color:#aabed7;padding:6px 11px}
+#views [aria-pressed=true]{background:#214351;color:#65f5ed}
+#modelHud{position:absolute;inset:auto 14px 12px;pointer-events:none;color:var(--muted);font-size:12px;display:flex;align-items:flex-end;justify-content:space-between;gap:10px}
+#modelHud>div{min-width:0;background:#091523e8;padding:7px 11px;border:1px solid #294154;border-radius:8px}
+#modelCount{color:var(--cyan);font-weight:600}
+#modelTitle{max-width:340px}
+#compass{width:76px;height:76px;flex:none}
+#noModel{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:max-content;max-width:90%;text-align:center;color:#bfd3e8;font-size:14px}
+#noModel button{display:block;margin:10px auto 0;padding:8px 13px;background:#1f4859;color:#70f0e9}
+#fallback{color:var(--gold);margin-bottom:10px;font-size:13px}
+.spatial #inspect,.spatial #studioNote,.spatial .legend{display:none!important}
+@media(max-width:580px){
+ #views button{padding:6px 9px}
+ .hasScene #phaseTime,.hasScene #zoom{display:none}
+ .hasScene #studioNote{top:61px!important}
+ #modelHud{inset:auto 8px 6px;align-items:center}
+ #modelTitle{max-width:100%}
+ #compass{width:62px;height:62px}
+}
+@media(max-width:420px){
+ .hasScene .phase{position:absolute;top:44px;left:0;border:0;background:none;padding:0 4px}
+ .hasScene #inspect{top:82px}
+ .hasScene #studioNote{max-width:65%}
+}
 canvas{display:block;width:100%;height:100%}
 .hud{position:absolute;inset:14px 15px auto;pointer-events:none}
 .tools,.legend,.phase,#inspect{border:1px solid #2a4057;border-radius:8px;background:#0a1627ef}
@@ -199,12 +224,22 @@ kbd{font:12px var(--mono);background:#22344c;padding:4px 8px;border:1px solid #3
   </dl>
  </section>
  <details id="notes" hidden><summary></summary></details>
+ <p hidden id="fallback" role="status"></p>
  <div class="layout" id="layout">
   <div class="left">
-   <section class="stage panel" aria-label="俯视战斗场地">
+   <section class="stage panel" id="arena" aria-label="技能场景">
     <canvas id="field" aria-label="战斗场地，可拖动、缩放并点选角色查看详情"></canvas>
+    <canvas id="models" hidden aria-label="Studio 三维模型，拖动旋转，滚轮缩放"></canvas>
+    <div id="modelHud" hidden>
+     <div><div id="modelTitle" class="clip"></div><span id="modelCount"></span> · 拖动旋转</div>
+     <canvas id="compass" aria-label="世界坐标轴"></canvas>
+    </div>
+    <div id="noModel" hidden><span id="modelHint"></span><button id="findModel"></button></div>
     <div class="row between hud">
      <div class="phase row"><span id="phase"></span><span id="phaseTime"></span></div>
+     <div hidden id="views" class="row" role="group" aria-label="回放视图">
+      <button id="flat">2D 战斗</button><button id="spatial">3D 特效</button>
+     </div>
      <div class="tools row">
       <button id="minus" title="缩小" aria-label="缩小"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
       <span id="zoom">100%</span>
@@ -263,8 +298,10 @@ kbd{font:12px var(--mono);background:#22344c;padding:4px 8px;border:1px solid #3
  <div class="row between">适应全场 <kbd>F</kbd></div>
  <p>每秒 20 刻。拖动时间轴或点选事件定位，滚轮缩放场地，拖动平移。点选角色查看生命值与三维坐标。</p>
  <p id="settlement"></p>
- <p>场地按 X、Z 轴俯视。标记表示模拟中的位置和事件，Studio 指令只显示触发提示。</p>
+ <p>2D 场地按 X、Z 轴俯视。标记表示模拟中的位置和事件，Studio 指令只显示触发提示。</p>
+ <p id="modelHelp" hidden>3D 特效只展示资源包模型与锚点，不模拟角色、粒子或音效。拖动旋转，滚轮缩放，按 F 还原镜头。时间轴底部的紫色细线表示有模型的时段。</p>
 </dialog>
+<script>/*__TICKSTAGE_VIEWER3D__*/</script>
 <script type="application/json" id="trace">__TICKSTAGE_TRACE__</script>
 <script>
 "use strict";
@@ -296,7 +333,7 @@ try {
   $("name").textContent = "无法打开回放";
   warn([error.message]); $("notes").open = true;
 }
-function viewer({skill, combo, ticks, mode, frames, events, warnings}) {
+function viewer({skill, combo, ticks, mode, frames, events, warnings, scene}) {
   const aqua="#45e1de", red="#ff8178", green="#76e4a2", gold="#ffc361", violet="#ba9fff", steel="#91a9c7";
   const phases={windup:"前摇",charge:"蓄力",release:"释放",recovery:"后摇",idle:"空闲"};
   const targets={enemy:"敌方单体",self:"自身",point:"地面定点",aim:"准星方向",ally:"队友单体"};
@@ -441,7 +478,59 @@ function viewer({skill, combo, ticks, mode, frames, events, warnings}) {
   const arena=[x0,x1,z0,z1];
   let zoom=1, dx=0, dy=0, points=[];
   function coords(p) {return [p.x,p.y,p.z].map(fmt).join("  ")}
+  const models=$("models");
+  let spatial=null, in3D=false;
+  function changeView(use3D){
+    in3D=use3D;
+    $("arena").classList.toggle("spatial",use3D);
+    field.hidden=use3D;
+    models.hidden=$("modelHud").hidden=!use3D;
+    $("noModel").hidden=true;
+    $("flat").setAttribute("aria-pressed",String(!use3D));
+    $("spatial").setAttribute("aria-pressed",String(use3D));
+    $("fitView").title=use3D?"重置镜头（F）":"适应全场（F）";
+  }
+  function fallback(reason){
+    spatial?.dispose();spatial=null;
+    changeView(false);
+    $("views").hidden=$("modelHelp").hidden=true;
+    $("arena").classList.remove("hasScene");
+    $("fallback").hidden=false;
+    $("fallback").textContent=reason+"，已切换到 2D 战斗视图。";
+    stage();
+  }
+  function compass(axes){
+    const {c,w,h}=surface($("compass"));
+    if(!w||!h)return;
+    const [right,up,back]=axes;
+    circle(c,w/2,h/2,w*.47,"#08152299","#38526880");
+    for(const i of [0,1,2].sort((a,b)=>back[a]-back[b])){
+      const x=right[i]*w,y=-up[i]*h,ink=[red,green,"#84bbff"][i];
+      line(c,w/2,h/2,w/2+x*.25,h/2+y*.25,ink,1.5);
+      text(c,"XYZ"[i],w/2+x*.34,h/2+y*.34,ink,11,"center",true);
+    }
+    circle(c,w/2,h/2,2,"#c6e3fd");
+  }
+  function studio(){
+    const view=spatial.render(tick);
+    const poses=scene.frames[tick];
+    const ids=new Set(poses.map(p=>p.effect));
+    $("modelTitle").textContent=[...ids].join(" · ")||"Studio";
+    $("modelCount").textContent=new Set(poses.map(p=>p.instance)).size+" 实例 / "+view.count+" 模型";
+    $("zoom").textContent=Math.round(view.zoom*100)+"%";
+    compass(view.axes);
+    $("noModel").hidden=view.ready && view.count>0;
+    if(!$("noModel").hidden){
+      $("modelHint").textContent=view.count?"正在载入模型纹理":"当前刻没有可见模型";
+      $("findModel").hidden=!!view.count||spatial.best<0;
+      $("findModel").textContent="跳到第 "+spatial.best+" 刻";
+    }
+  }
   function stage(){
+    if(in3D){
+      try{studio()}catch{fallback("3D 场景绘制失败")}
+      return;
+    }
     const {c,w,h}=surface(field);
     if(!w||!h)return;
     // Include visible segments, not future misses far beyond the combatants.
@@ -680,6 +769,15 @@ function viewer({skill, combo, ticks, mode, frames, events, warnings}) {
         }
       }
     }
+    if(spatial){
+      c.fillStyle=violet;
+      for(let i=0;i<=ticks;i++){
+        if(!scene.frames[i].length)continue;
+        const start=i;
+        while(i<ticks&&scene.frames[i+1].length)i++;
+        c.fillRect(px(start),h-3,Math.max(2,px(Math.min(ticks,i+1))-px(start)),2);
+      }
+    }
     const x=px(tick);
     line(c,x,18,x,h,gold,1.7);
     c.fillStyle=gold;c.beginPath();c.moveTo(x-5,17);c.lineTo(x+5,17);c.lineTo(x+5,22);
@@ -745,7 +843,7 @@ function viewer({skill, combo, ticks, mode, frames, events, warnings}) {
     const e=visible[button.dataset.row];
     selected=null;
     seek(e.tick,e);
-    if(matchMedia("(max-width:970px)").matches)field.scrollIntoView({block:"start"});
+    if(matchMedia("(max-width:970px)").matches)$("arena").scrollIntoView({block:"start"});
   };
   filter.onchange=()=>{showEvents();stage()};
   function draw() {
@@ -821,8 +919,13 @@ function viewer({skill, combo, ticks, mode, frames, events, warnings}) {
     if(ruler.hasPointerCapture(e.pointerId))seek(n);
     ruler.title=timeLabel(n)+" · "+at(phases,frames[n].phase)+rows[n].slice(0,4).map(ev=>" · "+describe(ev)[0]).join("");
   };
-  function fit(){zoom=1;dx=dy=0;$("zoom").textContent="100%";stage()}
+  function fit(){
+    if(in3D)spatial.reset();
+    else{zoom=1;dx=dy=0}
+    stage();
+  }
   function scaleBy(factor,x=0,y=0){
+    if(in3D){spatial.scaleBy(factor);return}
     const next=clamp(zoom*factor,.4,8),ratio=next/zoom;
     dx=x+(dx-x)*ratio;dy=y+(dy-y)*ratio;
     zoom=next;stage();
@@ -877,8 +980,20 @@ function viewer({skill, combo, ticks, mode, frames, events, warnings}) {
     }
     e.preventDefault();
   });
+  if(scene){
+    try{
+      spatial=createStudioView(models,scene,stage,fallback);
+      $("views").hidden=$("modelHelp").hidden=false;
+      $("arena").classList.add("hasScene");
+      $("flat").onclick=()=>{changeView(false);stage()};
+      $("spatial").onclick=()=>{changeView(true);stage()};
+      $("findModel").onclick=()=>seek(spatial.best);
+      if(spatial.best>=0)tick=spatial.best;
+      changeView(true);
+    }catch{fallback("无法载入 3D 场景，请检查浏览器的 WebGL 2 支持或资源包")}
+  }
   const resize=new ResizeObserver(()=>{stage();timeline()});
-  resize.observe(field);resize.observe(ruler);
+  resize.observe($("arena"));resize.observe(ruler);
   showEvents();draw();
 }
 </script>

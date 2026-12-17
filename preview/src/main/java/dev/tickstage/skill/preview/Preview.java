@@ -2,26 +2,32 @@ package dev.tickstage.skill.preview;
 
 import com.google.gson.Gson;
 import dev.tickstage.skill.offline.OfflinePack;
+import studio.fx.player.format.Playback;
 
 import java.io.IOException;
 import java.io.OutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 
 /** A single offline invocation. Stdout contains only the requested artifact. */
 public final class Preview {
     private static final String HELP = """
             java -jar skill-preview.jar --pack <技能包目录> (--skill <技能ID> | --combo <连招ID> --press 12,24)
               [--format json|html]
-              [--effects <Studio effects 目录>] [--pack-sha1 <资源包 SHA-1>] [--config <配置路径>]
+              [--effects <Studio effects 目录>] [--resource-pack <resourcepack.zip>]
+              [--pack-sha1 <资源包 SHA-1>] [--config <配置路径>]
               [--level 1] [--ticks 120] [--distance 4] [--targets 3] [--mode vanilla|internal] [--seed 1]
               [--release <绝对刻> | --interrupt <绝对刻>]
               [--caster attack=10] [--target armor=0] [--resource mana=100]
+            --resource-pack 读取本次使用的 Studio 模型和 PNG，校验 SHA-1 和 SHA-256 后生成 3D 视图。
             输出到标准输出，默认 JSON。属性和初始资源参数可重复指定不同的键。
             20 刻为 1 秒。第 0 刻受理，操作安排在对应刻推进之后。默认自动满蓄。
             离线世界按点模拟角色，没有原版受伤无敌帧和第三方伤害事件。连招第一段在第 0 刻触发。
@@ -52,11 +58,17 @@ public final class Preview {
             var packs = new ArrayList<OfflinePack>();
             int status = OfflinePack.compile(packArgs.toArray(String[]::new), quiet, err, packs::add);
             if (status != 0) return status;
-            var trace = Replay.run(packs.getFirst(), options);
+            var pack = packs.getFirst();
+            var trace = Replay.run(pack, options);
+            if (options.resourcePack != null) trace = withModels(trace, pack, options.resourcePack);
             // Gson's HTML escaping keeps arbitrary pack names out of the script context.
             var json = new Gson().toJson(trace);
-            String payload = options.html ? html(json) : json;
-            out.write((payload + "\n").getBytes(StandardCharsets.UTF_8));
+            String payload = options.html ? html(json, trace.scene() != null) : json;
+            byte[] bytes = payload.getBytes(StandardCharsets.UTF_8);
+            if (bytes.length >= 32 * 1024 * 1024)
+                throw new IllegalArgumentException("回放文件超过 32 MiB，请缩短 --ticks 或减少目标");
+            out.write(bytes);
+            out.write('\n');
             return out.checkError() ? 1 : 0;
         } catch (IOException | IllegalArgumentException | IllegalStateException failure) {
             err.println("无法生成技能回放 " + failure.getMessage());
@@ -64,11 +76,43 @@ public final class Preview {
         }
     }
 
-    private static String html(String json) throws IOException {
+    record Scene(StudioPack.Assets assets, List<List<StudioFrames.Pose>> frames) {}
+
+    private static Replay.Trace withModels(Replay.Trace trace, OfflinePack pack, Path archive) throws IOException {
+        var used = new TreeMap<String, Playback>();
+        for (var e : trace.events()) {
+            if (!e.get("type").getAsString().equals("fx")) continue;
+            String id = e.get("id").getAsString();
+            var playback = pack.effects().get(id);
+            if (playback != null) used.put(id, playback);
+        }
+        if (used.isEmpty()) {
+            trace.warnings().add("本次施法未触发 Studio 特效，未读取资源包。");
+            return trace;
+        }
+        var assets = StudioPack.load(archive, used.values());
+        var poses = new StudioFrames(trace.frames()).render(trace.events(), used);
+        if (poses.stream().allMatch(List::isEmpty)) {
+            trace.warnings().add("当前时间范围内没有可绘制的 Studio 模型。");
+            return trace;
+        }
+        return new Replay.Trace(trace.schema(), trace.skill(), trace.combo(), trace.ticks(), trace.mode(),
+                trace.frames(), trace.events(), trace.warnings(), new Scene(assets, poses));
+    }
+
+    private static String html(String json, boolean withModels) throws IOException {
+        String renderer = "";
+        if (withModels) {
+            try (var js = Preview.class.getResourceAsStream("viewer3d.js")) {
+                if (js == null) throw new IOException("缺少三维回放脚本");
+                renderer = new String(js.readAllBytes(), StandardCharsets.UTF_8);
+            }
+        }
         try (var template = Preview.class.getResourceAsStream("viewer.html")) {
             if (template == null) throw new IOException("缺少回放模板");
             String text = new String(template.readAllBytes(), StandardCharsets.UTF_8);
-            return text.replace("__TICKSTAGE_TRACE__", json);
+            return text.replace("/*__TICKSTAGE_VIEWER3D__*/", renderer)
+                    .replace("__TICKSTAGE_TRACE__", json);
         }
     }
 
@@ -76,6 +120,7 @@ public final class Preview {
         private static final Set<String> PACK = Set.of("--pack", "--effects", "--pack-sha1", "--config");
         final Map<String, Double> caster = new HashMap<>(), target = new HashMap<>(), resources = new HashMap<>();
         String id, combo;
+        Path resourcePack;
         final ArrayList<Integer> presses = new ArrayList<>();
         boolean html, internal;
         int ticks = 120, level = 1, targets = 3, release = -1, interrupt = -1;
@@ -107,6 +152,7 @@ public final class Preview {
                     continue;
                 }
                 switch (key) {
+                    case "--resource-pack" -> resourcePack = Path.of(value);
                     case "--skill" -> id = value;
                     case "--combo" -> combo = value;
                     case "--press" -> {
