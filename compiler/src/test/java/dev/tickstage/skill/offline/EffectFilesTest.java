@@ -1,4 +1,4 @@
-package dev.tickstage.skill.cli;
+package dev.tickstage.skill.offline;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;

@@ -71,7 +71,7 @@
                   <patternset includes="dev/**"/>
                 </unzip>
                 <unzip src="${dev.tickstage.skill:skill-compiler:jar}" dest="${project.build.directory}/bundled">
-                  <patternset includes="dev/**"/>
+                  <patternset includes="dev/**" excludes="dev/tickstage/skill/offline/**"/>
                 </unzip>
                 <unzip src="${dev.tickstage.skill:skill-fx-format:jar}" dest="${project.build.directory}/bundled">
                   <patternset includes="studio/fx/player/format/**,META-INF/LICENSE-TickstageFX.txt"/>
