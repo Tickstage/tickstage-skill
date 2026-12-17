@@ -142,6 +142,21 @@ class SkillEngineTest {
         idle();
     }
 
+    @Test void countOnlyActualReleasesEvenForMultiTickEffects() {
+        var spell = skill(1, 2, HIT, new Action.Delay(2), HIT);
+        assertEquals(ACCEPTED, engine.cast(A, B, spell));
+        assertTrue(engine.interrupt(A));
+        assertEquals(0, engine.releases());
+        assertEquals(ACCEPTED, engine.cast(A, B, spell));
+        assertEquals(0, engine.releases());
+        engine.tick();
+        assertEquals(1, engine.releases());
+        engine.tick();
+        engine.tick();
+        assertEquals(2, world.hits.size());
+        assertEquals(1, engine.releases());
+    }
+
     @Test void cooldownStartsOnReleaseAndExpiresAtExactTick() {
         Skill skill = skill(2, 2, HIT);
         engine.cast(A, B, skill);

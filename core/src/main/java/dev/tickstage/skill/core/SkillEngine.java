@@ -50,6 +50,7 @@ public final class SkillEngine implements AutoCloseable {
     private static final String RECOVERY = "";
     private final Cooldowns cooldowns = new Cooldowns();
     private long now;
+    private long releases;
     private int pending;
     private final CombatDispatch dispatch = new CombatDispatch();
 
@@ -119,6 +120,8 @@ public final class SkillEngine implements AutoCloseable {
     public Attributes attributes() { return attributes; }
     public long currentTick() { return now; }
     public long capacityRejections() { return reservations.rejected(); }
+    /** Lifetime count of skills past preparation and payment, including delayed releases. */
+    public long releases() { return releases; }
     public int activeCasts() { return active.size(); }
     public int pendingTasks() { return pending; }
 
@@ -405,6 +408,7 @@ public final class SkillEngine implements AutoCloseable {
                     cast.power = new Power(cast.power.level(), charge.scale(now - cast.chargeStart));
                 }
                 cast.released = true;
+                releases++;
                 cooldowns.start(cast.caster, RECOVERY, now, cast.skill.recoveryTicks());
                 cooldowns.start(cast.caster, cast.skill.id(), now, cast.skill.cooldownTicks());
             } else if (cast.skill.aimTarget() && !cast.captureAim()) {
