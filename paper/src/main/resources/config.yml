@@ -2,6 +2,12 @@
 # 每个 fragments/*.yml 定义一段可复用动作，例如 {id: magic_hit, effects: [{damage: 4}]}。
 # 在技能动作列表中用 - use: magic_hit 引用。call 仍然只查找技能内的局部片段。
 #
+# 其他插件可用 ServicesManager 注册 SkillActionProvider。管理员用 /tskill actions 查看动作和缺失参数。
+# 技能动作示例（需要服务 demo:mark）
+# - extension: {id: "demo:mark", args: {power: "caster.attack * skill.level"}, options: {element: "frost"}}
+# args 为带符号公式，options 为文本。参数名与服务声明必须完全一致，合计最多 16 个。
+# 仅用于自身或敌人，包括命中回调。技能依赖的服务缺失或冲突时拒绝施法，已释放的效果跳过失效动作。
+#
 # vanilla   将公式结果交给游戏处理，保留原版伤害事件。
 # internal  先应用内置暴击、穿透、防御与减伤，再交给游戏处理。
 # mapped    从指定服务读取映射属性，使用 internal 的结算流程。

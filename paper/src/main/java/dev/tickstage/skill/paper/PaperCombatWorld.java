@@ -4,6 +4,8 @@ import dev.tickstage.skill.core.Action;
 import dev.tickstage.skill.core.CombatWorld;
 import dev.tickstage.skill.core.DamageRequest;
 import dev.tickstage.skill.core.DamageResult;
+import dev.tickstage.skill.core.ExtensionCall;
+import dev.tickstage.skill.core.ExtensionSignature;
 import dev.tickstage.skill.core.combat.Attributes;
 import dev.tickstage.skill.core.combat.DamagePipeline;
 import org.bukkit.FluidCollisionMode;
@@ -29,6 +31,7 @@ final class PaperCombatWorld implements CombatWorld {
     }
 
     private final CombatBridge bridge;
+    private final ExternalActions actions;
     private final Runnable syncControls;
     private static int skillDamageDepth;
 
@@ -56,6 +59,13 @@ final class PaperCombatWorld implements CombatWorld {
 
     PaperCombatWorld(Server server, Logger logger, CombatBridge bridge, PaperEffects effects,
                      EmbeddedFx playback, Runnable syncControls, boolean enemyCastersTargetPlayers, PaperParty party) {
+        this(server, logger, bridge, effects, playback, syncControls, enemyCastersTargetPlayers, party, null);
+    }
+
+    PaperCombatWorld(Server server, Logger logger, CombatBridge bridge, PaperEffects effects,
+                     EmbeddedFx playback, Runnable syncControls, boolean enemyCastersTargetPlayers, PaperParty party,
+                     ExternalActions actions) {
+        this.actions = actions;
         this.enemyCastersTargetPlayers = enemyCastersTargetPlayers;
         this.syncControls = syncControls;
         this.playback = playback;
@@ -161,6 +171,24 @@ final class PaperCombatWorld implements CombatWorld {
             best = id;
         }
         return Optional.ofNullable(best);
+    }
+
+    @Override public boolean extensionAvailable(ExtensionSignature signature) {
+        return actions != null && actions.available(signature);
+    }
+
+    @Override public void extension(ExtensionCall call) {
+        if (actions == null) return;
+        var source = living(call.caster());
+        if (source == null) return;
+        if (!call.caster().equals(call.target()) && !validHit(source, living(call.target()))) return;
+        // A provider may deal damage through Bukkit. Do not feed it back into melee passives.
+        skillDamageDepth++;
+        try {
+            actions.execute(call);
+        } finally {
+            skillDamageDepth--;
+        }
     }
 
     @Override

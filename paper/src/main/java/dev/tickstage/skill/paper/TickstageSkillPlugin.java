@@ -56,6 +56,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
     private PassiveListener passives;
     private PlayerSkillLevels levels;
     private ExternalParty externalParty;
+    private ExternalActions actions;
     private ControlListener controls;
     private CombatBridge bridge;
     private boolean enemyCastersTargetPlayers;
@@ -130,8 +131,11 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
             party = externalParty;
         }
         enemyCastersTargetPlayers = getConfig().getBoolean("enemy-casters-target-players", false);
+        actions = new ExternalActions(getServer().getServicesManager(), getLogger());
+        getServer().getPluginManager().registerEvents(actions, this);
+        actions.refresh();
         combat = new PaperCombatWorld(getServer(), getLogger(), bridge, effects,
-                playback, this::syncControls, enemyCastersTargetPlayers, party);
+                playback, this::syncControls, enemyCastersTargetPlayers, party, actions);
         engine = new SkillEngine(combat, accounts, limits);
         casts = new CastMetrics(engine, SAMPLE_WINDOW);
         feedback = new SkillFeedback(getServer(), engine, resources.containsKey("mana"),
@@ -170,6 +174,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         if (feedback != null) feedback.close();
         if (passives != null) passives.close();
         if (levels != null) levels.close();
+        if (actions != null) actions.close();
         if (externalParty != null) {
             externalParty.close();
             externalParty = null;
@@ -232,7 +237,8 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         if (args.length == 0) return false;
         String action = args[0].toLowerCase(Locale.ROOT);
-        boolean adminCommand = action.equals("castas") || action.equals("reload") || action.equals("performance");
+        boolean adminCommand = action.equals("castas") || action.equals("reload") || action.equals("performance")
+                || action.equals("actions");
         if (!sender.hasPermission(adminCommand ? ADMIN : USE)) {
             sender.sendMessage("没有执行该命令的权限");
             return true;
@@ -241,6 +247,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
             case "list" -> sender.sendMessage("已加载技能 " + catalog.skills().keySet());
             case "reload" -> reloadSkills(sender);
             case "effects" -> sender.sendMessage("已加载 Studio 特效 " + catalog.effects().keySet());
+            case "actions" -> actions.describe(catalog.skills().values()).forEach(sender::sendMessage);
             case "performance" -> {
                 sender.sendMessage("Studio 特效 " + playback.size() + "  已预留展示实体 " + playback.reservedDisplays()
                         + "  累计跳过 " + playback.skipped());
@@ -478,6 +485,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
             }
         }
         long started = System.nanoTime();
+        actions.refresh();
         combos.tick();
         engine.tick();
         buffered.tick(this::replay);
@@ -493,7 +501,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         boolean admin = sender.hasPermission(ADMIN);
         if (!sender.hasPermission(USE)) return List.of();
         var choices = switch (args.length) {
-            case 1 -> admin ? List.of("list", "effects", "combo", "cast", "release", "interrupt", "resources", "reload", "castas", "performance")
+            case 1 -> admin ? List.of("list", "effects", "combo", "cast", "release", "interrupt", "resources", "reload", "castas", "performance", "actions")
                             : List.of("list", "effects", "combo", "cast", "release", "interrupt", "resources");
             case 2 -> switch (args[0].toLowerCase(Locale.ROOT)) {
                 case "combo" -> catalog.combos().keySet();
