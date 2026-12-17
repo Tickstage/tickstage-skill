@@ -1,0 +1,116 @@
+#!/usr/bin/env bash
+# 运行 ./assemble.sh [--offline]，使用 JDK 21、Maven 和 Node.js 24。
+# target/dist 中的服务端包各自独立。新服任选一个解压到服务端根目录，不要叠加或覆盖已有服。
+set -euo pipefail
+cd "$(dirname "$0")"
+root=$PWD
+case "$*" in
+  '') ;;
+  --offline) export npm_config_offline=true ;;
+  *) echo '用法 ./assemble.sh [--offline]' >&2; exit 2 ;;
+esac
+mkdir -p target/dist
+stage=$(mktemp -d "$root/target/assemble.XXXXXXXX")
+trap 'rm -rf "$stage"' EXIT
+out="$stage/out"
+mkdir "$out"
+
+# 隔离旧 class、SDK 输出和本地服务器。只复制构建输入，不清空开发者的工作区。
+cp pom.xml "$stage/"
+for module in core compiler simulation fx-format fx-runtime paper preview; do
+  mkdir "$stage/$module"
+  cp -R "$module/src" "$module/pom.xml" "$stage/$module/"
+done
+mkdir "$stage/sdk"
+cp -R sdk/src sdk/examples sdk/test sdk/package*.json sdk/tsconfig*.json "$stage/sdk/"
+cd "$stage"
+mvn -B -ntp "$@" verify
+(
+  cd sdk
+  npm ci --no-audit --no-fund
+  npm test
+  npm run build
+  npm run test:java
+)
+tools="$stage/Tools"
+mkdir -p "$tools/preview/target" "$tools/replays"
+cp compiler/target/skill-check.jar "$tools/"
+# 保留 SDK 的默认预览器相对路径，解压后可直接用 node sdk/examples/preview.ts 回放。
+cp preview/target/skill-preview.jar "$tools/preview/target/"
+mkdir "$tools/sdk"
+cp -R sdk/src sdk/examples "$tools/sdk/"
+# 编辑示例直接运行源码，供外部项目安装的编译版另装入 tgz。
+echo '{"type":"module","private":true}' > "$tools/sdk/package.json"
+(cd sdk && npm pack --ignore-scripts --silent --pack-destination "$tools")
+
+archive() {
+  jar --create --no-manifest --file "$out/TickstageSkill-$1.zip" -C "$stage/$1" .
+}
+
+# 只在试玩包内启用随插件维护的示例，普通 JAR 默认不接管按键和被动。
+enable_examples() {
+  local file=$1
+  grep -q '^# - ' "$file"
+  sed -e '/^# 默认/d' -e '/^\[\]$/d' -e 's/^# - /- /' "$file" > "$file.tmp"
+  mv "$file.tmp" "$file"
+}
+
+bundle() {
+  local name=$1 generator=$2 combo=$3
+  local plugins="$stage/$name/plugins"
+  local pack="$plugins/TickstageSkill"
+  mkdir -p "$plugins"
+  cp paper/target/TickstageSkill.jar "$plugins/"
+  if [[ "$name" == Play ]]; then
+    mkdir "$pack"
+    (cd "$pack" && jar -xf "$stage/paper/target/TickstageSkill-examples.zip")
+    enable_examples "$pack/bindings.yml"
+    enable_examples "$pack/passives.yml"
+  else
+    node "sdk/examples/$generator.ts" "$pack"
+  fi
+  cp paper/src/main/resources/config.yml "$pack/"
+  archive "$name"
+
+  # 从交付给服主的压缩包重新解包，校验实际目录、插件和配置，按真实连招跑到命中。
+  local unpack="$stage/check-$name"
+  mkdir "$unpack"
+  (cd "$unpack" && jar -xf "$out/TickstageSkill-$name.zip")
+  cmp paper/target/TickstageSkill.jar "$unpack/plugins/TickstageSkill.jar"
+  pack="$unpack/plugins/TickstageSkill"
+  java -jar "$tools/skill-check.jar" --pack "$pack" --config "$pack/config.yml"
+  local args=(--pack "$pack" --config "$pack/config.yml" --combo "$combo" --press 10 --caster attack=6 --distance 7 --targets 3)
+  local preview="$tools/preview/target/skill-preview.jar"
+  java -jar "$preview" "${args[@]}" > "$unpack/replay.json"
+  node -e '
+    const replay = require(process.argv[1]);
+    if (replay.combo?.id !== process.argv[2] || !replay.frames.some(f => f.step === 1) ||
+        !replay.events.some(e => e.type === "hit" && e.tick >= 10 && e.actual > 0))
+      throw Error("连招未衔接或没有产生实际伤害 " + process.argv[2]);
+  ' "$unpack/replay.json" "$combo"
+  java -jar "$preview" "${args[@]}" --format html > "$tools/replays/$name.html"
+}
+
+bundle Play - gale_style
+bundle Emberblade emberblade emberblade:assault
+bundle Classes classes emberblade:assault
+bundle Storm pack storm:pair
+archive Tools
+mkdir "$stage/check-tools"
+(
+  cd "$stage/check-tools"
+  jar -xf "$out/TickstageSkill-Tools.zip"
+  node sdk/examples/preview.ts replay.html
+  test -s replay.html
+  # 以普通下游项目身份安装本地包，检查导出入口和编译后相对导入。
+  echo '{"private":true}' > package.json
+  npm install --offline --ignore-scripts --no-audit --no-fund ./tickstage-skill-sdk-*.tgz
+  node --input-type=module -e '
+    import { param } from "@tickstage/skill-sdk";
+    import { previewSkill } from "@tickstage/skill-sdk/preview";
+    if (param("power") !== "param.power" || typeof previewSkill !== "function") process.exit(1);
+  '
+)
+# 任一构建或联测失败时保留之前的整套产物。
+mv "$out"/*.zip "$root/target/dist/"
+echo "已生成独立新服包 Play、Emberblade、Classes、Storm 和离线工具包 Tools，目录 $root/target/dist"
