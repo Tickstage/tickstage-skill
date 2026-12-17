@@ -57,6 +57,7 @@ class SkillInputListenerTest {
         assertFalse(listener.attempt(player, LEFT_CLICK, binding, 1, () -> fail("duplicate rejected cast")));
         assertTrue(listener.attempt(player, LEFT_CLICK, binding, 2, () -> true));
         assertTrue(listener.attempt(player, LEFT_CLICK, binding, 2, () -> fail("duplicate accepted cast")));
+        assertFalse(listener.attempt(player, LEFT_CLICK, new Binding("other", false), 2, () -> fail("changed item")));
         assertTrue(listener.attempt(player, RIGHT_CLICK, binding, 2, () -> true));
         assertTrue(listener.attempt(UUID.randomUUID(), LEFT_CLICK, binding, 2, () -> true));
         var count = new AtomicInteger();

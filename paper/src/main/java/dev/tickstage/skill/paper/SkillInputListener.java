@@ -22,10 +22,11 @@ import java.util.function.Supplier;
 final class SkillInputListener implements Listener {
     private final Supplier<InputBindings> bindings;
     private final BiPredicate<Player, String> cast;
-    private final Map<Attempt, Boolean> attempts = new HashMap<>();
+    private final Map<Attempt, Outcome> attempts = new HashMap<>();
     private int lastTick;
 
     private record Attempt(UUID player, Trigger trigger) {}
+    private record Outcome(Binding binding, boolean cancelled) {}
 
     SkillInputListener(Supplier<InputBindings> bindings, BiPredicate<Player, String> cast) {
         this.bindings = bindings;
@@ -75,10 +76,10 @@ final class SkillInputListener implements Listener {
         }
         var key = new Attempt(player, trigger);
         // Reserve before casting in case a skill callback triggers another interaction.
-        Boolean previous = attempts.putIfAbsent(key, false);
-        if (previous != null) return previous;
+        Outcome previous = attempts.putIfAbsent(key, new Outcome(binding, false));
+        if (previous != null) return previous.cancelled && previous.binding.equals(binding);
         boolean cancel = release.getAsBoolean() && binding.cancel();
-        if (cancel) attempts.put(key, true);
+        if (cancel) attempts.put(key, new Outcome(binding, true));
         return cancel;
     }
 }
