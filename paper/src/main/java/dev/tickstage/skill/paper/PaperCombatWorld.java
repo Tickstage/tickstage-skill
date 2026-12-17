@@ -8,16 +8,12 @@ import dev.tickstage.skill.core.DamageResult;
 import dev.tickstage.skill.core.combat.Attributes;
 import dev.tickstage.skill.core.combat.DamagePipeline;
 import org.bukkit.FluidCollisionMode;
-import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.Server;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.damage.DamageSource;
 import org.bukkit.damage.DamageType;
-import org.bukkit.entity.Enemy;
-import org.bukkit.entity.Entity;
 import org.bukkit.entity.LivingEntity;
-import org.bukkit.entity.Player;
 
 import java.util.function.BiConsumer;
 import java.util.Optional;
@@ -45,16 +41,23 @@ final class PaperCombatWorld implements CombatWorld {
     private final Server server;
     private final Logger logger;
     private final PaperAreas areas;
+    private final boolean enemyCastersTargetPlayers;
 
     PaperCombatWorld(Server server, Logger logger, CombatBridge bridge, PaperEffects effects,
                      BiConsumer<Playback, UUID> playback, Runnable syncControls) {
+        this(server, logger, bridge, effects, playback, syncControls, false);
+    }
+
+    PaperCombatWorld(Server server, Logger logger, CombatBridge bridge, PaperEffects effects,
+                     BiConsumer<Playback, UUID> playback, Runnable syncControls, boolean enemyCastersTargetPlayers) {
+        this.enemyCastersTargetPlayers = enemyCastersTargetPlayers;
         this.syncControls = syncControls;
         this.playback = playback;
         this.effects = effects;
         this.bridge = bridge;
         this.server = server;
         this.logger = logger;
-        areas = new PaperAreas(server, this);
+        areas = new PaperAreas(this);
     }
 
     @Override
@@ -64,23 +67,28 @@ final class PaperCombatWorld implements CombatWorld {
     public PaperAreas areas() { return areas; }
 
     @Override
-    public PaperProjectiles projectileWorld() { return new PaperProjectiles(server, this, effects); }
+    public PaperProjectiles projectileWorld() { return new PaperProjectiles(this, effects); }
 
     static LivingEntity aim(LivingEntity caster, double range) {
+        return aim(caster, range, false);
+    }
+
+    static LivingEntity aim(LivingEntity caster, double range, boolean enemyCastersTargetPlayers) {
+        if (!PaperTargets.usable(caster)) return null;
+        var targets = PaperTargets.automatic(caster, enemyCastersTargetPlayers);
         Location eye = caster.getEyeLocation();
         var hit = caster.getWorld().rayTrace(eye, eye.getDirection(), range,
                 FluidCollisionMode.NEVER, true, 0.15,
-                entity -> entity instanceof Enemy && entity != caster && usable(entity));
-        return hit != null && hit.getHitEntity() instanceof Enemy enemy ? enemy : null;
+                entity -> targets.test(entity) && PaperTargets.allowed(caster, (LivingEntity) entity));
+        return hit != null && hit.getHitEntity() instanceof LivingEntity victim ? victim : null;
     }
 
-    private static boolean usable(Entity entity) {
-        return entity.isValid() && !entity.isDead() && (!(entity instanceof Player player)
-                || (player.isOnline() && player.getGameMode() != GameMode.SPECTATOR));
+    PaperTargets automatic(LivingEntity caster) {
+        return PaperTargets.automatic(caster, enemyCastersTargetPlayers);
     }
 
-    private LivingEntity living(UUID id) {
-        return server.getEntity(id) instanceof LivingEntity entity && usable(entity) ? entity : null;
+    LivingEntity living(UUID id) {
+        return server.getEntity(id) instanceof LivingEntity entity && PaperTargets.usable(entity) ? entity : null;
     }
 
     @Override
@@ -89,21 +97,19 @@ final class PaperCombatWorld implements CombatWorld {
     }
 
     static boolean permitted(LivingEntity caster, LivingEntity target) {
-        if (caster == null || target == null || caster.equals(target) || caster.getWorld() != target.getWorld()
-                || target.isInvulnerable()) return false;
-        if (target instanceof Player player) {
-            return player.getGameMode() != GameMode.CREATIVE && player.getWorld().getPVP()
-                    && (!(caster instanceof Player source) || source.hasPermission(TickstageSkillPlugin.ADMIN));
-        }
-        return target instanceof Enemy;
+        return PaperTargets.usable(caster) && PaperTargets.allowed(caster, target);
+    }
+
+    private boolean validHit(LivingEntity caster, LivingEntity target) {
+        return caster != null && (automatic(caster) != PaperTargets.PLAYERS || PaperTargets.PLAYERS.test(target))
+                && PaperTargets.allowed(caster, target);
     }
 
     @Override
     public boolean canTarget(UUID caster, UUID from, UUID target, double range) {
         var source = living(caster);
         var origin = from.equals(caster) ? source : living(from);
-        var victim = living(target);
-        return permitted(source, victim) && origin != null && origin.getWorld() == victim.getWorld()
+        return server.getEntity(target) instanceof LivingEntity victim && validHit(source, victim) && origin != null && origin.getWorld() == victim.getWorld()
                 && origin.getLocation().distanceSquared(victim.getLocation()) <= range * range
                 && origin.hasLineOfSight(victim);
     }
@@ -116,9 +122,9 @@ final class PaperCombatWorld implements CombatWorld {
         Location center = origin.getLocation();
         UUID best = null;
         double distance = radius * radius;
-        for (var enemy : origin.getWorld().getNearbyLivingEntities(center, radius, e -> e instanceof Enemy)) {
+        for (var enemy : origin.getWorld().getNearbyLivingEntities(center, radius, automatic(source))) {
             UUID id = enemy.getUniqueId();
-            if (excluded.contains(id) || !usable(enemy) || !permitted(source, enemy)) continue;
+            if (excluded.contains(id) || !PaperTargets.allowed(source, enemy)) continue;
             double d = center.distanceSquared(enemy.getLocation());
             if (d > distance || (d == distance && best != null && id.compareTo(best) >= 0)) continue;
             if (!origin.hasLineOfSight(enemy)) continue;
@@ -170,8 +176,8 @@ final class PaperCombatWorld implements CombatWorld {
     @Override
     public DamageResult damage(DamageRequest request) {
         var caster = living(request.caster());
-        var victim = living(request.target());
-        if (!permitted(caster, victim)) return DamageResult.unknown();
+        if (!(server.getEntity(request.target()) instanceof LivingEntity victim) || !validHit(caster, victim))
+            return DamageResult.unknown();
         skillDamageDepth++;
         try {
             return commit(request, caster, victim);

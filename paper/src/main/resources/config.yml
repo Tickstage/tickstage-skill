@@ -7,6 +7,10 @@
 # 选择 mapped 或 placeholder 时确保同一套属性不会被其他伤害监听器重复计算。
 damage-mode: vanilla
 
+# 启用后，敌怪施放的技能会搜索生存或冒险玩家，投射物、范围和连锁遵循相同规则。
+# 只在允许 PvP 的世界生效。玩家的自动索敌仍只选择敌怪。
+enemy-casters-target-players: false
+
 # 留空时玩家默认使用 1 级。指定 SkillLevelProvider 的 ID 后，玩家命令、按键、连招和被动
 # 每次施法都会查询已学等级。0 表示未解锁，服务不可用或等级超过 maxLevel 时拒绝施法。
 # 可信插件通过 TickstageSkillApi 施法时自行授权并传入等级。

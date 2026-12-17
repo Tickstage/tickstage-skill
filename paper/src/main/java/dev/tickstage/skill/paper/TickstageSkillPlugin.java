@@ -58,6 +58,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
     private PlayerSkillLevels levels;
     private ControlListener controls;
     private CombatBridge bridge;
+    private boolean enemyCastersTargetPlayers;
     private PaperEffects effects;
     private PlaybackLibrary library;
     private EmbeddedFx playback;
@@ -161,8 +162,9 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
             getServer().getPluginManager().registerEvents(external, this);
             accounts = external;
         }
+        enemyCastersTargetPlayers = getConfig().getBoolean("enemy-casters-target-players", false);
         engine = new SkillEngine(new PaperCombatWorld(getServer(), getLogger(), bridge, effects,
-                playback::play, this::syncControls),
+                playback::play, this::syncControls, enemyCastersTargetPlayers),
                 accounts, limits);
         feedback = new SkillFeedback(getServer(), engine, resources.containsKey("mana"),
                 getConfig().getBoolean("feedback.action-bar", true));
@@ -335,9 +337,10 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
             return false;
         }
         LivingEntity target = targetName != null ? resolve(targetName)
-                : skill.selfTarget() ? caster : PaperCombatWorld.aim(caster, skill.range());
+                : skill.selfTarget() ? caster : PaperCombatWorld.aim(caster, skill.range(), enemyCastersTargetPlayers);
         if (target == null || (target instanceof Player && !skill.selfTarget() && !sender.hasPermission(ADMIN))) {
-            sender.sendMessage("没有可选目标，请瞄准怪物");
+            sender.sendMessage(enemyCastersTargetPlayers && caster instanceof org.bukkit.entity.Enemy
+                    ? "没有可选的玩家目标" : "没有可选目标，请瞄准怪物");
             return false;
         }
         UUID actor = caster.getUniqueId();

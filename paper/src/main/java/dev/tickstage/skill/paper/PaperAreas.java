@@ -6,11 +6,8 @@ import dev.tickstage.skill.core.projectile.Aabb;
 import dev.tickstage.skill.core.projectile.Vec3;
 import org.bukkit.FluidCollisionMode;
 import org.bukkit.Location;
-import org.bukkit.Server;
 import org.bukkit.World;
-import org.bukkit.entity.Enemy;
 import org.bukkit.entity.LivingEntity;
-import org.bukkit.entity.Player;
 import org.bukkit.util.BoundingBox;
 import org.bukkit.util.Vector;
 
@@ -19,20 +16,18 @@ import java.util.UUID;
 import java.util.function.BiPredicate;
 
 final class PaperAreas implements AreaQuery {
-    private final Server server;
     private final PaperCombatWorld combat;
 
-    PaperAreas(Server server, PaperCombatWorld combat) {
-        this.server = server;
+    PaperAreas(PaperCombatWorld combat) {
         this.combat = combat;
     }
 
     @Override
     public List<UUID> enemies(UUID caster, UUID center, UUID aim, AreaShape shape, int limit, boolean sight) {
-        if (!combat.active(caster) || !combat.active(center) || !combat.active(aim)) return List.of();
-        if (!(server.getEntity(caster) instanceof LivingEntity source)
-                || !(server.getEntity(center) instanceof LivingEntity anchor)
-                || !(server.getEntity(aim) instanceof LivingEntity target)) return List.of();
+        var source = combat.living(caster);
+        var anchor = center.equals(caster) ? source : combat.living(center);
+        var target = aim.equals(caster) ? source : aim.equals(center) ? anchor : combat.living(aim);
+        if (source == null || anchor == null || target == null) return List.of();
         World world = source.getWorld();
         if (world != anchor.getWorld() || world != target.getWorld()) return List.of();
         Vec3 origin = point(anchor);
@@ -44,9 +39,9 @@ final class PaperAreas implements AreaQuery {
         Vec3 low = box.min(), high = box.max();
         // Query the loaded entity index only. Expand for Bukkit's strict face overlap.
         var bounds = new BoundingBox(low.x(), low.y(), low.z(), high.x(), high.y(), high.z()).expand(1e-7);
-        for (var entity : world.getNearbyEntities(bounds, e -> e instanceof Enemy && !(e instanceof Player))) {
-            var enemy = (Enemy) entity;
-            if (!enemy.isValid() || enemy.isDead() || !PaperCombatWorld.permitted(source, enemy)) continue;
+        for (var entity : world.getNearbyEntities(bounds, combat.automatic(source))) {
+            var enemy = (LivingEntity) entity;
+            if (!PaperTargets.allowed(source, enemy)) continue;
             nearest.offer(enemy.getUniqueId(), point(enemy));
         }
         return nearest.result();

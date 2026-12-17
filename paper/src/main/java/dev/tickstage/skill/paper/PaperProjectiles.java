@@ -6,11 +6,8 @@ import dev.tickstage.skill.core.projectile.ProjectileWorld;
 import dev.tickstage.skill.core.projectile.Vec3;
 import org.bukkit.FluidCollisionMode;
 import org.bukkit.Location;
-import org.bukkit.Server;
 import org.bukkit.World;
-import org.bukkit.entity.Enemy;
 import org.bukkit.entity.LivingEntity;
-import org.bukkit.entity.Player;
 import org.bukkit.util.BoundingBox;
 import org.bukkit.util.Vector;
 
@@ -21,13 +18,11 @@ import java.util.UUID;
 final class PaperProjectiles implements ProjectileWorld {
     private static final double SEGMENT_LENGTH = 4;
     private static final double EPSILON = 1e-7;
-    private final Server server;
     private final PaperCombatWorld combat;
     private final PaperEffects effects;
 
-    PaperProjectiles(Server server, PaperCombatWorld combat, PaperEffects effects) {
+    PaperProjectiles(PaperCombatWorld combat, PaperEffects effects) {
         this.effects = effects;
-        this.server = server;
         this.combat = combat;
     }
 
@@ -38,14 +33,16 @@ final class PaperProjectiles implements ProjectileWorld {
 
     @Override
     public Optional<Vec3> position(UUID actor) {
-        if (!active(actor) || !(server.getEntity(actor) instanceof LivingEntity entity)) return Optional.empty();
+        var entity = combat.living(actor);
+        if (entity == null) return Optional.empty();
         var center = entity.getBoundingBox().getCenter();
         return Optional.of(new Vec3(center.getX(), center.getY(), center.getZ()));
     }
 
     @Override
     public Optional<Collision> trace(UUID owner, Vec3 from, Vec3 to, double radius, Set<UUID> excluded) {
-        if (!(server.getEntity(owner) instanceof LivingEntity caster)) return Optional.of(Collision.block(0));
+        var caster = combat.living(owner);
+        if (caster == null) return Optional.of(Collision.block(0));
         Vec3 delta = to.subtract(from);
         int parts = Math.max(1, (int) Math.ceil(delta.length() / SEGMENT_LENGTH));
         Vec3 start = from;
@@ -58,18 +55,17 @@ final class PaperProjectiles implements ProjectileWorld {
         return Optional.empty();
     }
 
-    private static Collision segment(LivingEntity caster, Vec3 from, Vec3 to, double radius, Set<UUID> excluded) {
+    private Collision segment(LivingEntity caster, Vec3 from, Vec3 to, double radius, Set<UUID> excluded) {
         World world = caster.getWorld();
         // Bukkit broad-phase overlap is strict, whereas Aabb includes touching faces.
         var bounds = new BoundingBox(from.x(), from.y(), from.z(), to.x(), to.y(), to.z()).expand(radius + EPSILON);
         double wall = terrain(world, bounds, from, to, radius);
         if (wall == 0) return Collision.block(0);
         Collision best = null;
-        for (var entity : world.getNearbyEntities(bounds, e -> e instanceof Enemy && !(e instanceof Player))) {
-            var enemy = (Enemy) entity;
+        for (var entity : world.getNearbyEntities(bounds, combat.automatic(caster))) {
+            var enemy = (LivingEntity) entity;
             UUID id = enemy.getUniqueId();
-            if (id.equals(caster.getUniqueId()) || excluded.contains(id) || !enemy.isValid() || enemy.isDead()
-                    || !PaperCombatWorld.permitted(caster, enemy)) continue;
+            if (excluded.contains(id) || !PaperTargets.allowed(caster, enemy)) continue;
             var contact = box(enemy.getBoundingBox()).expand(radius).intersect(from, to);
             if (contact.isEmpty()) continue;
             double t = contact.getAsDouble();

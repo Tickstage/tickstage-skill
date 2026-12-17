@@ -1,0 +1,167 @@
+package dev.tickstage.skill.paper;
+
+import dev.tickstage.skill.core.DamageRequest;
+import dev.tickstage.skill.core.DamageResult;
+import dev.tickstage.skill.core.geometry.AreaShape;
+import dev.tickstage.skill.core.projectile.Vec3;
+import org.bukkit.GameMode;
+import org.bukkit.Location;
+import org.bukkit.Server;
+import org.bukkit.World;
+import org.bukkit.entity.Enemy;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Player;
+import org.bukkit.util.BoundingBox;
+import org.bukkit.util.RayTraceResult;
+import org.bukkit.util.Vector;
+import org.junit.jupiter.api.Test;
+
+import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.Proxy;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+import java.util.function.Predicate;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class PaperTargetsTest {
+    private final List<LivingEntity> actors = new ArrayList<>();
+    private boolean pvp = true;
+    private final World world = proxy(World.class, (p, method, args) -> switch (method.getName()) {
+        case "getPVP" -> pvp;
+        case "rayTrace" -> candidates(args[args.length - 1]).stream().findFirst()
+                .map(entity -> new RayTraceResult(new Vector(), entity)).orElse(null);
+        case "getNearbyEntities", "getNearbyLivingEntities" -> candidates(args[args.length - 1]);
+        case "isChunkLoaded" -> true;
+        case "rayTraceBlocks" -> null;
+        default -> throw new AssertionError(method);
+    });
+    private final Server server = proxy(Server.class, (p, method, args) -> {
+        assertEquals("getEntity", method.getName());
+        return actors.stream().filter(entity -> entity.getUniqueId().equals(args[0])).findFirst().orElse(null);
+    });
+    private final Actor monster = new Actor(Enemy.class, 0);
+    private final Actor ally = new Actor(Enemy.class, 1);
+    private final Actor player = new Actor(Player.class, 2);
+    private final Actor next = new Actor(Player.class, 3);
+    private final PaperCombatWorld enabled = new PaperCombatWorld(server, null, null, null, null, null, true);
+    private final PaperCombatWorld disabled = new PaperCombatWorld(server, null, null, null, null, null);
+
+    private static <T> T proxy(Class<T> type, InvocationHandler handler) {
+        return type.cast(Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[]{type}, (p, method, args) ->
+                method.getName().equals("equals") ? p == args[0] : handler.invoke(p, method, args)));
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<LivingEntity> candidates(Object predicate) {
+        return actors.stream().filter((Predicate<Entity>) predicate).toList();
+    }
+
+    private final class Actor {
+        final UUID id = UUID.randomUUID();
+        final LivingEntity entity;
+        World dimension = world;
+        GameMode mode = GameMode.SURVIVAL;
+        boolean valid = true, dead, invulnerable, admin, online = true;
+
+        Actor(Class<? extends LivingEntity> type, int z) {
+            entity = proxy(type, (p, method, args) -> switch (method.getName()) {
+                case "getUniqueId" -> id;
+                case "getWorld" -> dimension;
+                case "getGameMode" -> mode;
+                case "isValid" -> valid;
+                case "isDead" -> dead;
+                case "isOnline" -> online;
+                case "isInvulnerable" -> invulnerable;
+                case "hasPermission" -> admin && args[0].equals(TickstageSkillPlugin.ADMIN);
+                case "getEyeLocation", "getLocation" -> new Location(dimension, 0, 1, z);
+                case "getBoundingBox" -> new BoundingBox(-.25, 0, z - .25, .25, 2, z + .25);
+                case "hasLineOfSight" -> true;
+                default -> throw new AssertionError(method);
+            });
+            actors.add(entity);
+        }
+    }
+
+    private List<UUID> area(PaperCombatWorld combat, Actor caster) {
+        return combat.areas().enemies(caster.id, caster.id, caster.id, new AreaShape.Sphere(5), 8, false);
+    }
+
+    private UUID trace(PaperCombatWorld combat, Actor caster, Set<UUID> excluded) {
+        return combat.projectileWorld().trace(caster.id, new Vec3(0, 1, 0), new Vec3(0, 1, 4), 0, excluded)
+                .map(hit -> hit.target()).orElse(null);
+    }
+
+    @Test void defaultAndOptInAgreeAcrossAllAutomaticQueries() {
+        assertSame(ally.entity, PaperCombatWorld.aim(monster.entity, 5));
+        assertSame(player.entity, PaperCombatWorld.aim(monster.entity, 5, true));
+        assertEquals(List.of(ally.id), area(disabled, monster));
+        assertEquals(List.of(player.id, next.id), area(enabled, monster));
+        assertEquals(ally.id, trace(disabled, monster, Set.of()));
+        assertEquals(player.id, trace(enabled, monster, Set.of()));
+        assertEquals(next.id, trace(enabled, monster, Set.of(player.id)));
+        assertEquals(ally.id, disabled.nearestEnemy(monster.id, monster.id, 5, Set.of()).orElseThrow());
+        assertEquals(next.id, enabled.nearestEnemy(monster.id, player.id, 5, Set.of(player.id)).orElseThrow());
+    }
+
+    @Test void playerAutoTargetingNeverUsesAdminOverride() {
+        assertFalse(enabled.canTarget(player.id, player.id, next.id, 5));
+        player.admin = true;
+        assertTrue(enabled.canTarget(player.id, player.id, next.id, 5));
+        assertSame(monster.entity, PaperCombatWorld.aim(player.entity, 5, true));
+        assertEquals(List.of(ally.id, monster.id), area(enabled, player));
+        assertEquals(ally.id, trace(enabled, player, Set.of(monster.id)));
+        assertTrue(enabled.nearestEnemy(player.id, next.id, 5, Set.of(monster.id, ally.id)).isEmpty());
+        pvp = false;
+        assertFalse(enabled.canTarget(player.id, player.id, next.id, 5));
+        assertEquals(List.of(ally.id, monster.id), area(enabled, player));
+    }
+
+    @Test void rejectsStaleOrProtectedPlayersBeforeDamageAndInEverySelectionPath() {
+        next.mode = GameMode.SPECTATOR;
+        assertTrue(enabled.canTarget(monster.id, monster.id, player.id, 5));
+        player.mode = GameMode.ADVENTURE;
+        assertEquals(List.of(player.id), area(enabled, monster));
+        player.mode = GameMode.CREATIVE;
+        assertNoPlayer();
+        player.mode = GameMode.SURVIVAL;
+        player.invulnerable = true;
+        assertNoPlayer();
+        player.invulnerable = false;
+        player.online = false;
+        assertNoPlayer();
+        player.online = true;
+        player.dead = true;
+        assertNoPlayer();
+        player.dead = false;
+        player.valid = false;
+        assertNoPlayer();
+        player.valid = true;
+        player.dimension = proxy(World.class, (p, method, args) -> fail("other world"));
+        assertNoPlayer();
+        player.dimension = world;
+        pvp = false;
+        assertNoPlayer();
+    }
+
+    private void assertNoPlayer() {
+        assertFalse(enabled.canTarget(monster.id, monster.id, player.id, 5));
+        assertNull(PaperCombatWorld.aim(monster.entity, 5, true));
+        assertTrue(area(enabled, monster).isEmpty());
+        assertTrue(enabled.nearestEnemy(monster.id, monster.id, 5, Set.of()).isEmpty());
+        assertNull(trace(enabled, monster, Set.of()));
+        assertEquals(DamageResult.unknown(), enabled.damage(new DamageRequest(monster.id, player.id, "strike", 4, "physical")));
+    }
+
+    @Test void disallowsSelfHitsAndRechecksCasterEligibility() {
+        assertFalse(disabled.canTarget(monster.id, monster.id, monster.id, 5));
+        assertTrue(disabled.canTarget(monster.id, monster.id, ally.id, 5));
+        assertFalse(enabled.canTarget(monster.id, monster.id, ally.id, 5));
+        assertEquals(DamageResult.unknown(), enabled.damage(new DamageRequest(monster.id, ally.id, "strike", 4, "physical")));
+        monster.dead = true;
+        assertNoPlayer();
+    }
+}
