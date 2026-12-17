@@ -275,7 +275,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         if (args.length == 0) return false;
         String action = args[0].toLowerCase(Locale.ROOT);
-        boolean adminCommand = action.equals("castas") || action.equals("reload") || action.equals("performance")
+        boolean adminCommand = action.equals("damage") || action.equals("castas") || action.equals("reload") || action.equals("performance")
                 || action.equals("actions") || action.equals("attributes");
         if (!sender.hasPermission(adminCommand ? ADMIN : USE)) {
             sender.sendMessage("没有执行该命令的权限");
@@ -293,6 +293,17 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
             }
             case "reload" -> reloadSkills(sender);
             case "effects" -> sender.sendMessage("已加载 Studio 特效 " + catalog.effects().keySet());
+            case "damage" -> {
+                if (args.length == 1) bridge.watch().describe().forEach(sender::sendMessage);
+                else if (args.length == 2 && args[1].equalsIgnoreCase("clear")) {
+                    bridge.watch().clear();
+                    sender.sendMessage("已清除伤害记录");
+                } else if (args.length == 3 && args[1].equalsIgnoreCase("watch")) {
+                    var actor = resolve(args[2]);
+                    if (!PaperTargets.usable(actor)) sender.sendMessage("找不到可用的实体 " + args[2]);
+                    else sender.sendMessage(bridge.watch().start(actor.getUniqueId()));
+                } else return false;
+            }
             case "attributes" -> {
                 if (args.length == 1) bridge.describe(catalog.skills().values()).forEach(sender::sendMessage);
                 else if (args.length == 3) inspectAttribute(sender, args[1], args[2]);
@@ -635,6 +646,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         passives.tick();
         syncControls();
         feedback.tick();
+        bridge.watch().tick();
         playback.tick();
         samples.record(System.nanoTime() - started);
     }
@@ -644,9 +656,10 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         boolean admin = sender.hasPermission(ADMIN);
         if (!sender.hasPermission(USE)) return List.of();
         var choices = switch (args.length) {
-            case 1 -> admin ? List.of("list", "class", "effects", "combo", "cast", "release", "interrupt", "resources", "reload", "castas", "performance", "actions", "attributes")
+            case 1 -> admin ? List.of("list", "class", "effects", "combo", "cast", "release", "interrupt", "resources", "reload", "castas", "performance", "actions", "attributes", "damage")
                             : List.of("list", "class", "effects", "combo", "cast", "release", "interrupt", "resources");
             case 2 -> switch (args[0].toLowerCase(Locale.ROOT)) {
+                case "damage" -> admin ? List.of("watch", "clear") : List.<String>of();
                 case "actions" -> admin ? List.of("export") : List.<String>of();
                 case "combo" -> visible(sender, true);
                 case "cast" -> visible(sender, false);

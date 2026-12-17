@@ -36,6 +36,26 @@ class DamagePipelineTest {
         }
     }
 
+    @Test void reportsOriginalAndSubmittedAmountsOnceWithoutChangingTheOutcomeOrRetrying() {
+        var sent = new ArrayList<Double>();
+        var outcomes = new ArrayList<DamageResult.Outcome>();
+        DamagePipeline.Observer observer = (original, submitted, result) -> {
+            assertSame(hit, original);
+            sent.add(submitted);
+            outcomes.add(result.outcome());
+            throw new IllegalStateException("diagnostics unavailable");
+        };
+        var result = new DamageResult(DamageResult.Outcome.APPLIED, 7);
+        var pipeline = new DamagePipeline(r -> 40, r -> { commits.add(r); return result; }, observer);
+        assertSame(result, pipeline.apply(hit));
+        pipeline.apply(hit, () -> false);
+        new DamagePipeline(r -> 0, this::commit, observer).apply(hit);
+        assertEquals(List.of(40d, 0d, 0d), sent);
+        assertEquals(List.of(DamageResult.Outcome.APPLIED, DamageResult.Outcome.CANCELLED, DamageResult.Outcome.IMMUNE), outcomes);
+        assertEquals(1, commits.size());
+        assertEquals(40, commits.getFirst().amount());
+    }
+
     @Test void thirdPartyResolverChangesOnlyAmountAndBackendFailureDoesNotRetry() {
         var failure = new IllegalStateException("failed after applying damage");
         var pipeline = new DamagePipeline(request -> 42, request -> {

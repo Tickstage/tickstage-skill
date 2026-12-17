@@ -27,6 +27,9 @@ final class CombatBridge {
     private enum Mode { VANILLA, INTERNAL, PLACEHOLDER, MAPPED, DELEGATED }
 
     private final Mode mode;
+    private final DamageWatch watch = new DamageWatch();
+
+    DamageWatch watch() { return watch; }
     private final AttributeRoutes routes;
     private final String providerId;
     private final NamedService<SkillCombatProvider> provider;
@@ -144,11 +147,9 @@ final class CombatBridge {
             if (!available()) throw new IllegalStateException("战斗服务不可用");
             return commit.commit(request);
         };
-        return switch (mode) {
-            case VANILLA, DELEGATED -> new DamagePipeline(checked);
-            case INTERNAL, MAPPED, PLACEHOLDER -> new DamagePipeline(DamagePipeline.builtin(attributes,
-                    () -> ThreadLocalRandom.current().nextDouble()), checked);
-        };
+        var resolver = builtin() ? DamagePipeline.builtin(attributes, () -> ThreadLocalRandom.current().nextDouble())
+                : (DamagePipeline.Resolver) DamageRequest::amount;
+        return new DamagePipeline(resolver, checked, watch);
     }
 
     DamageResult submit(DamageRequest request) {
@@ -166,6 +167,7 @@ final class CombatBridge {
 
     void close() {
         closed = true;
+        watch.clear();
         routes.close();
         if (placeholders != null) placeholders.close();
         if (provider != null) provider.close();

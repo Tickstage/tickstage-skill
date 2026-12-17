@@ -46,6 +46,13 @@ public final class DamagePipeline {
         DamageResult commit(DamageRequest request);
     }
 
+    /** Receives a completed attempt. A submitted amount of zero means no backend was called. */
+    @FunctionalInterface
+    public interface Observer {
+        void completed(DamageRequest original, double submitted, DamageResult outcome);
+    }
+
+    private final Observer observer;
     private final Resolver resolver;
     private final Committer committer;
 
@@ -54,6 +61,11 @@ public final class DamagePipeline {
     }
 
     public DamagePipeline(Resolver resolver, Committer committer) {
+        this(resolver, committer, null);
+    }
+
+    public DamagePipeline(Resolver resolver, Committer committer, Observer observer) {
+        this.observer = observer;
         this.resolver = Objects.requireNonNull(resolver);
         this.committer = Objects.requireNonNull(committer);
     }
@@ -67,11 +79,22 @@ public final class DamagePipeline {
     public DamageResult apply(DamageRequest request, BooleanSupplier current) {
         Objects.requireNonNull(request);
         double amount = resolver.resolve(request);
-        if (amount == 0) return new DamageResult(DamageResult.Outcome.IMMUNE, 0);
-        if (!current.getAsBoolean()) return new DamageResult(DamageResult.Outcome.CANCELLED, 0);
+        if (amount == 0) return complete(request, 0, new DamageResult(DamageResult.Outcome.IMMUNE, 0));
+        if (!current.getAsBoolean()) return complete(request, 0, new DamageResult(DamageResult.Outcome.CANCELLED, 0));
         var resolved = amount == request.amount() ? request : new DamageRequest(
                 request.caster(), request.target(), request.skillId(), amount, request.type());
-        return Objects.requireNonNull(committer.commit(resolved));
+        return complete(request, amount, Objects.requireNonNull(committer.commit(resolved)));
+    }
+
+    private DamageResult complete(DamageRequest request, double submitted, DamageResult outcome) {
+        if (observer != null) {
+            try {
+                observer.completed(request, submitted, outcome);
+            } catch (RuntimeException | LinkageError ignored) {
+                // An optional diagnostic must not turn committed damage into a failed hit.
+            }
+        }
+        return outcome;
     }
 
     /**

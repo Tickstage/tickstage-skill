@@ -61,6 +61,9 @@ attribute-mapping: {}
 #   attack: "%example_attack%"
 #   crit_chance: "%example_crit%"
 
+# 管理员用 /tskill damage watch <玩家名或实体UUID> 记录该施法者 200 刻内的最近 12 次伤害结算。
+# /tskill damage 对比技能公式、提交值与实际掉血。全服共享一份记录，1200 刻后自动清除。
+# 原版护甲、吸收、剩余生命和其他插件都可能改变实际掉血。未知表示无法确认本次伤害。
 # /tskill attributes 列出映射、读取耗时和未就绪来源影响的技能，查询清单不会取角色数值。
 # /tskill attributes <玩家名或实体UUID> <属性名> 实际读取一次，并展示换算后基础值与修饰结果。
 # 各伤害模式均可按属性单独指定来源。同一别名不可再写入生效中的 attribute-mapping。
