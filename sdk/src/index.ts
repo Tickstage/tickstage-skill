@@ -1,0 +1,91 @@
+import type { Condition, Formula } from "./condition.ts";
+import type {
+  Action, Area, Chain, Cue, DamageOptions, Duration, Immediate, Projectile, RepeatEffect,
+  ResourceChange, Skill, StatusRef, Target, TimelineEffect,
+} from "./types.ts";
+
+export * from "./condition.ts";
+export type * from "./types.ts";
+
+export function defineSkill(skill: Skill): Skill {
+  if (!skill.release.length) throw new RangeError("Expected non-empty release");
+  return skill;
+}
+
+export function damage(amount: Formula, options?: string | DamageOptions): Immediate {
+  if (options === undefined) return { damage: amount };
+  if (typeof options === "string") return { damage: { amount, type: options } };
+  const ratio = options.lifeSteal;
+  if (ratio !== undefined && !(ratio >= 0 && ratio <= 1)) throw new RangeError("Expected lifeSteal in [0,1]");
+  return { damage: { amount, ...options } };
+}
+
+export function heal(amount: Formula, target?: Target): Immediate {
+  return { heal: target === undefined ? amount : { amount, target } };
+}
+
+export function fx(id: string): Immediate {
+  return { fx: id };
+}
+
+export function resource(change: ResourceChange): Immediate {
+  return { resource: change };
+}
+
+export function status(value: string | (StatusRef & { stacks?: number })): Immediate {
+  return { status: value };
+}
+
+export function removeStatus(value: string | StatusRef): Immediate {
+  return { removeStatus: value };
+}
+
+export function when(condition: Condition, then: readonly Immediate[], otherwise?: readonly Immediate[]): Immediate {
+  if (!then.length || otherwise?.length === 0) throw new RangeError("Expected non-empty branch");
+  return otherwise ? { if: condition, then, else: otherwise } : { if: condition, then };
+}
+
+export function delay(duration: Duration) {
+  return { delay: duration };
+}
+
+export function projectile(spec: Projectile) {
+  return { projectile: spec };
+}
+
+export function area(spec: Area) {
+  return { area: spec };
+}
+
+export function repeat(count: number, interval: Duration, effects: readonly RepeatEffect[]) {
+  return { repeat: { count, interval, effects } };
+}
+
+export function chain(spec: Chain) {
+  return { chain: spec };
+}
+
+export function at(mark: string, ...effects: TimelineEffect[]): Cue {
+  return { at: mark, effects };
+}
+
+export function timeline(...cues: Cue[]) {
+  return { timeline: cues };
+}
+
+/** Flatten reusable action groups without changing their order or mutating the inputs. */
+export function sequence(...groups: (Action | readonly Action[])[]): Action[] {
+  return groups.flat();
+}
+
+/** JSON is a YAML subset. The Java compiler remains the authority for game rules and references. */
+export function serialize(skill: Skill): string {
+  const json = JSON.stringify(defineSkill(skill), (_key, value) => {
+    if (typeof value === "number" && (!Number.isFinite(value) || /e/i.test(String(value)))) {
+      throw new RangeError("Expected a finite decimal without exponent");
+    }
+    return value;
+  }, 2) + "\n";
+  if ([...json].length > 65_536) throw new RangeError("Skill exceeds 65536 code points");
+  return json;
+}

@@ -1,0 +1,40 @@
+import {
+  and, area, at, chain, compare, damage, defineSkill, fx, projectile, repeat,
+  sequence, timeline, when,
+} from "../src/index.ts";
+import type { Skill } from "../src/index.ts";
+
+export const chainLightning = defineSkill({
+  id: "chain_lightning",
+  name: "连锁闪电",
+  target: { range: 20 },
+  cooldown: "4s",
+  cast: { duration: "6t", interruptible: true },
+  release: [
+    chain({
+      maxTargets: 4, radius: 6, interval: "3t",
+      effects: [fx("lightning_arc"), damage("5 + caster.attack * 0.5", "magic")],
+    }),
+  ],
+});
+
+export function swordRain(waves = 3): Skill {
+  if (!Number.isInteger(waves) || waves < 1 || waves > 8) throw new RangeError("Expected 1..8 waves");
+  const heavy = and(compare("caster.attack", ">", 3), compare("target.health", "<=", 12));
+  const volleys = Array.from({ length: waves }, (_, i) =>
+    repeat(3, "2t", [
+      projectile({
+        speed: 24 + 4 * i, range: 32, lifetime: "2s", turnRate: 6, radius: 0.2,
+        onHit: [when(heavy, [damage(3 + i)], [damage(1 + i)])],
+      }),
+    ]),
+  );
+  return defineSkill({
+    id: "sword_rain", name: "剑雨", target: { range: 24 }, cooldown: "6s",
+    cost: { mana: 20 }, marks: { hit: "5t" },
+    release: sequence(
+      timeline(at("hit", area({ radius: 3, limit: 5, effects: [damage("caster.attack * 0.5")] }))),
+      volleys,
+    ),
+  });
+}
