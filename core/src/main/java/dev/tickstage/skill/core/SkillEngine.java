@@ -26,6 +26,7 @@ import java.util.UUID;
  */
 public final class SkillEngine implements AutoCloseable {
     private final CombatWorld world;
+    private final Reservations reservations;
     private final Attributes attributes;
     private final Attributes.Base readAttribute;
     private final DamagePipeline damage;
@@ -50,6 +51,11 @@ public final class SkillEngine implements AutoCloseable {
     }
 
     public SkillEngine(CombatWorld world, ResourcePort resources) {
+        this(world, resources, CombatLimits.DEFAULT);
+    }
+
+    public SkillEngine(CombatWorld world, ResourcePort resources, CombatLimits limits) {
+        reservations = new Reservations(limits);
         this.resources = Objects.requireNonNull(resources);
         this.world = Objects.requireNonNull(world);
         attributes = new Attributes(world::attribute);
@@ -74,6 +80,7 @@ public final class SkillEngine implements AutoCloseable {
 
     public Attributes attributes() { return attributes; }
     public long currentTick() { return now; }
+    public long capacityRejections() { return reservations.rejected(); }
     public int activeCasts() { return active.size(); }
     public int pendingTasks() { return pending; }
 
@@ -94,7 +101,9 @@ public final class SkillEngine implements AutoCloseable {
         if (target == null) return CastResult.INVALID_TARGET;
         if (cooldownRemaining(caster, skill.id()) > 0) return CastResult.COOLDOWN;
         if (recoveryRemaining(caster) > 0) return CastResult.RECOVERING;
-        Cast cast = new Cast(caster, target, skill);
+        var claim = reservations.acquire(skill, active.size(), activeProjectiles(), activeZones());
+        if (claim == null) return CastResult.CAPACITY;
+        Cast cast = new Cast(caster, target, skill, claim);
         active.put(caster, cast);
         dispatching = true;
         try {
@@ -189,7 +198,9 @@ public final class SkillEngine implements AutoCloseable {
 
     @Override
     public void close() {
+        if (closed) return;
         closed = true;
+        for (Cast cast : active.values()) cast.claim.release();
         active.clear();
         schedule.clear();
         cooldowns.clear();
@@ -203,7 +214,10 @@ public final class SkillEngine implements AutoCloseable {
     }
 
     private void finish(Cast cast) {
-        if (active.remove(cast.caster, cast)) unschedule(cast);
+        if (active.remove(cast.caster, cast)) {
+            cast.claim.release();
+            unschedule(cast);
+        }
     }
 
     private void unschedule(Cast cast) {
@@ -312,6 +326,7 @@ public final class SkillEngine implements AutoCloseable {
         final UUID caster;
         final UUID target;
         final Skill skill;
+        final Reservations.Claim claim;
         long due;
         boolean released;
         long chargeStart = -1;
@@ -321,7 +336,8 @@ public final class SkillEngine implements AutoCloseable {
         Set<UUID> excluded;
         UUID previous;
 
-        Cast(UUID caster, UUID target, Skill skill) {
+        Cast(UUID caster, UUID target, Skill skill, Reservations.Claim claim) {
+            this.claim = claim;
             this.caster = caster;
             this.target = target;
             this.skill = skill;
@@ -349,7 +365,10 @@ public final class SkillEngine implements AutoCloseable {
                         scheduleAfter(delay.ticks());
                         return;
                     }
-                    case Action.Zone zone -> zones.create(caster, target, skill.id(), zone.spec());
+                    case Action.Zone zone -> {
+                        claim.createZone();
+                        zones.create(caster, target, skill.id(), zone.spec());
+                    }
                     case Action.Area area -> {
                         UUID center = area.atCaster() ? caster : target;
                         var targets = world.areas().enemies(caster, center, target,
@@ -417,6 +436,7 @@ public final class SkillEngine implements AutoCloseable {
 
         boolean effect(Action action, UUID from, UUID current) {
             if (action instanceof Action.Projectile shot) {
+                claim.launch();
                 launch(caster, current, skill.id(), shot, scale);
             } else {
                 immediate(action, caster, from, current, skill.id(), this, scale);

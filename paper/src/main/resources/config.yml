@@ -13,3 +13,9 @@ attribute-mapping: {}
 # attribute-mapping:
 #   attack: physicalAttack
 #   magic_defense: magicDefense
+
+# 受理技能前预留整次释放所需的投射物和区域名额，超过上限会拒绝新施法。
+limits:
+  casts: 1024
+  projectiles: 10000
+  zones: 2000

@@ -4,6 +4,7 @@ import dev.tickstage.skill.compiler.ResourceCompiler;
 import dev.tickstage.skill.core.resource.ResourceDefinition;
 import dev.tickstage.skill.core.resource.ResourcePool;
 import dev.tickstage.skill.core.CastResult;
+import dev.tickstage.skill.core.CombatLimits;
 import dev.tickstage.skill.core.Skill;
 import dev.tickstage.skill.core.SkillEngine;
 import dev.tickstage.skill.paper.api.TickstageSkillApi;
@@ -108,7 +109,11 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         } catch (IOException | RuntimeException error) {
             getLogger().severe("技能加载失败，修复后可执行 /tskill reload。 " + error.getMessage());
         }
-        engine = new SkillEngine(new PaperCombatWorld(getServer(), getLogger(), bridge), new ResourcePool(resources));
+        var limits = new CombatLimits(getConfig().getInt("limits.casts", CombatLimits.DEFAULT.casts()),
+                getConfig().getInt("limits.projectiles", CombatLimits.DEFAULT.projectiles()),
+                getConfig().getInt("limits.zones", CombatLimits.DEFAULT.zones()));
+        engine = new SkillEngine(new PaperCombatWorld(getServer(), getLogger(), bridge),
+                new ResourcePool(resources), limits);
         service = new PaperSkillService(engine, () -> catalog.skills(), getServer()::isPrimaryThread);
         getServer().getServicesManager().register(TickstageSkillApi.class, service, this, ServicePriority.Normal);
         getServer().getPluginManager().registerEvents(this, this);
@@ -225,6 +230,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
             case INSUFFICIENT_RESOURCE -> "施法资源不足";
             case RESOURCE_ERROR -> "无法确认资源扣除，请联系管理员";
             case COMBAT_UNAVAILABLE -> "战斗服务未就绪，请联系管理员";
+            case CAPACITY -> "战斗实例已达上限，本次没有消耗资源";
             case BUSY -> "正在施法";
             case INVALID_TARGET -> "目标不可攻击、被遮挡或超出范围";
             case INVALID_CASTER -> "施法者不可用";
