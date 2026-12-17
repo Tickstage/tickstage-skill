@@ -107,6 +107,14 @@ class PaperTargetsTest {
         assertEquals(next.id, enabled.nearestEnemy(monster.id, player.id, 5, Set.of(player.id)).orElseThrow());
     }
 
+    @Test void nonEnemyLivingCastersContinueToTargetOnlyMonsters() {
+        var neutral = new Actor(LivingEntity.class, 4);
+        assertSame(monster.entity, PaperCombatWorld.aim(neutral.entity, 5, true));
+        assertEquals(List.of(ally.id, monster.id), area(enabled, neutral));
+        assertEquals(monster.id, trace(enabled, neutral, Set.of()));
+        assertEquals(ally.id, enabled.nearestEnemy(neutral.id, neutral.id, 5, Set.of()).orElseThrow());
+    }
+
     @Test void playerAutoTargetingNeverUsesAdminOverride() {
         assertFalse(enabled.canTarget(player.id, player.id, next.id, 5));
         player.admin = true;

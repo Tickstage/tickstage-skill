@@ -101,23 +101,26 @@ final class PaperCombatWorld implements CombatWorld {
     }
 
     private boolean validHit(LivingEntity caster, LivingEntity target) {
-        return caster != null && (automatic(caster) != PaperTargets.PLAYERS || PaperTargets.PLAYERS.test(target))
-                && PaperTargets.allowed(caster, target);
+        if (caster == null) return false;
+        var targets = automatic(caster);
+        if (targets == PaperTargets.PLAYERS && !targets.test(target)) return false;
+        return PaperTargets.allowed(caster, target);
     }
 
     @Override
     public boolean canTarget(UUID caster, UUID from, UUID target, double range) {
         var source = living(caster);
         var origin = from.equals(caster) ? source : living(from);
-        return server.getEntity(target) instanceof LivingEntity victim && validHit(source, victim) && origin != null && origin.getWorld() == victim.getWorld()
+        return origin != null && server.getEntity(target) instanceof LivingEntity victim
+                && validHit(source, victim) && origin.getWorld() == victim.getWorld()
                 && origin.getLocation().distanceSquared(victim.getLocation()) <= range * range
                 && origin.hasLineOfSight(victim);
     }
 
     @Override
     public Optional<UUID> nearestEnemy(UUID caster, UUID from, double radius, Set<UUID> excluded) {
-        var origin = living(from);
         var source = living(caster);
+        var origin = from.equals(caster) ? source : living(from);
         if (origin == null || source == null || source.getWorld() != origin.getWorld()) return Optional.empty();
         Location center = origin.getLocation();
         UUID best = null;
