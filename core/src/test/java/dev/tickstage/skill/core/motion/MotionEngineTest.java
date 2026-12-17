@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Predicate;
 
@@ -270,6 +271,57 @@ class MotionEngineTest implements MotionWorld {
         engine.start(A, B, DASH_FOUR);
         engine.start(A, C, PUSH);
         engine.forget(A);
+        assertEquals(0, engine.size());
+    }
+
+    @Test void removingBothRolesKeepsUnrelatedReplacementsAndClearsTheIndex() throws Exception {
+        var field = MotionEngine.class.getDeclaredField("byCounterpart");
+        field.setAccessible(true);
+        var others = ((Map<?, ?>) field.get(engine)).keySet();
+        UUID d = new UUID(0, 4), e = new UUID(0, 5);
+        points.put(d, new Vec3(5, 0, 5));
+        points.put(e, new Vec3(-4, 0, 1));
+        assertTrue(engine.start(A, B, PUSH));
+        assertTrue(engine.start(C, A, DASH_FOUR));
+        assertTrue(engine.start(A, d, PUSH));
+        assertTrue(engine.start(A, e, DASH_FOUR));
+        assertEquals(Set.of(A, e), others);
+        // C is in the middle of A's list. The replacement is now linked to B.
+        assertTrue(engine.start(B, C, PUSH));
+        assertTrue(engine.stop(B));
+        engine.forget(A);
+        assertEquals(1, engine.size());
+        assertEquals(Set.of(B), others);
+        ticks(4);
+        assertEquals(4, attempts);
+        assertEquals(0, engine.size());
+        assertTrue(others.isEmpty());
+        assertTrue(engine.startDash(A, EAST, DASH_FOUR));
+        assertTrue(others.isEmpty());
+        assertTrue(engine.start(A, B, DASH_FOUR));
+        allowed = false;
+        engine.tick();
+        assertTrue(others.isEmpty());
+        allowed = true;
+        assertTrue(engine.start(A, B, PUSH));
+        engine.close();
+        assertTrue(others.isEmpty());
+    }
+
+    @Test void reentrantReplacementAndForgetSkipPeersAndKeepTheNewCounterpart() {
+        assertTrue(engine.start(A, B, PUSH));
+        assertTrue(engine.start(A, C, PUSH));
+        moveAllowed = mover -> {
+            assertEquals(B, mover);
+            assertTrue(engine.start(C, B, PUSH));
+            engine.forget(A);
+            throw new IllegalStateException("old teleport failed");
+        };
+        engine.tick();
+        assertEquals(1, attempts);
+        assertEquals(1, errors);
+        assertEquals(1, engine.size());
+        engine.forget(C);
         assertEquals(0, engine.size());
     }
 

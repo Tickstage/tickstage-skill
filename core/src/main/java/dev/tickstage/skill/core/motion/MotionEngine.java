@@ -2,6 +2,7 @@ package dev.tickstage.skill.core.motion;
 
 import dev.tickstage.skill.core.projectile.Vec3;
 
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
@@ -11,6 +12,8 @@ import java.util.UUID;
 public final class MotionEngine implements AutoCloseable {
     private final MotionWorld world;
     private final Map<UUID, Track> tracks = new LinkedHashMap<>();
+    // tracks already indexes the mover. A free dash has no other participant.
+    private final Map<UUID, Track> byCounterpart = new HashMap<>();
     private boolean ticking;
     private boolean starting;
     private boolean closed;
@@ -33,7 +36,7 @@ public final class MotionEngine implements AutoCloseable {
         UUID origin = dashWorld(actor);
         if (origin == null) return false;
         var plan = new MotionPlan(spec, heading, spec.distance());
-        tracks.put(actor, new Track(actor, null, actor, origin, plan));
+        replace(new Track(actor, null, actor, origin, plan));
         return true;
     }
 
@@ -62,7 +65,7 @@ public final class MotionEngine implements AutoCloseable {
             var plan = MotionPlan.create(spec, frame.get());
             if (plan.isEmpty()) return false;
             var mover = spec.kind() == MotionSpec.Kind.DASH ? caster : target;
-            tracks.put(mover, new Track(caster, target, mover, frame.get().world(), plan.get()));
+            replace(new Track(caster, target, mover, frame.get().world(), plan.get()));
             return true;
         } catch (RuntimeException error) {
             report(caster, error);
@@ -72,19 +75,48 @@ public final class MotionEngine implements AutoCloseable {
         }
     }
 
+    private void replace(Track track) {
+        var previous = tracks.put(track.mover, track);
+        if (previous != null) unindex(previous);
+        UUID other = track.counterpart();
+        if (other == null) return;
+        track.next = byCounterpart.put(other, track);
+        if (track.next != null) track.next.previous = track;
+    }
+
+    private void unindex(Track track) {
+        UUID other = track.counterpart();
+        if (other == null) return;
+        if (track.previous != null) track.previous.next = track.next;
+        else if (track.next == null) byCounterpart.remove(other);
+        else byCounterpart.put(other, track.next);
+        if (track.next != null) track.next.previous = track.previous;
+        track.previous = track.next = null;
+    }
+
+    private void finish(Track track) {
+        // A teleport callback may already have replaced or removed this track.
+        if (tracks.remove(track.mover, track)) unindex(track);
+    }
+
     public boolean stop(UUID mover) {
         cancellations++;
-        return tracks.remove(mover) != null;
+        var track = tracks.remove(mover);
+        if (track == null) return false;
+        unindex(track);
+        return true;
     }
 
     public void forget(UUID actor) {
-        cancellations++;
-        tracks.values().removeIf(t -> t.caster.equals(actor) || (t.target != null && t.target.equals(actor)));
+        stop(actor);
+        for (Track track = byCounterpart.remove(actor); track != null; track = track.next)
+            tracks.remove(track.mover, track);
     }
 
     @Override public void close() {
         closed = true;
         tracks.clear();
+        byCounterpart.clear();
     }
 
     public void tick() {
@@ -95,9 +127,9 @@ public final class MotionEngine implements AutoCloseable {
             for (var track : tracks.values().toArray(Track[]::new)) {
                 if (tracks.get(track.mover) != track) continue;
                 try {
-                    if (!advance(track)) tracks.remove(track.mover, track);
+                    if (!advance(track)) finish(track);
                 } catch (RuntimeException error) {
-                    tracks.remove(track.mover, track);
+                    finish(track);
                     report(track.caster, error);
                 }
             }
@@ -134,6 +166,9 @@ public final class MotionEngine implements AutoCloseable {
         final UUID caster, target, mover, world;
         final MotionPlan plan;
         int age;
+        Track previous, next;
+
+        UUID counterpart() { return mover.equals(caster) ? target : caster; }
 
         Track(UUID caster, UUID target, UUID mover, UUID world, MotionPlan plan) {
             this.caster = caster;

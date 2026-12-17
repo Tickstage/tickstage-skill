@@ -1,6 +1,7 @@
 package dev.tickstage.skill.core.projectile;
 
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -18,6 +19,8 @@ public final class ProjectileEngine implements AutoCloseable {
     private final ProjectileWorld world;
     private final Function<UUID, Contact> defense;
     private final Map<Long, Flight> flights = new LinkedHashMap<>();
+    // Each flight has exactly one owner. Link siblings directly to avoid per-shot set entries.
+    private final Map<UUID, Flight> byOwner = new HashMap<>();
     private Flight[] snapshot = new Flight[0];
     private long lastId;
     private boolean closed;
@@ -39,6 +42,7 @@ public final class ProjectileEngine implements AutoCloseable {
         if (closed) throw new IllegalStateException("Projectile engine closed");
         Flight flight = new Flight(++lastId, owner, target, origin, direction, spec, onHit);
         flights.put(flight.id, flight);
+        index(flight);
         return flight.id;
     }
 
@@ -57,31 +61,52 @@ public final class ProjectileEngine implements AutoCloseable {
         Objects.requireNonNull(newOwner);
         f.direction = direction.normalize();
         f.target = f.owner;
-        f.owner = newOwner;
+        if (!newOwner.equals(f.owner)) {
+            unindex(f);
+            f.owner = newOwner;
+            index(f);
+        }
         f.updateExcluded();
         f.revision++;
         return true;
     }
 
+    private void index(Flight flight) {
+        Flight next = byOwner.put(flight.owner, flight);
+        flight.next = next;
+        if (next != null) next.previous = flight;
+    }
+
+    private void unindex(Flight flight) {
+        if (flight.previous != null) flight.previous.next = flight.next;
+        else if (flight.next == null) byOwner.remove(flight.owner);
+        else byOwner.put(flight.owner, flight.next);
+        if (flight.next != null) flight.next.previous = flight.previous;
+        flight.previous = flight.next = null;
+    }
+
     public boolean cancel(long id) {
         var removed = flights.remove(id);
         if (removed == null) return false;
+        unindex(removed);
         removed.cancelled = true;
         return true;
     }
 
     public void forget(UUID owner) {
-        flights.values().removeIf(f -> {
-            if (!f.owner.equals(owner)) return false;
-            f.cancelled = true;
-            return true;
-        });
+        Flight flight = byOwner.remove(owner);
+        while (flight != null) {
+            flights.remove(flight.id);
+            flight.cancelled = true; // May still be in the current tick's snapshot.
+            flight = flight.next;
+        }
     }
 
     @Override
     public void close() {
         closed = true;
         flights.clear();
+        byOwner.clear();
         snapshot = null;
     }
 
@@ -118,6 +143,7 @@ public final class ProjectileEngine implements AutoCloseable {
         final Set<UUID> hits = new HashSet<>();
         Set<UUID> excluded;
         UUID owner, target;
+        Flight previous, next;
         Vec3 position, direction;
         int age, revision;
         boolean cancelled, reflectedByDefense;

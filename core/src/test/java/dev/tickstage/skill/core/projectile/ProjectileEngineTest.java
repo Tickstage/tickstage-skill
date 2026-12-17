@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -194,6 +195,58 @@ class ProjectileEngineTest {
         assertTrue(engine.state(world.cancelled).isEmpty());
         engine.tick();
         assertEquals(List.of(new Vec3(-10, 0, 0), new Vec3(-20, 0, 0), EAST.multiply(10)), trail);
+    }
+
+    @Test
+    void ownerIndexSurvivesMiddleRemovalRedirectionAndOwnerReuse() throws ReflectiveOperationException {
+        var engine = new ProjectileEngine(new World());
+        var field = ProjectileEngine.class.getDeclaredField("byOwner");
+        field.setAccessible(true);
+        var owners = ((Map<?, ?>) field.get(engine)).keySet();
+        long tail = engine.launch(OWNER, A, START, EAST, FAST, (o, a) -> fail());
+        long middle = engine.launch(OWNER, A, START, EAST, FAST, (o, a) -> fail());
+        long cancelled = engine.launch(OWNER, A, START, EAST, FAST, (o, a) -> fail());
+        long head = engine.launch(OWNER, A, START, EAST, FAST, (o, a) -> fail());
+        long peer = engine.launch(A, B, START, EAST, FAST, (o, a) -> fail());
+        assertTrue(engine.cancel(cancelled));
+        assertTrue(engine.reflect(middle, A, EAST));
+        assertTrue(engine.reflect(head, A, EAST));
+        assertTrue(engine.reflect(head, B, EAST));
+        assertTrue(engine.reflect(peer, A, EAST));
+        engine.forget(OWNER);
+        assertTrue(engine.state(tail).isEmpty());
+        assertEquals(Set.of(A, B), owners);
+        assertEquals(3, engine.size());
+        engine.forget(A);
+        assertTrue(engine.state(middle).isEmpty());
+        assertTrue(engine.state(peer).isEmpty());
+        assertTrue(engine.state(head).isPresent());
+        assertEquals(Set.of(B), owners);
+        assertTrue(engine.reflect(head, OWNER, EAST));
+        assertEquals(Set.of(OWNER), owners);
+        active = false;
+        engine.tick();
+        assertEquals(0, engine.size());
+        assertTrue(owners.isEmpty());
+        engine.launch(B, null, START, EAST, FAST, (o, a) -> fail());
+        engine.close();
+        assertTrue(owners.isEmpty());
+    }
+
+    @Test
+    void forgettingDuringHitDoesNotCancelNewFlightsForTheSameOwner() {
+        var engine = new ProjectileEngine(new ContactWorld());
+        var replacement = new long[1];
+        engine.launch(OWNER, null, START, EAST, FAST, (owner, target) -> {
+            engine.forget(owner);
+            replacement[0] = engine.launch(owner, null, START, EAST, FAST, (o, a) -> fail());
+        });
+        engine.launch(OWNER, null, START, EAST, FAST, (o, a) -> fail());
+        engine.tick();
+        assertEquals(1, engine.size());
+        assertEquals(0, engine.state(replacement[0]).orElseThrow().ageTicks());
+        engine.forget(OWNER);
+        assertEquals(0, engine.size());
     }
 
     @Test
