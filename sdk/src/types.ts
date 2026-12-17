@@ -22,7 +22,17 @@ export type Motion = number | {
   easing?: "linear" | "easeIn" | "easeOut" | "easeInOut";
 };
 
+/** A namespaced action supplied by a server plugin. Up to 16 distinct arguments and options combined. */
+export interface Extension {
+  id: `${string}:${string}`;
+  /** Signed formulas evaluated when the action runs. */
+  args?: Readonly<Record<string, Formula>>;
+  /** Literal strings passed to the plugin without formula evaluation. */
+  options?: Readonly<Record<string, string>>;
+}
+
 export type Immediate =
+  | { extension: Extension }
   | { knockback: Motion }
   | { pull: Motion }
   | { call: string }

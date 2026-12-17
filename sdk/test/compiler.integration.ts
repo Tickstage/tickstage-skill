@@ -9,7 +9,7 @@ import { chainLightning, galeStep, healingCircle, healingTouch, spreadShot, swor
 import {
   area, at, balance, call, chain, comboStep, compare, damage, dash, defineBindings, defineCombo, defineFragment, definePassives,
   defineResources,
-  defineSkill, defineStatus, delay, endZone, fx, heal, knockback, not, or, projectile, pull, removeStatus, repeat, resource, serialize,
+  defineSkill, defineStatus, delay, endZone, extension, fx, heal, knockback, not, or, projectile, pull, removeStatus, repeat, resource, serialize,
   serializeBindings, serializeFragment, serializePassives, serializeResources, serializeStatus, stacks, status, timeline, use, when, zone,
   type Shape, type Skill,
 } from "../src/index.ts";
@@ -118,7 +118,20 @@ test("the Java checker links generated skills, statuses, resources, passives, co
     ],
   });
   const explicitEnemy = defineSkill({ id: "enemy_hit", target: { type: "enemy", range: 8 }, release: [damage(1)] });
-  const skills = [chainLightning, swordRain(), healingCircle, healingTouch, nearbySupport, explicitEnemy,
+  const mark = extension({
+    id: "demo:mark", args: { power: "caster.attack * skill.level", delta: -2, tier: "-target.stacks(ember) + caster.resource(mana)" },
+    options: { element: "frost", literal: "true" },
+  });
+  const marked = defineSkill({
+    id: "marked", maxLevel: 3, fragments: { mark: [mark] },
+    release: [
+      call("mark"), damage(1, { onDamage: [when(condition, [mark])] }),
+      chain({ maxTargets: 3, radius: 6, interval: "2t", effects: [mark] }),
+      area({ radius: 4, effects: [mark] }),
+    ],
+  });
+  const selfMark = defineSkill({ id: "self_mark", target: "self", release: [mark] });
+  const skills = [marked, selfMark, chainLightning, swordRain(), healingCircle, healingTouch, nearbySupport, explicitEnemy,
     support, drain, ward, shot, move, ranked, lookup];
   const files = skills.map(skill => write(skill.id + ".yml", serialize(skill)));
   const passives = definePassives([
@@ -169,7 +182,7 @@ test("the Java checker links generated skills, statuses, resources, passives, co
   const unsafe = [
     damage(1), knockback(1), pull(1), resource({ id: "mana", target: "target", consume: 1 }),
     status("root"), status("burn"), status("weaken"),
-    when(condition, [heal(1, "target")], [when(condition, [damage(1)])]),
+    when(condition, [heal(1, "target")], [when(condition, [damage(1)])]), mark,
   ];
   const unsafeFiles = unsafe.map((effect, i) => write("unsafe-" + i + ".yml", serialize({
     id: "unsafe" + i,
@@ -185,6 +198,7 @@ test("the Java checker links generated skills, statuses, resources, passives, co
   }
 
   const forbiddenForAlly = [
+    mark,
     damage(1), dash(1), knockback(1), pull(1),
     area({ radius: 3, effects: [heal(1, "target")] }),
     area({ target: "enemies", radius: 3, effects: [heal(1, "target")] }),
@@ -243,12 +257,16 @@ test("the Java checker links generated skills, statuses, resources, passives, co
   }
 
   const unknownRefs = check(
+    write("unknown-arg.yml", serialize({
+      id: "c", release: [extension({ id: "demo:mark", args: { tier: stacks("missing_status") } })],
+    })),
     write("unknown-stack.yml", serialize({ id: "a", release: [damage(stacks("missing_status"))] })),
     write("unknown-balance.yml", serialize({
       id: "b", release: [when(compare(balance("missing_pool"), ">", 0), [heal(1)])],
     })),
   );
   assert.equal(unknownRefs.status, 1);
+  assert.match(unknownRefs.stderr, /unknown-arg\.yml.*unknown status: missing_status/);
   assert.match(unknownRefs.stderr, /unknown-stack\.yml.*unknown status: missing_status/);
   assert.match(unknownRefs.stderr, /unknown-balance\.yml.*未定义的资源 missing_pool/);
 
@@ -287,7 +305,8 @@ test("aim supports shots, caster-centered areas and dashes while preserving acti
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const library = join(dir, "fragments");
   mkdirSync(library);
-  const shot = { speed: 32, range: 24, onHit: [fx("impact", "target"), damage(3), knockback(1)] };
+  const mark = extension({ id: "demo:mark" });
+  const shot = { speed: 32, range: 24, onHit: [fx("impact", "target"), damage(3), knockback(1), mark] };
   const angled = projectile({ ...shot, yaw: -180, pitch: 90, turnRate: 0 });
   writeFileSync(join(library, "angled.yml"), serializeFragment({ id: "angled", effects: [angled] }));
   writeFileSync(join(library, "step.yml"), serializeFragment({ id: "step", effects: [dash(3)] }));
@@ -342,6 +361,7 @@ test("aim supports shots, caster-centered areas and dashes while preserving acti
     assert.ok(valid.stdout.includes("OK " + name + " "), valid.stdout);
 
   const invalid: Skill[] = [
+    { id: "direct_extension", target: "aim", release: [mark, angled] },
     { id: "enemy_offset", release: [projectile({ ...shot, yaw: 1 })] },
     { id: "enemy_repeat", target: { type: "enemy" }, release: [repeat(1, "1t", [use("angled")])] },
     { id: "enemy_pitch", release: [timeline(at("1t", projectile({ ...shot, pitch: -0.5 })))] },

@@ -21,7 +21,7 @@ export function balance(id: string, actor: Target = "caster"): string {
 }
 
 // Check the Java arithmetic grammar without evaluating user expressions.
-function operand(value: Formula): string {
+export function operand(value: Formula): string {
   if (typeof value !== "number" && typeof value !== "string") throw new TypeError("Invalid operand");
   const text = String(value).trim();
   if (text.length > 256) throw new RangeError("Formula exceeds 256 characters");

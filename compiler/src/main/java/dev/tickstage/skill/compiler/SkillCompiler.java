@@ -152,7 +152,7 @@ public final class SkillCompiler {
         boolean allows(String key) {
             return switch (key) {
                 case "use", "call", "if", "then", "else", "damage", "heal", "fx", "status", "removeStatus",
-                        "resource", "knockback", "pull" -> true;
+                        "resource", "extension", "knockback", "pull" -> true;
                 case "projectile" -> this != IMMEDIATE;
                 case "area", "dash" -> this == RELEASE || this == TIMELINE;
                 case "delay", "repeat", "chain", "zone", "endZone", "timeline" -> this == RELEASE;
@@ -281,6 +281,7 @@ public final class SkillCompiler {
                     case "pull" -> motion(body, MotionSpec.Kind.PULL);
                     case "heal" -> heal(body);
                     case "resource" -> resource(body);
+                    case "extension" -> extension(body);
                     case "status" -> status(body, false);
                     case "removeStatus" -> status(body, true);
                     case "fx" -> fx(body, Action.Fx.Anchor.TARGET);
@@ -465,6 +466,36 @@ public final class SkillCompiler {
         };
         if (!unused.isEmpty()) throw unused.firstEntry().getValue().error("unexpected dimension for " + name);
         return result;
+    }
+
+    private Action.Extension extension(YamlValue body) {
+        var fields = body.fields("id", "args", "options");
+        var name = fields.require("id");
+        String id = identifier(name);
+        if (!id.contains(":")) throw name.error("expected namespaced extension id");
+
+        var args = extensionFields(fields.get("args"));
+        var options = extensionFields(fields.get("options"));
+        if (args.size() + options.size() > 16)
+            throw body.error("expected at most 16 extension arguments and options combined");
+        Map<String, Formula> formulas = new LinkedHashMap<>();
+        Map<String, String> strings = new LinkedHashMap<>();
+        args.forEach((key, value) -> formulas.put(key, formula(value)));
+        options.forEach((key, value) -> {
+            if (args.containsKey(key)) throw value.error("duplicate extension argument and option name");
+            String text = value.string();
+            if (text.length() > 128 || text.chars().anyMatch(Character::isISOControl))
+                throw value.error("expected at most 128 characters without control characters");
+            strings.put(key, text);
+        });
+        return new Action.Extension(id, formulas, strings);
+    }
+
+    private static Map<String, YamlValue> extensionFields(YamlValue value) {
+        if (value == null) return Map.of();
+        return value.fields(key -> {
+            if (identifier(key).contains(":")) throw key.error("expected an identifier without a namespace");
+        }).values();
     }
 
     private static Action.Resource resource(YamlValue body) {

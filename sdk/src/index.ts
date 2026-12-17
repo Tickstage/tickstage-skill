@@ -1,5 +1,6 @@
 import { defineBindings, defineCombo } from "./combo.ts";
 import { definePassives, defineResources, defineStatus } from "./definitions.ts";
+import { checkExtension } from "./extension.ts";
 import { identifier } from "./validation.ts";
 import type { Condition, Formula } from "./condition.ts";
 import type {
@@ -7,7 +8,8 @@ import type {
   Projectile, RepeatEffect, ResourceChange, Resources, Skill, SkillPack, StatusDefinition, StatusRef, Target, TimelineEffect, Zone,
 } from "./types.ts";
 
-export * from "./condition.ts";
+export { and, balance, compare, not, or, stacks, type Comparison, type Condition, type Formula } from "./condition.ts";
+export { extension } from "./extension.ts";
 export * from "./combo.ts";
 export * from "./definitions.ts";
 export type * from "./types.ts";
@@ -28,8 +30,8 @@ export function defineSkill(skill: Skill): Skill {
     throw new RangeError("Expected maxLevel to be an integer in [1,1000]");
   }
   if (!skill.release.length) throw new RangeError("Expected non-empty release");
-  checkOffsets(skill.release);
-  if (skill.fragments) for (const actions of Object.values(skill.fragments)) checkOffsets(actions);
+  checkActions(skill.release);
+  if (skill.fragments) for (const actions of Object.values(skill.fragments)) checkActions(actions);
   return skill;
 }
 
@@ -49,7 +51,7 @@ export function defineFragment(fragment: Fragment): Fragment {
   if (!Array.isArray(fragment.effects) || fragment.effects.length < 1 || fragment.effects.length > 64) {
     throw new RangeError("Expected 1..64 fragment actions");
   }
-  checkOffsets(fragment.effects);
+  checkActions(fragment.effects);
   return fragment;
 }
 
@@ -120,11 +122,25 @@ function checkProjectile({ yaw, pitch }: Projectile) {
 }
 
 // Literal actions can bypass the builder. Java checks targeting after expanding fragments.
-function checkOffsets(actions: readonly Action[]) {
+function checkActions(actions: readonly Action[]) {
   for (const action of actions) {
-    if ("projectile" in action) checkProjectile(action.projectile);
-    else if ("repeat" in action) checkOffsets(action.repeat.effects);
-    else if ("timeline" in action) for (const cue of action.timeline) checkOffsets(cue.effects);
+    if ("extension" in action) checkExtension(action.extension);
+    else if ("projectile" in action) {
+      checkProjectile(action.projectile);
+      checkActions(action.projectile.onHit);
+    } else if ("repeat" in action) checkActions(action.repeat.effects);
+    else if ("timeline" in action) for (const cue of action.timeline) checkActions(cue.effects);
+    else if ("area" in action) checkActions(action.area.effects);
+    else if ("chain" in action) checkActions(action.chain.effects);
+    else if ("zone" in action) {
+      const { onEnter, onPulse, onExit, onExpire } = action.zone;
+      for (const group of [onEnter, onPulse, onExit, onExpire]) if (group) checkActions(group);
+    } else if ("if" in action) {
+      checkActions(action.then);
+      if (action.else) checkActions(action.else);
+    } else if ("damage" in action && typeof action.damage === "object" && action.damage.onDamage) {
+      checkActions(action.damage.onDamage);
+    }
   }
 }
 
