@@ -119,6 +119,37 @@ class CheckTest {
         assertEquals(2, run("--effects", dir.toString(), "--pack-sha1", "a".repeat(40), "--pack-sha1", "a".repeat(40), skill));
     }
 
+    @Test void checksWholePackWithoutCreatingOptionalDirectories() throws IOException {
+        var root = temp.toString();
+        assertEquals(1, run("--pack", root));
+        Files.createDirectory(temp.resolve("skills"));
+        assertEquals(1, run("--pack", root));
+        var path = write("skills/fire.yaml", "id: fire\nrelease: [{fx: lightning_arc}]");
+        assertEquals(0, run("--pack", root));
+        assertTrue(stdout.toString(StandardCharsets.UTF_8).contains("OK pack 1"));
+        assertFalse(Files.exists(temp.resolve("effects")));
+        assertEquals(2, run("--pack", root, path));
+        assertEquals(2, run("--pack", root, "--pack", root));
+        write("skills/fire.yaml", "id: fire\ncost: {mana: 2}\nrelease: [{fx: missing}]");
+        assertEquals(1, run("--pack", root));
+        assertTrue(stderr.toString(StandardCharsets.UTF_8).contains("mana"));
+        write("resources.yml", "mana: {max: 5}");
+        assertEquals(1, run("--pack", root));
+        assertTrue(stderr.toString(StandardCharsets.UTF_8).contains("missing"));
+        write("skills/fire.yaml", "id: fire\nrelease: [{damage: {amount: 3, type: frost}}]");
+        assertEquals(1, run("--pack", root));
+        write("skills/fire.yaml", "id: fire\nrelease: [{damage: 3}]");
+        Files.createDirectory(temp.resolve("statuses"));
+        write("statuses/fire.yml", "id: burn\nduration: 3s\nonFull: {damage: {amount: 1, type: fire}}");
+        assertEquals(1, run("--pack", root));
+        assertTrue(stderr.toString(StandardCharsets.UTF_8).contains("fire"));
+        write("statuses/fire.yml", "id: burn\nduration: 3s");
+        write("passives.yml", "[{id: counter, trigger: damaged, skill: nonexistent}]");
+        assertEquals(1, run("--pack", root));
+        assertTrue(stderr.toString(StandardCharsets.UTF_8).contains("nonexistent"));
+        assertEquals(0, run("--pack", root, "--passives", write("alternative.yml", "[]")));
+    }
+
     @Test void loadsSharedFragmentsAndValidatesEvenUnusedDependencies() throws IOException {
         var fragments = Files.createDirectory(temp.resolve("fragments")).toString();
         var skill = write("echo.yml", "id: echo\nrelease: [{use: common:blast}]");

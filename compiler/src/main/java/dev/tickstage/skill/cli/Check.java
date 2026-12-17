@@ -14,9 +14,12 @@ import dev.tickstage.skill.core.status.StatusDefinition;
 
 import java.io.IOException;
 import java.io.PrintStream;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
 
@@ -24,7 +27,9 @@ import static dev.tickstage.skill.compiler.DefinitionFiles.read;
 
 public final class Check {
     private static final String ITEMS = "离线仅校验材料键格式，物品是否已注册由 Paper 在加载时校验。";
-    private static final String USAGE = "java -jar skill-check.jar [--statuses <目录>] [--resources <文件>] "
+    private static final String USAGE = "java -jar skill-check.jar --pack <技能包目录> [--pack-sha1 <SHA-1>]\n"
+            + "整包模式查找 skills/ 和配套文件，缺失的资源、特效目录按空集合处理。可显式指定配套路径。\n"
+            + "java -jar skill-check.jar [--statuses <目录>] [--resources <文件>] "
             + "[--effects <目录> [--pack-sha1 <SHA-1>]] "
             + "[--fragments <目录>] [--passives <文件>] [--combos <目录>] [--bindings <文件>] <技能.yml...>\n" + ITEMS;
 
@@ -52,7 +57,7 @@ public final class Check {
                             throw new IllegalArgumentException("--pack-sha1 需要 40 位十六进制值");
                         sha1 = args[i];
                     }
-                    case "--effects", "--statuses", "--resources", "--passives", "--fragments", "--combos", "--bindings" -> {
+                    case "--pack", "--effects", "--statuses", "--resources", "--passives", "--fragments", "--combos", "--bindings" -> {
                         if (++i == args.length || args[i].startsWith("-") || args[i].isBlank())
                             throw new IllegalArgumentException(arg + " 缺少路径");
                         if (options.putIfAbsent(arg, Path.of(args[i])) != null)
@@ -64,21 +69,39 @@ public final class Check {
                     }
                 }
             }
-            if (sha1 != null && !options.containsKey("--effects"))
-                throw new IllegalArgumentException("--pack-sha1 需要同时指定 --effects");
-            if (files.isEmpty()) throw new IllegalArgumentException("请指定技能文件");
+            if (options.containsKey("--pack") && !files.isEmpty())
+                throw new IllegalArgumentException("--pack 不能与单独的技能文件同时使用");
+            if (sha1 != null && !options.containsKey("--effects") && !options.containsKey("--pack"))
+                throw new IllegalArgumentException("--pack-sha1 需要同时指定 --effects 或 --pack");
+            if (files.isEmpty() && !options.containsKey("--pack")) throw new IllegalArgumentException("请指定技能文件");
         } catch (IllegalArgumentException error) {
             err.println(error.getMessage());
             err.println(USAGE);
             return 2;
         }
 
+        var pack = options.get("--pack");
         SkillCompiler compiler;
         SkillValidation checks;
         try {
+            if (pack != null) {
+                files.addAll(DefinitionFiles.yamlFiles(pack.resolve("skills")));
+                if (files.isEmpty()) throw new IllegalArgumentException(pack.resolve("skills") + " 中没有技能文件");
+                for (String key : List.of("statuses", "fragments", "combos", "effects", "resources", "bindings", "passives")) {
+                    var name = switch (key) {
+                        case "resources", "bindings", "passives" -> key + ".yml";
+                        default -> key;
+                    };
+                    var path = pack.resolve(name);
+                    if (!Files.notExists(path)) options.putIfAbsent("--" + key, path);
+                }
+                if (sha1 != null && !options.containsKey("--effects"))
+                    throw new IllegalArgumentException("指定 --pack-sha1 时需要 effects 目录");
+            }
             var statuses = options.get("--statuses");
-            compiler = statuses == null ? new SkillCompiler() : new SkillCompiler(DefinitionFiles.load(
-                    statuses, "状态", new StatusCompiler()::compile, StatusDefinition::id));
+            Map<String, StatusDefinition> states = statuses == null ? Map.of() : DefinitionFiles.load(
+                    statuses, "状态", new StatusCompiler()::compile, StatusDefinition::id);
+            compiler = new SkillCompiler(states);
             var resources = options.get("--resources");
             var definitions = resources == null ? null : new ResourceCompiler().compile(resources.toString(), read(resources));
             var directory = options.get("--effects");
@@ -87,10 +110,19 @@ public final class Check {
                 out.println("OK effects " + effects.size() + " " + directory);
                 out.println("离线校验播放文件和特效引用，粒子与声音注册表由 Paper 在加载时校验。");
             }
-            Predicate<String> supported = id -> effects == null || effects.contains(id)
+            Predicate<String> supported = id -> (effects == null ? pack == null : effects.contains(id))
                     || id.equals("lightning_arc") || id.equals("tickstage:guard_ring");
-            checks = definitions != null ? new SkillValidation(definitions, key -> true, type -> true, supported)
-                    : effects == null ? null : SkillValidation.effectsOnly(supported);
+            if (pack != null) {
+                checks = new SkillValidation(definitions == null ? Map.of() : definitions, key -> true,
+                        type -> type.equals("magic") || type.equals("physical"), supported);
+            } else if (definitions != null) {
+                checks = new SkillValidation(definitions, key -> true, type -> true, supported);
+            } else {
+                checks = effects == null ? null : SkillValidation.effectsOnly(supported);
+            }
+            if (checks != null) {
+                for (var state : states.values()) checks.check(statuses + " " + state.id(), state);
+            }
             var library = options.get("--fragments");
             if (library != null) {
                 compiler = compiler.withLibrary(library, checks);
@@ -148,6 +180,7 @@ public final class Check {
             err.println(error.getMessage());
             result = 1;
         }
+        if (result == 0 && pack != null) out.println("OK pack " + skills.size() + " " + pack);
         return result;
     }
 }

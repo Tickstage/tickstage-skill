@@ -7,6 +7,7 @@ import java.nio.file.Path;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.function.BiFunction;
 import java.util.function.Function;
@@ -29,19 +30,23 @@ public final class DefinitionFiles {
                                            Function<T, String> id) throws IOException {
         var definitions = new LinkedHashMap<String, T>();
         var sources = new HashMap<String, Path>();
+        for (Path path : yamlFiles(directory)) {
+            T definition = compile.apply(path.toString(), read(path));
+            String key = id.apply(definition);
+            var previous = sources.putIfAbsent(key, path);
+            if (previous != null)
+                throw new IllegalArgumentException(path + " 与 " + previous + " 重复的" + kind + " ID " + key);
+            definitions.put(key, definition);
+        }
+        return Collections.unmodifiableMap(definitions);
+    }
+
+    public static List<Path> yamlFiles(Path directory) throws IOException {
         try (var entries = Files.list(directory)) {
-            for (Path path : entries.filter(DefinitionFiles::isYaml).sorted().toList()) {
-                T definition = compile.apply(path.toString(), read(path));
-                String key = id.apply(definition);
-                var previous = sources.putIfAbsent(key, path);
-                if (previous != null)
-                    throw new IllegalArgumentException(path + " 与 " + previous + " 重复的" + kind + " ID " + key);
-                definitions.put(key, definition);
-            }
+            return entries.filter(DefinitionFiles::isYaml).sorted().toList();
         } catch (UncheckedIOException error) {
             throw error.getCause();
         }
-        return Collections.unmodifiableMap(definitions);
     }
 
     private static boolean isYaml(Path path) {
