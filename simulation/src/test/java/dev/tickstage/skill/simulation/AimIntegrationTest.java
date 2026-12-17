@@ -93,6 +93,55 @@ class AimIntegrationTest {
         assertTrue(sim.errors().isEmpty());
     }
 
+    @Test void freeDashLocksHorizontalHeadingAndNeverJumpsAcrossAWall() {
+        var step = compiler.compile("step", """
+                id: step
+                target: aim
+                cost: {mana: 8}
+                cooldown: 5t
+                release: [{dash: {distance: 5, duration: 4t, easing: easeOut}}]
+                """);
+        sim.face(caster, 0, 1, 0);
+        assertEquals(INVALID_TARGET, sim.engine().cast(caster, null, step));
+        assertEquals(30, sim.engine().balance(caster, "mana"));
+        assertEquals(0, sim.engine().cooldownRemaining(caster, "step"));
+        sim.face(caster, 3, -9, 4);
+        assertEquals(ACCEPTED, sim.engine().cast(caster, null, step));
+        sim.face(caster, -1, 0, 0);
+        sim.advance(5);
+        assertEquals(3, sim.point(caster).x(), 1e-10);
+        assertEquals(4, sim.point(caster).z(), 1e-10);
+        assertEquals(0, sim.point(caster).y());
+        assertEquals(22, sim.engine().balance(caster, "mana"));
+        sim.projectileWorld().addObstacle(new Aabb(new Vec3(1.9, -1, 3), new Vec3(2, 1, 5)));
+        assertEquals(ACCEPTED, sim.engine().cast(caster, null, step));
+        sim.advance(4);
+        assertEquals(3, sim.point(caster).x(), 1e-10);
+        assertEquals(0, sim.engine().activeMotions());
+        assertTrue(sim.errors().isEmpty());
+    }
+
+    @Test void newlyAppliedRootStopsAnAimedDashAndPreventsASecondDebit() {
+        var root = new dev.tickstage.skill.compiler.StatusCompiler()
+                .compile("root", "id: root\nduration: 10t\ncontrols: [root]");
+        var enemy = sim.spawn("enemy", 20, 6, 0, 0);
+        var bind = new SkillCompiler(Map.of("root", root)).compile("bind", "id: bind\nrelease: [{status: root}]");
+        var step = compiler.compile("step", """
+                id: step
+                target: aim
+                cost: {mana: 8}
+                release: [{dash: {distance: 8, duration: 4t}}]
+                """);
+        assertEquals(ACCEPTED, sim.engine().cast(caster, null, step));
+        sim.advance(1);
+        assertEquals(ACCEPTED, sim.engine().cast(enemy, caster, bind));
+        assertEquals(0, sim.engine().activeMotions());
+        assertEquals(CONTROLLED, sim.engine().cast(caster, null, step));
+        assertEquals(22, sim.engine().balance(caster, "mana"));
+        sim.advance(4);
+        assertEquals(2, sim.point(caster).x(), 1e-10);
+    }
+
     @Test void verticalConeCanHealTeammatesWithoutSelectingOpponents() {
         var skill = compiler.compile("beam", """
                 id: beam

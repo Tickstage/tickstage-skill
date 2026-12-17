@@ -1,5 +1,5 @@
 import {
-  and, area, at, chain, compare, damage, defineSkill, delay, fx, heal, projectile, repeat,
+  and, area, at, chain, compare, damage, dash, defineSkill, delay, fx, heal, projectile, repeat,
   sequence, timeline, when, zone,
 } from "../src/index.ts";
 import type { Skill } from "../src/index.ts";
@@ -77,4 +77,10 @@ export const windSlash = defineSkill({
       effects: [fx("lightning_arc"), damage("2 + caster.attack * 1.5")],
     }),
   ],
+});
+
+export const galeStep = defineSkill({
+  id: "gale_step", name: "疾风步", target: "aim",
+  cooldown: "4s", cost: { mana: 8 }, recovery: { duration: "6t" },
+  release: [dash({ distance: 5, duration: "4t", easing: "easeOut" })],
 });

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { spreadShot, windSlash } from "../examples/skills.ts";
+import { galeStep, spreadShot, windSlash } from "../examples/skills.ts";
 import { at, damage, defineFragment, defineSkill, projectile, repeat, serialize, timeline } from "../src/index.ts";
 
 const shot = { speed: 32, range: 24, onHit: [damage(2)] };
@@ -30,6 +30,14 @@ test("wind slash needs no entity lock and emits a single caster-centered sector"
       shape: "sector", at: "caster", radius: 5, height: 4, angle: 100, limit: 6,
       effects: [{ fx: "lightning_arc" }, { damage: "2 + caster.attack * 1.5" }],
     } }],
+  });
+});
+
+test("gale step serializes a standalone dash without an entity target", () => {
+  assert.deepEqual(JSON.parse(serialize(galeStep)), {
+    id: "gale_step", name: "疾风步", target: "aim",
+    cooldown: "4s", cost: { mana: 8 }, recovery: { duration: "6t" },
+    release: [{ dash: { distance: 5, duration: "4t", easing: "easeOut" } }],
   });
 });
 

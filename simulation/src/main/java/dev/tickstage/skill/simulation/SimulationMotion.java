@@ -25,6 +25,11 @@ public final class SimulationMotion implements MotionWorld {
     }
 
     @Override
+    public Optional<UUID> dashWorld(UUID actor) {
+        return simulation.active(actor) ? Optional.of(WORLD) : Optional.empty();
+    }
+
+    @Override
     public Optional<Frame> frame(UUID caster, UUID target, MotionSpec.Kind kind) {
         if (!simulation.enemies(caster, target)) return Optional.empty();
         return Optional.of(new Frame(WORLD, simulation.point(caster), simulation.point(target), clearance));

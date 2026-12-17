@@ -97,6 +97,7 @@ function motion(spec: Motion): Motion {
   return spec;
 }
 
+/** In an aim skill, dash along the horizontal projection of the caster's view. */
 export function dash(spec: Motion) {
   return { dash: motion(spec) };
 }

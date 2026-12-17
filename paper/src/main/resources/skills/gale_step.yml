@@ -1,0 +1,9 @@
+id: gale_step
+name: 疾风步
+target: aim
+cooldown: 4s
+cost: {mana: 8}
+recovery: {duration: 6t}
+release:
+  # 固定释放时的水平朝向。途中转身不改变路线，遇到障碍时停止。
+  - dash: {distance: 5, duration: 4t, easing: easeOut}

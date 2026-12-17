@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { chainLightning, healingCircle, healingTouch, spreadShot, swordRain, windSlash } from "../examples/skills.ts";
+import { chainLightning, galeStep, healingCircle, healingTouch, spreadShot, swordRain, windSlash } from "../examples/skills.ts";
 import {
   area, at, balance, call, chain, comboStep, compare, damage, dash, defineBindings, defineCombo, defineFragment, definePassives,
   defineResources,
@@ -277,7 +277,7 @@ test("the Java checker links generated skills, statuses, resources, passives, co
   assert.match(badResource.stderr, /resources\.yml:.*\$\.mana\.initial/);
 });
 
-test("aim accepts free shots and caster-centered areas and checks actions after expansion", t => {
+test("aim supports shots, caster-centered areas and dashes while preserving action scopes", t => {
   const dir = mkdtempSync(join(tmpdir(), "skill-aim-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const library = join(dir, "fragments");
@@ -285,6 +285,7 @@ test("aim accepts free shots and caster-centered areas and checks actions after 
   const shot = { speed: 32, range: 24, onHit: [fx("impact", "target"), damage(3), knockback(1)] };
   const angled = projectile({ ...shot, yaw: -180, pitch: 90, turnRate: 0 });
   writeFileSync(join(library, "angled.yml"), serializeFragment({ id: "angled", effects: [angled] }));
+  writeFileSync(join(library, "step.yml"), serializeFragment({ id: "step", effects: [dash(3)] }));
   const centered = area({ radius: 2, at: "caster", effects: [damage(1)] });
   const locked = area({ radius: 2, at: "target", effects: [damage(1)] });
   writeFileSync(join(library, "centered.yml"), serializeFragment({ id: "centered", effects: [centered] }));
@@ -318,7 +319,9 @@ test("aim accepts free shots and caster-centered areas and checks actions after 
       })],
     })));
   const valid = check(
-    spreadShot, windSlash, ...aimedAreas,
+    spreadShot, windSlash, galeStep, ...aimedAreas,
+    { id: "timed_dash", target: "aim", release: [timeline(at("2t", dash(5)))] },
+    { id: "shared_dash", target: "aim", release: [timeline(at("0t", use("step")), at("5t", centered))] },
     { id: "aim_timeline", target: "aim", release: [timeline(at("1t", use("centered")))] },
     { id: "aim_mixed", target: "aim", release: [centered, angled] },
     { id: "volley", target: "aim", cast: { duration: "4t", fx: { id: "warmup", at: "caster" } },
@@ -328,7 +331,8 @@ test("aim accepts free shots and caster-centered areas and checks actions after 
     { id: "tracked", release: [projectile({ ...shot, yaw: 0, pitch: 0, turnRate: 4 })] },
   );
   assert.equal(valid.status, 0, valid.stderr);
-  for (const name of ["spread_shot", "wind_slash", "aim_timeline", "aim_mixed", "volley", "repeated", "tracked",
+  for (const name of ["spread_shot", "wind_slash", "gale_step", "timed_dash", "shared_dash",
+    "aim_timeline", "aim_mixed", "volley", "repeated", "tracked",
     ...aimedAreas.map(skill => skill.id)])
     assert.ok(valid.stdout.includes("OK " + name + " "), valid.stdout);
 
@@ -337,6 +341,9 @@ test("aim accepts free shots and caster-centered areas and checks actions after 
     { id: "enemy_repeat", target: { type: "enemy" }, release: [repeat(1, "1t", [use("angled")])] },
     { id: "enemy_pitch", release: [timeline(at("1t", projectile({ ...shot, pitch: -0.5 })))] },
     { id: "empty_aim", target: "aim", release: [delay("1t"), fx("charge", "caster")] },
+    { id: "dash_hit", target: "aim", release: [projectile({ ...shot, onHit: [use("step")] })] },
+    { id: "dash_area", target: "aim", release: [area({ at: "caster", radius: 2, effects: [use("step")] })] },
+    { id: "dash_repeat", target: "aim", release: [repeat(2, "1t", [use("step")])] },
     { id: "turn", target: "aim", release: [projectile({ ...shot, turnRate: 1 })] },
     { id: "repeat_turn", target: "aim", release: [angled, repeat(2, "1t", [projectile({ ...shot, turnRate: 1 })])] },
     { id: "target_fx", target: "aim", release: [fx("spark", "target"), angled] },
@@ -352,6 +359,10 @@ test("aim accepts free shots and caster-centered areas and checks actions after 
   ];
   const rejected = check(...invalid);
   assert.equal(rejected.status, 1);
+  for (const id of ["dash_hit", "dash_area", "dash_repeat"]) {
+    assert.ok(rejected.stderr.split("\n").some(line =>
+      line.includes(id + ".yml:") && line.includes("shared fragment step cannot use dash here")), rejected.stderr);
+  }
   for (const skill of invalid) {
     assert.ok(rejected.stderr.split("\n").some(line => line.includes(skill.id + ".yml:") && line.includes("$.")),
       rejected.stderr);

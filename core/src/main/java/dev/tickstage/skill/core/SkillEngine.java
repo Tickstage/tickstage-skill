@@ -311,6 +311,10 @@ public final class SkillEngine implements AutoCloseable {
                 if (!cast.alive(cast.caster)) return CastResult.INVALID_CASTER;
                 if (cast.skill.aimTarget()) {
                     if (!cast.captureAim()) return CastResult.INVALID_TARGET;
+                    if (cast.claim.needsDash) {
+                        if (rooted(cast.caster)) return CastResult.CONTROLLED;
+                        if (!motions.canDash(cast.caster, cast.aim.direction())) return CastResult.INVALID_TARGET;
+                    }
                 } else if (!cast.alive(cast.target)) return CastResult.INVALID_TARGET;
                 if (cast.skill.allyTarget()) {
                     if (!world.areas().allied(cast.caster, cast.caster)) return CastResult.PARTY_UNAVAILABLE;
@@ -601,6 +605,8 @@ public final class SkillEngine implements AutoCloseable {
             if (action instanceof Action.Projectile shot) {
                 claim.launch();
                 launch(caster, current, skill.id(), shot, power, aim);
+            } else if (aim != null && action instanceof Action.Motion move) {
+                if (rooted(caster) || !motions.startDash(caster, aim.direction(), move.spec())) return false;
             } else {
                 immediate(action, caster, from, current, skill.id(), this, power,
                         skill.allyTarget() ? AreaTarget.ALLIES : null);

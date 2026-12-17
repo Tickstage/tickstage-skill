@@ -6,8 +6,16 @@ import java.util.Optional;
 
 import static dev.tickstage.skill.core.motion.MotionSpec.Kind.*;
 
-/** Fixed horizontal heading. Pull and dash stop at the other actor rather than crossing it. */
+/** Fixed horizontal heading. Targeted pull and dash stop at the other actor. */
 record MotionPlan(MotionSpec spec, Vec3 heading, double distance) {
+    /** Near-vertical aim has no stable horizontal heading. */
+    static Vec3 dashHeading(Vec3 direction) {
+        if (direction == null) return null;
+        double length = Math.hypot(direction.x(), direction.z());
+        if (length <= 1e-8 || !Double.isFinite(length)) return null;
+        return new Vec3(direction.x() / length, 0, direction.z() / length);
+    }
+
     static Optional<MotionPlan> create(MotionSpec spec, MotionWorld.Frame frame) {
         Vec3 delta = toward(frame, spec.kind());
         double length = delta.length();

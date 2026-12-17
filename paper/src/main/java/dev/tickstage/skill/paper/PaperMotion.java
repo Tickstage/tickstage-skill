@@ -25,6 +25,14 @@ final class PaperMotion implements MotionWorld {
     }
 
     @Override
+    public Optional<UUID> dashWorld(UUID actor) {
+        if (!server.isPrimaryThread()) return Optional.empty();
+        var source = combat.living(actor);
+        if (source == null || source.isInsideVehicle() || !source.getPassengers().isEmpty()) return Optional.empty();
+        return Optional.of(source.getWorld().getUID());
+    }
+
+    @Override
     public Optional<Frame> frame(UUID caster, UUID target, MotionSpec.Kind kind) {
         if (!server.isPrimaryThread() || !combat.active(caster) || !combat.active(target)
                 || !(server.getEntity(caster) instanceof LivingEntity source)

@@ -1,5 +1,7 @@
 package dev.tickstage.skill.core.motion;
 
+import dev.tickstage.skill.core.projectile.Vec3;
+
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
@@ -18,8 +20,40 @@ public final class MotionEngine implements AutoCloseable {
 
     public int size() { return tracks.size(); }
 
+    /** Check the current world and heading without reserving or replacing a motion. */
+    public boolean canDash(UUID actor, Vec3 direction) {
+        return MotionPlan.dashHeading(direction) != null && dashWorld(actor) != null;
+    }
+
+    /** An untargeted dash follows the horizontal launch heading for its entire distance. */
+    public boolean startDash(UUID actor, Vec3 direction, MotionSpec spec) {
+        if (spec == null || spec.kind() != MotionSpec.Kind.DASH) return false;
+        var heading = MotionPlan.dashHeading(direction);
+        if (heading == null) return false;
+        UUID origin = dashWorld(actor);
+        if (origin == null) return false;
+        var plan = new MotionPlan(spec, heading, spec.distance());
+        tracks.put(actor, new Track(actor, null, actor, origin, plan));
+        return true;
+    }
+
+    private UUID dashWorld(UUID actor) {
+        if (closed || starting || actor == null) return null;
+        starting = true;
+        try {
+            long before = cancellations;
+            var origin = world.dashWorld(actor);
+            return closed || before != cancellations ? null : origin.orElse(null);
+        } catch (RuntimeException error) {
+            report(actor, error);
+            return null;
+        } finally {
+            starting = false;
+        }
+    }
+
     public boolean start(UUID caster, UUID target, MotionSpec spec) {
-        if (closed || starting || caster.equals(target)) return false;
+        if (closed || starting || target == null || caster.equals(target)) return false;
         starting = true;
         try {
             long before = cancellations;
@@ -45,7 +79,7 @@ public final class MotionEngine implements AutoCloseable {
 
     public void forget(UUID actor) {
         cancellations++;
-        tracks.values().removeIf(t -> t.caster.equals(actor) || t.target.equals(actor));
+        tracks.values().removeIf(t -> t.caster.equals(actor) || (t.target != null && t.target.equals(actor)));
     }
 
     @Override public void close() {
@@ -74,10 +108,15 @@ public final class MotionEngine implements AutoCloseable {
 
     private boolean advance(Track track) {
         var plan = track.plan;
-        var frame = world.frame(track.caster, track.target, plan.spec().kind());
-        if (tracks.get(track.mover) != track || frame.isEmpty() || !frame.get().world().equals(track.world)) return false;
-        double gap = plan.gap(frame.get());
-        if (gap <= 0) return false;
+        double gap = Double.POSITIVE_INFINITY;
+        if (track.target == null) {
+            if (!track.world.equals(world.dashWorld(track.caster).orElse(null))) return false;
+        } else {
+            var frame = world.frame(track.caster, track.target, plan.spec().kind());
+            if (frame.isEmpty() || !frame.get().world().equals(track.world)) return false;
+            gap = plan.gap(frame.get());
+        }
+        if (tracks.get(track.mover) != track || gap <= 0) return false;
         double distance = Math.min(gap, plan.step(++track.age));
         return world.move(track.mover, track.world, plan.heading().multiply(distance))
                 && track.age < plan.spec().durationTicks() && distance < gap;

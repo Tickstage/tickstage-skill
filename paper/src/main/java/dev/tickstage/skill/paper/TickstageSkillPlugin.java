@@ -357,7 +357,9 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         var result = casts.cast(actor, target == null ? null : target.getUniqueId(), skill, level);
         boolean displayed = sender == caster && caster instanceof Player && feedback.show(actor, skill, result);
         if (boundInput && displayed) return result == CastResult.ACCEPTED;
-        if (result == CastResult.INVALID_TARGET && skill.allyTarget()) {
+        if (result == CastResult.INVALID_TARGET && skill.aimTarget()) {
+            sender.sendMessage("无法按当前朝向施放，请调整方向或检查移动状态");
+        } else if (result == CastResult.INVALID_TARGET && skill.allyTarget()) {
             sender.sendMessage("目标不在同一队伍、被遮挡或超出范围");
         } else if (result == CastResult.COOLDOWN) {
             sender.sendMessage("冷却剩余 " + engine.cooldownRemaining(actor, id) + " tick");

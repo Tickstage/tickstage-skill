@@ -27,6 +27,9 @@ public interface MotionWorld {
     /** Return empty when either actor is unavailable, in another world or not permitted. */
     Optional<Frame> frame(UUID caster, UUID target, MotionSpec.Kind kind);
 
+    /** The current world of an actor eligible for an untargeted dash. Unsupported by default. */
+    default Optional<UUID> dashWorld(UUID actor) { return Optional.empty(); }
+
     /** Sweep the entire segment before moving. False stops the motion without a retry. */
     boolean move(UUID mover, UUID world, Vec3 delta);
 

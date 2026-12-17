@@ -16,12 +16,14 @@ final class Reservations {
     Claim acquire(Skill skill, int active, int flying, int fields) {
         int shots = 0, areas = 0;
         boolean needsParty = false;
+        boolean needsDash = false;
         for (var action : skill.release()) {
             if (action instanceof Action.Zone zone) {
                 areas++;
                 needsParty |= zone.spec().target() != AreaTarget.ENEMIES;
             }
             if (action instanceof Action.Area area) needsParty |= area.target() != AreaTarget.ENEMIES;
+            if (action instanceof Action.Motion && skill.aimTarget()) needsDash = true;
             if (action instanceof Action.Projectile) shots++;
             if (action instanceof Action.Repeat repeat) {
                 for (var item : repeat.effects())
@@ -35,7 +37,7 @@ final class Reservations {
         }
         projectiles += shots;
         zones += areas;
-        return new Claim(shots, areas, needsParty);
+        return new Claim(shots, areas, needsParty, needsDash);
     }
 
     final class Claim {
@@ -44,7 +46,10 @@ final class Reservations {
 
         final boolean needsParty;
 
-        private Claim(int shots, int areas, boolean needsParty) {
+        final boolean needsDash;
+
+        private Claim(int shots, int areas, boolean needsParty, boolean needsDash) {
+            this.needsDash = needsDash;
             this.needsParty = needsParty;
             this.shots = shots;
             this.areas = areas;

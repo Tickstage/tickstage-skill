@@ -28,6 +28,13 @@ class MotionEngineTest implements MotionWorld {
     private boolean allowed = true;
     private Predicate<UUID> moveAllowed = id -> true;
     private Runnable onFrame = () -> {};
+    private Runnable onDashWorld = () -> {};
+    private static final Vec3 EAST = new Vec3(1, 0, 0);
+
+    @Override public Optional<UUID> dashWorld(UUID actor) {
+        onDashWorld.run();
+        return allowed && points.containsKey(actor) ? Optional.of(world) : Optional.empty();
+    }
 
     @Override public Optional<Frame> frame(UUID caster, UUID target, MotionSpec.Kind kind) {
         onFrame.run();
@@ -49,6 +56,125 @@ class MotionEngineTest implements MotionWorld {
 
     private void ticks(int count) {
         for (int i = 0; i < count; i++) engine.tick();
+    }
+
+    @Test void aimedDashKeepsItsLaunchHeadingAndUsesTheFullHorizontalDistance() {
+        onFrame = () -> fail("Untargeted dash must not request a target frame");
+        clearance = 99;
+        var direction = new Vec3(3, 20, -4);
+        assertTrue(engine.canDash(A, direction));
+        assertEquals(0, engine.size());
+        assertTrue(engine.startDash(A, direction, new MotionSpec(DASH, 5, 4, EASE_OUT)));
+        assertEquals(0, attempts);
+        engine.tick();
+        assertEquals(3 * 0.4375, points.get(A).x(), 1e-10);
+        assertEquals(-4 * 0.4375, points.get(A).z(), 1e-10);
+        assertTrue(engine.canDash(A, EAST));
+        engine.forget(B);
+        ticks(3);
+        assertEquals(3, points.get(A).x(), 1e-10);
+        assertEquals(-4, points.get(A).z(), 1e-10);
+        assertEquals(1, points.get(A).y());
+        assertEquals(4, attempts);
+        assertEquals(0, engine.size());
+    }
+
+    @Test void aimedDashRejectsVerticalDirectionsAndUnsupportedRequests() {
+        onDashWorld = () -> fail("Invalid input must be rejected before checking the actor");
+        for (var direction : new Vec3[]{null, new Vec3(0, 1, 0), new Vec3(0, -2, 1e-9), new Vec3(1e-8, 1, 0)}) {
+            assertFalse(engine.canDash(A, direction));
+            assertFalse(engine.startDash(A, direction, DASH_FOUR));
+        }
+        assertFalse(engine.startDash(A, EAST, PUSH));
+        assertFalse(engine.startDash(A, EAST, new MotionSpec(PULL, 3, 1, LINEAR)));
+        onDashWorld = () -> {};
+        assertTrue(engine.canDash(A, new Vec3(Math.nextUp(1e-8), 1, 0)));
+        assertFalse(engine.canDash(new UUID(0, 4), EAST));
+        var unsupported = new MotionEngine(MotionWorld.NONE);
+        assertFalse(unsupported.canDash(A, EAST));
+        assertFalse(unsupported.startDash(A, EAST, DASH_FOUR));
+        assertEquals(0, engine.size());
+    }
+
+    @Test void targetedAndAimedMotionsReplaceEachOtherOnlyAfterValidation() {
+        assertTrue(engine.start(A, B, PUSH));
+        allowed = false;
+        assertFalse(engine.startDash(B, EAST, DASH_FOUR));
+        allowed = true;
+        engine.tick();
+        assertEquals(7, points.get(B).x());
+        assertTrue(engine.startDash(B, new Vec3(0, 1, 1), DASH_FOUR));
+        assertEquals(1, engine.size());
+        engine.tick();
+        assertEquals(new Vec3(7, 2, 1), points.get(B));
+        assertTrue(engine.start(A, B, PUSH));
+        assertEquals(1, engine.size());
+        engine.forget(A);
+        assertEquals(0, engine.size());
+    }
+
+    @Test void aimedDashRevalidatesWorldAndStopsOnLostEligibilityOrCollision() {
+        assertTrue(engine.startDash(A, EAST, DASH_FOUR));
+        world = new UUID(2, 1);
+        engine.tick();
+        assertEquals(0, engine.size());
+        assertTrue(engine.startDash(A, EAST, DASH_FOUR));
+        allowed = false;
+        engine.tick();
+        assertEquals(0, engine.size());
+        assertEquals(0, attempts);
+        allowed = true;
+        moveAllowed = id -> false;
+        assertTrue(engine.startDash(A, EAST, DASH_FOUR));
+        ticks(5);
+        assertEquals(1, attempts);
+        assertEquals(0, engine.size());
+        assertEquals(new Vec3(0, 1, 0), points.get(A));
+    }
+
+    @Test void reentrantCancellationAndReplacementDoNotMoveStaleDashTracks() {
+        onDashWorld = () -> {
+            assertFalse(engine.canDash(A, EAST));
+            assertFalse(engine.startDash(A, EAST, DASH_FOUR));
+            engine.forget(A);
+        };
+        assertFalse(engine.startDash(A, EAST, DASH_FOUR));
+        onDashWorld = () -> {};
+        assertTrue(engine.startDash(A, EAST, DASH_FOUR));
+        onDashWorld = () -> {
+            engine.tick();
+            onDashWorld = () -> {};
+            assertTrue(engine.startDash(A, new Vec3(0, 0, 1), DASH_FOUR));
+        };
+        engine.tick();
+        assertEquals(0, attempts);
+        assertEquals(1, engine.size());
+        engine.tick();
+        assertEquals(new Vec3(0, 1, 1), points.get(A));
+        onDashWorld = () -> assertTrue(engine.stop(A));
+        engine.tick();
+        assertEquals(1, attempts);
+        assertEquals(0, engine.size());
+    }
+
+    @Test void aimedDashFailuresAreReportedWithoutInterruptingOtherActors() {
+        onDashWorld = () -> { throw new IllegalStateException("world unavailable"); };
+        assertFalse(engine.canDash(A, EAST));
+        assertFalse(engine.startDash(A, EAST, DASH_FOUR));
+        assertEquals(2, errors);
+        var failWorld = onDashWorld;
+        onDashWorld = () -> {};
+        engine.startDash(A, EAST, DASH_FOUR);
+        engine.start(A, B, PUSH);
+        onDashWorld = failWorld;
+        ticks(4);
+        assertEquals(3, errors);
+        assertEquals(10, points.get(B).x());
+        assertEquals(0, engine.size());
+        onDashWorld = engine::close;
+        assertFalse(engine.startDash(A, EAST, DASH_FOUR));
+        assertFalse(engine.canDash(A, EAST));
+        assertEquals(0, engine.size());
     }
 
     @Test void easingIntegratesToExactDistanceAndKeepsHeight() {

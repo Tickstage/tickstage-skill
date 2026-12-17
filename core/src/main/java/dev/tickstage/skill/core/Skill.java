@@ -2,6 +2,7 @@ package dev.tickstage.skill.core;
 
 import dev.tickstage.skill.core.geometry.AreaShape;
 import dev.tickstage.skill.core.geometry.AreaTarget;
+import dev.tickstage.skill.core.motion.MotionSpec;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
@@ -84,7 +85,7 @@ public record Skill(String id, String name, double range, Preparation preparatio
         if (target == Target.AIM) {
             if (preparation.fx() != null && preparation.fx().at() == Action.Fx.Anchor.TARGET)
                 throw new IllegalArgumentException("Aimed preparation FX requires caster or origin");
-            if (!checkAim(release)) throw new IllegalArgumentException("An aimed skill must launch a projectile or select an area");
+            if (!checkAim(release)) throw new IllegalArgumentException("An aimed skill must launch a projectile, select an area or dash");
         }
         if (target == Target.ENEMY) checkOffsets(release);
         if (target == Target.SELF) checkSelf(release);
@@ -115,6 +116,11 @@ public record Skill(String id, String name, double range, Preparation preparatio
                     fired = true;
                 }
                 case Action.Delay ignored -> {}
+                case Action.Motion move -> {
+                    if (move.spec().kind() != MotionSpec.Kind.DASH)
+                        throw new IllegalArgumentException("Pull and knockback require an actual target");
+                    fired = true;
+                }
                 case Action.Repeat repeat -> fired |= checkAim(repeat.effects());
                 case Action.Area area -> {
                     if (!area.atCaster()) throw new IllegalArgumentException("Aimed areas require at: caster");
@@ -124,7 +130,7 @@ public record Skill(String id, String name, double range, Preparation preparatio
                     if (fx.at() == Action.Fx.Anchor.TARGET)
                         throw new IllegalArgumentException("Aimed FX requires caster or origin before impact");
                 }
-                default -> throw new IllegalArgumentException("Aimed skills only support projectile, area, delay, repeat and caster FX before impact");
+                default -> throw new IllegalArgumentException("Aimed skills only support projectile, area, dash, delay, repeat and caster FX before impact");
             }
         }
         return fired;

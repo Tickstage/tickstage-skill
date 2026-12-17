@@ -59,7 +59,14 @@ class AimCompilerTest {
         assertInstanceOf(Action.Projectile.class, skill.release().getLast());
     }
 
-    @Test void aimMustBeAScalarAndHaveAtLeastOneProjectile() {
+    @Test void freeDashWorksAtReleaseAndInTimelineButNeedsAScheduledStep() {
+        for (var body : List.of("dash: 3", "timeline: [{at: 1t, effects: [{dash: 4}]}]"))
+            assertTrue(compile(compiler, "target: aim\nrelease: [{" + body + "}]").aimTarget());
+        rejects(compiler, "target: aim\nrelease: [{repeat: {count: 2, interval: 1t, effects: [{dash: 1}]}}]",
+                "$.release[0].repeat.effects[0].dash");
+    }
+
+    @Test void aimMustBeAScalarAndPerformAnAimedAction() {
         rejects(compiler, "target: {type: aim, range: 30}\nrelease: [" + SHOT + "]", "$.target.type");
         rejects(compiler, "target: AIM\nrelease: [" + SHOT + "]", "$.target");
         rejects(compiler, "target: aim\nrelease: [{fx: {id: glow, at: caster}}, {delay: 1t}]", "$.release");
@@ -74,7 +81,7 @@ class AimCompilerTest {
     }
 
     @Test void rejectsPreHitEffectsAndTrackingEvenThroughLocalCalls() {
-        for (String effect : List.of("damage: 1", "heal: 1", "knockback: 1", "dash: 1", "fx: impact",
+        for (String effect : List.of("damage: 1", "heal: 1", "knockback: 1", "fx: impact",
                 "fx: {id: spark, at: target}", "resource: {id: mana, add: 1}",
                 "if: 'false', then: [{damage: 1}]", "repeat: {count: 1, interval: 2t, effects: [{heal: 1}]}",
                 "projectile: {speed: 2, range: 2, turnRate: 0.1, onHit: [{fx: spark}]}")) {
