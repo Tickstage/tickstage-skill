@@ -28,9 +28,17 @@ public final class ComboEngine {
         return combo.steps().get(index(Objects.requireNonNull(actor), combo)).skillId();
     }
 
+    /** Index of the current step if it will still be valid after the delay.
+     * Returns -1 on expiry, even when the first step has the same skill ID. */
+    public int pendingStep(UUID actor, Combo combo, long delayTicks) {
+        if (delayTicks < 0) throw new IllegalArgumentException("Negative input delay");
+        var progress = players.getOrDefault(Objects.requireNonNull(actor), Map.of()).get(combo.id());
+        if (progress == null || !progress.combo.equals(combo)) return 0;
+        return delayTicks < progress.expiresAt - now ? progress.nextIndex : -1;
+    }
+
     private int index(UUID actor, Combo combo) {
-        var progress = players.getOrDefault(actor, Map.of()).get(combo.id());
-        return progress != null && progress.combo.equals(combo) ? progress.nextIndex : 0;
+        return pendingStep(actor, combo, 0);
     }
 
     /**
