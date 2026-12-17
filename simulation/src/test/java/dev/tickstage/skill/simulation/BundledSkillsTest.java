@@ -1,0 +1,84 @@
+package dev.tickstage.skill.simulation;
+
+import dev.tickstage.skill.compiler.ResourceCompiler;
+import dev.tickstage.skill.compiler.SkillCompiler;
+import dev.tickstage.skill.compiler.StatusCompiler;
+import dev.tickstage.skill.core.CastResult;
+import dev.tickstage.skill.core.Skill;
+import dev.tickstage.skill.core.projectile.Aabb;
+import dev.tickstage.skill.core.projectile.Vec3;
+import dev.tickstage.skill.core.status.StatusDefinition;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.stream.Stream;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class BundledSkillsTest {
+    private static Path resource(String name) throws Exception {
+        return Path.of(BundledSkillsTest.class.getResource("/" + name).toURI());
+    }
+
+    static Stream<Skill> skills() throws Exception {
+        var statuses = new HashMap<String, StatusDefinition>();
+        try (var paths = Files.list(resource("statuses"))) {
+            for (var file : paths.toList()) {
+                var status = new StatusCompiler().compile(file.toString(), Files.readString(file));
+                assertNull(statuses.put(status.id(), status));
+            }
+        }
+        var compiler = new SkillCompiler(statuses);
+        var skills = new HashMap<String, Skill>();
+        try (var paths = Files.list(resource("skills"))) {
+            for (var file : paths.toList()) {
+                var skill = compiler.compile(file.toString(), Files.readString(file));
+                assertNull(skills.put(skill.id(), skill));
+            }
+        }
+        return skills.values().stream();
+    }
+
+    @ParameterizedTest(name = "sample {index}")
+    @MethodSource("skills")
+    void runsToCompletionWithoutGameClasses(Skill skill) throws Exception {
+        var resources = new ResourceCompiler().compile("resources.yml", Files.readString(resource("resources.yml")));
+        try (var sim = new SkillSimulation(resources)) {
+            var actor = sim.spawn("blue", 100, 0, 0, 0);
+            var target = sim.spawn("red", 1000, 4, 0, 0);
+            sim.setAttribute(actor, "attack", 4);
+            assertEquals(CastResult.ACCEPTED, sim.engine().cast(actor, skill.selfTarget() ? null : target, skill));
+            sim.advance(300);
+            assertTrue(sim.errors().isEmpty(), () -> skill.id() + ": " + sim.errors());
+            assertEquals(0, sim.engine().activeMotions());
+            assertEquals(0, sim.engine().activeStatuses());
+            assertEquals(0, sim.engine().activeCasts());
+            assertEquals(0, sim.engine().activeProjectiles());
+            assertEquals(0, sim.engine().activeZones());
+            assertEquals(0, sim.engine().pendingTasks());
+        }
+    }
+
+    @Test void flashCutUsesThePostDashPositionAndKnockbackOnlyOnDamage() throws Exception {
+        var cut = skills().filter(s -> s.id().equals("flash_cut")).findFirst().orElseThrow();
+        for (boolean wall : new boolean[]{false, true}) {
+            try (var sim = new SkillSimulation()) {
+                var actor = sim.spawn("blue", 20, 0, 0, 0);
+                var target = sim.spawn("red", 20, 8, 0, 0);
+                sim.setAttribute(actor, "attack", 2);
+                if (wall) sim.projectileWorld().addObstacle(new Aabb(new Vec3(3, -1, -1), new Vec3(4, 1, 1)));
+                sim.engine().cast(actor, target, cut);
+                sim.advance(4);
+                assertEquals(20, sim.health(target));
+                sim.advance(5);
+                assertEquals(wall ? 20 : 13, sim.health(target));
+                assertEquals(wall ? 8 : 10, sim.point(target).x(), 1e-8);
+                assertTrue(sim.errors().isEmpty());
+            }
+        }
+    }
+}

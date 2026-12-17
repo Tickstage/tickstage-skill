@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { chainLightning, swordRain } from "../examples/skills.ts";
 import {
-  area, at, call, compare, damage, defineSkill, delay, heal, not, or, removeStatus,
+  area, at, call, compare, damage, dash, defineSkill, delay, heal, knockback, not, or, pull, removeStatus,
   resource, serialize, status, timeline, when, zone,
 } from "../src/index.ts";
 
@@ -53,13 +53,26 @@ test("the Java compiler accepts generated skills and rejects an invalid mark", t
     id: "shot", cast: { duration: "2t" }, charge: { min: "0.1s", max: "2s", maxScale: 2 },
     recovery: { duration: "6t" }, release: [damage(10)],
   });
-  const skills = [chainLightning, swordRain(), drain, ward, shot];
+  const move = defineSkill({
+    id: "move",
+    release: [timeline(at("0t", dash(3))), damage(10, { onDamage: [knockback({ distance: 5, easing: "easeOut" })] }), pull(1)],
+  });
+  const skills = [chainLightning, swordRain(), drain, ward, shot, move];
   const valid = check(...skills.map(skill => write(skill.id + ".yml", serialize(skill))));
   assert.equal(valid.status, 0, valid.stderr);
   for (const skill of skills) assert.ok(valid.stdout.includes("OK " + skill.id + " "), valid.stdout);
   const invalid = check(write("invalid.yml", serialize({ id: "invalid", release: [timeline(at("missing", damage(1)))] })));
   assert.equal(invalid.status, 1);
   assert.match(invalid.stderr, /missing/);
+  const badMotion = check(
+    write("too-long.yml", serialize({ id: "slow", release: [dash({ distance: 1, duration: "201t" })] })),
+    write("invalid-call.yml", serialize({
+      id: "bad_call", fragments: { jump: [dash(2)] }, release: [damage(1, { onDamage: [call("jump")] })],
+    })),
+  );
+  assert.equal(badMotion.status, 1);
+  assert.match(badMotion.stderr, /\$\.release\[0\]\.dash\.duration/);
+  assert.match(badMotion.stderr, /\$\.fragments\.jump\[0\]\.dash/);
   const badTiming = check(
     write("bad-charge.yml", serialize({ ...shot, charge: { min: "2s", max: "3t" } })),
     write("bad-scale.yml", serialize({ ...shot, charge: { max: "1s", maxScale: 17 } })),

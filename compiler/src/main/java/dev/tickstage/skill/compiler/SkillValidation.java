@@ -66,6 +66,7 @@ public final class SkillValidation {
                     if (!resources.containsKey(change.id()))
                         throw new IllegalArgumentException(source + " 未定义的资源 " + change.id());
                 }
+                case Action.Motion ignored -> {}
                 case Action.Delay ignored -> {}
                 case Action.Status ignored -> {}
                 case Action.RemoveStatus ignored -> {}

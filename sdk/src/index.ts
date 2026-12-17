@@ -1,6 +1,6 @@
 import type { Condition, Formula } from "./condition.ts";
 import type {
-  Action, Area, Chain, Cue, DamageOptions, Duration, Immediate, Projectile, RepeatEffect,
+  Action, Area, Chain, Cue, DamageOptions, Duration, Immediate, Motion, Projectile, RepeatEffect,
   ResourceChange, Skill, StatusRef, Target, TimelineEffect, Zone,
 } from "./types.ts";
 
@@ -52,6 +52,24 @@ export function when(condition: Condition, then: readonly Immediate[], otherwise
 
 export function delay(duration: Duration) {
   return { delay: duration };
+}
+
+function motion(spec: Motion): Motion {
+  const distance = typeof spec === "number" ? spec : spec.distance;
+  if (!(distance > 0 && distance <= 32)) throw new RangeError("Expected motion distance in (0, 32]");
+  return spec;
+}
+
+export function dash(spec: Motion) {
+  return { dash: motion(spec) };
+}
+
+export function knockback(spec: Motion) {
+  return { knockback: motion(spec) };
+}
+
+export function pull(spec: Motion) {
+  return { pull: motion(spec) };
 }
 
 export function projectile(spec: Projectile) {

@@ -23,7 +23,11 @@
     <testResources>
       <testResource>
         <directory>${project.basedir}/../paper/src/main/resources</directory>
-        <includes><include>skills/chain_lightning.yml</include></includes>
+        <includes>
+          <include>skills/*.yml</include>
+          <include>statuses/*.yml</include>
+          <include>resources.yml</include>
+        </includes>
       </testResource>
     </testResources>
   </build>

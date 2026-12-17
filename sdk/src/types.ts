@@ -14,7 +14,15 @@ export interface DamageOptions {
   onDamage?: readonly Immediate[];
 }
 
+export type Motion = number | {
+  distance: number;
+  duration?: Duration;
+  easing?: "linear" | "easeIn" | "easeOut" | "easeInOut";
+};
+
 export type Immediate =
+  | { knockback: Motion }
+  | { pull: Motion }
   | { call: string }
   | { damage: Formula | ({ amount: Formula } & DamageOptions) }
   | { heal: Formula | { amount: Formula; target?: Target } }
@@ -66,7 +74,7 @@ export type Zone = ZoneShape & ZoneEffects & {
 };
 
 export type RepeatEffect = Immediate | { projectile: Projectile };
-export type TimelineEffect = RepeatEffect | { area: Area };
+export type TimelineEffect = RepeatEffect | { area: Area } | { dash: Motion };
 export type Cue = { at: string; effects: readonly TimelineEffect[] };
 export type Chain = { maxTargets: number; radius: number; interval: Duration; effects: readonly Immediate[] };
 export type Action =

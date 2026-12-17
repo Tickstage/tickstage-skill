@@ -1,0 +1,203 @@
+package dev.tickstage.skill.core.motion;
+
+import dev.tickstage.skill.core.geometry.AreaShape;
+import dev.tickstage.skill.core.projectile.Vec3;
+import org.junit.jupiter.api.Test;
+
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.function.Predicate;
+
+import static dev.tickstage.skill.core.motion.MotionSpec.Easing.*;
+import static dev.tickstage.skill.core.motion.MotionSpec.Kind.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+class MotionEngineTest implements MotionWorld {
+    private static final UUID A = new UUID(0, 1), B = new UUID(0, 2), C = new UUID(0, 3);
+    private static final MotionSpec PUSH = new MotionSpec(KNOCKBACK, 4, 4, LINEAR);
+    private static final MotionSpec DASH_FOUR = new MotionSpec(DASH, 4, 4, LINEAR);
+    private final Map<UUID, Vec3> points = new HashMap<>(Map.of(
+            A, new Vec3(0, 1, 0), B, new Vec3(6, 2, 0), C, new Vec3(0, 0, -3)));
+    private final MotionEngine engine = new MotionEngine(this);
+    private UUID world = new UUID(1, 0);
+    private double clearance;
+    private int attempts;
+    private int errors;
+    private boolean allowed = true;
+    private Predicate<UUID> moveAllowed = id -> true;
+    private Runnable onFrame = () -> {};
+
+    @Override public Optional<Frame> frame(UUID caster, UUID target, MotionSpec.Kind kind) {
+        onFrame.run();
+        return allowed ? Optional.of(new Frame(world, points.get(caster), points.get(target), clearance)) : Optional.empty();
+    }
+
+    @Override public boolean move(UUID mover, UUID expected, Vec3 delta) {
+        assertEquals(world, expected);
+        attempts++;
+        if (!moveAllowed.test(mover)) return false;
+        points.put(mover, points.get(mover).add(delta));
+        return true;
+    }
+
+    @Override public void onMotionError(UUID caster, RuntimeException error) {
+        errors++;
+        throw new IllegalStateException("broken diagnostic");
+    }
+
+    private void ticks(int count) {
+        for (int i = 0; i < count; i++) engine.tick();
+    }
+
+    @Test void easingIntegratesToExactDistanceAndKeepsHeight() {
+        for (var easing : MotionSpec.Easing.values()) {
+            points.put(B, new Vec3(3, 12, 4));
+            assertTrue(engine.start(A, B, new MotionSpec(KNOCKBACK, 5, 4, easing)));
+            assertEquals(3, points.get(B).x());
+            engine.tick();
+            double fraction = switch (easing) {
+                case LINEAR -> .25;
+                case EASE_IN -> .0625;
+                case EASE_OUT -> .4375;
+                case EASE_IN_OUT -> .15625;
+            };
+            assertEquals(3 + 3 * fraction, points.get(B).x(), 1e-10);
+            ticks(3);
+            assertEquals(0, engine.size());
+            assertEquals(6, points.get(B).x(), 1e-10);
+            assertEquals(8, points.get(B).z(), 1e-10);
+            assertEquals(12, points.get(B).y());
+            assertEquals(new Vec3(0, 1, 0), points.get(A));
+        }
+    }
+
+    @Test void dashAndPullStopAtClearanceEvenIfCounterpartMovesCloser() {
+        clearance = 1;
+        engine.start(A, B, new MotionSpec(PULL, 20, 2, LINEAR));
+        ticks(2);
+        assertEquals(new Vec3(1, 2, 0), points.get(B));
+        assertFalse(engine.start(A, B, DASH_FOUR));
+        points.put(B, new Vec3(10, 2, 0));
+        engine.start(A, B, DASH_FOUR);
+        engine.tick();
+        points.put(B, new Vec3(2.5, 2, 0));
+        engine.tick();
+        assertEquals(new Vec3(1.5, 1, 0), points.get(A));
+        assertEquals(0, engine.size());
+    }
+
+    @Test void longDashRetainsHorizontalAimForFollowingSector() {
+        clearance = 0.6;
+        engine.start(A, B, new MotionSpec(DASH, 15, 4, EASE_OUT));
+        ticks(4);
+        var from = points.get(A);
+        var target = points.get(B);
+        var heading = target.subtract(from);
+        assertEquals(0.6, heading.x(), 1e-10);
+        assertTrue(new AreaShape.Sector(3, 4, 60).contains(from, heading, target));
+        assertEquals(0, engine.size());
+    }
+
+    @Test void invalidReplacementKeepsTheSingleActiveTrack() {
+        assertTrue(engine.start(A, B, PUSH));
+        assertTrue(engine.start(A, B, new MotionSpec(PULL, 2, 2, LINEAR)));
+        allowed = false;
+        assertFalse(engine.start(A, B, PUSH));
+        allowed = true;
+        assertEquals(1, engine.size());
+        ticks(2);
+        assertEquals(4, points.get(B).x());
+        assertEquals(2, attempts);
+    }
+
+    @Test void collisionOrCancelledTeleportStopsWithoutRetry() {
+        moveAllowed = id -> false;
+        engine.start(A, B, PUSH);
+        ticks(6);
+        assertEquals(1, attempts);
+        assertEquals(6, points.get(B).x());
+        assertEquals(0, engine.size());
+    }
+
+    @Test void changedWorldAndRevokedPermissionPreventMovement() {
+        engine.start(A, B, PUSH);
+        world = new UUID(2, 0);
+        engine.tick();
+        assertEquals(0, engine.size());
+        engine.start(A, B, DASH_FOUR);
+        allowed = false;
+        engine.tick();
+        assertEquals(0, engine.size());
+        assertEquals(0, attempts);
+    }
+
+    @Test void forgetHandlesBothEndpointsAndStopOnlyTheMover() {
+        engine.start(A, B, PUSH);
+        engine.start(A, C, PUSH);
+        assertFalse(engine.stop(A));
+        assertTrue(engine.stop(B));
+        assertEquals(1, engine.size());
+        engine.forget(C);
+        assertEquals(0, engine.size());
+        engine.start(A, B, DASH_FOUR);
+        engine.start(A, C, PUSH);
+        engine.forget(A);
+        assertEquals(0, engine.size());
+    }
+
+    @Test void callbackReplacementIsNotRemovedOrAdvancedByStaleTrack() {
+        engine.start(A, B, PUSH);
+        moveAllowed = id -> {
+            engine.tick();
+            assertTrue(engine.start(A, B, new MotionSpec(PULL, 2, 1, LINEAR)));
+            return false;
+        };
+        engine.tick();
+        assertEquals(1, attempts);
+        assertEquals(1, engine.size());
+        moveAllowed = id -> true;
+        engine.tick();
+        assertEquals(4, points.get(B).x());
+        assertEquals(0, engine.size());
+    }
+
+    @Test void reentrantForgetAndClosePreventStaleStartsAndPendingMoves() {
+        onFrame = () -> engine.forget(A);
+        assertFalse(engine.start(A, B, PUSH));
+        onFrame = () -> {};
+        engine.start(A, B, PUSH);
+        engine.start(A, C, PUSH);
+        onFrame = engine::close;
+        engine.tick();
+        assertEquals(0, attempts);
+        assertEquals(0, engine.size());
+        assertFalse(engine.start(A, B, DASH_FOUR));
+    }
+
+    @Test void failuresDoNotInterruptOtherActors() {
+        engine.start(A, B, PUSH);
+        engine.start(A, C, PUSH);
+        moveAllowed = id -> {
+            if (id.equals(B)) throw new IllegalStateException("teleport error");
+            return true;
+        };
+        ticks(4);
+        assertEquals(1, errors);
+        assertEquals(-7, points.get(C).z());
+        assertEquals(0, engine.size());
+    }
+
+    @Test void validatesMotionParametersAndRejectsDegenerateDirections() {
+        for (double distance : new double[]{-1, 0, 32.1, Double.NaN, Double.POSITIVE_INFINITY})
+            assertThrows(IllegalArgumentException.class, () -> new MotionSpec(DASH, distance, 1, LINEAR));
+        for (int duration : new int[]{0, 201})
+            assertThrows(IllegalArgumentException.class, () -> new MotionSpec(DASH, 32, duration, EASE_IN));
+        assertFalse(engine.start(A, A, PUSH));
+        points.put(B, new Vec3(0, 8, 0));
+        assertFalse(engine.start(A, B, PUSH));
+        assertFalse(new MotionEngine(MotionWorld.NONE).start(A, B, PUSH));
+        assertEquals(0, engine.size());
+    }
+}

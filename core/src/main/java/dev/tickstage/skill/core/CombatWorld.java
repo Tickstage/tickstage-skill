@@ -4,6 +4,7 @@ import dev.tickstage.skill.core.combat.Attributes;
 import dev.tickstage.skill.core.combat.DamagePipeline;
 import dev.tickstage.skill.core.projectile.ProjectileWorld;
 import dev.tickstage.skill.core.geometry.AreaQuery;
+import dev.tickstage.skill.core.motion.MotionWorld;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -34,6 +35,8 @@ public interface CombatWorld {
 
     /** Optional for test worlds that only implement instantaneous combat. */
     default ProjectileWorld projectileWorld() { return null; }
+
+    default MotionWorld motionWorld() { return MotionWorld.NONE; }
 
     default AreaQuery areas() { throw new UnsupportedOperationException("Missing area queries"); }
 

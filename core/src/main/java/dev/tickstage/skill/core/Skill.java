@@ -48,6 +48,7 @@ public record Skill(String id, String name, double range, int windupTicks, boole
     private static void checkSelf(List<Action> actions) {
         for (var action : actions) {
             switch (action) {
+                case Action.Motion ignored -> throw new IllegalArgumentException("Movement requires a distinct target");
                 case Action.Damage ignored -> throw new IllegalArgumentException("Self cast cannot damage itself");
                 case Action.Chain ignored -> throw new IllegalArgumentException("Chain needs an enemy target");
                 case Action.Projectile ignored -> throw new IllegalArgumentException("Projectile needs an aim target");

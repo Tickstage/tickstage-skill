@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  and, area, at, call, compare, damage, defineSkill, delay, fx, heal, not, or, projectile,
+  and, area, at, call, compare, damage, dash, defineSkill, delay, fx, heal, knockback, not, or, projectile, pull,
   removeStatus, repeat, resource, sequence, serialize, status, timeline, when, zone,
 } from "../src/index.ts";
 import { chainLightning, swordRain } from "../examples/skills.ts";
@@ -86,8 +86,34 @@ test("charge and recovery remain separate from cast duration and cooldown", () =
   assert.throws(() => serialize({ ...skill, charge: { max: "1s", maxScale: NaN } }));
 });
 
+test("motion helpers preserve short and structured forms and check distances", () => {
+  const move = { distance: 5, duration: "4t", easing: "easeInOut" } as const;
+  const skill = defineSkill({
+    id: "move",
+    release: [dash(3), timeline(at("4t", dash(move))), repeat(2, "1t", [pull(1)]), area({ radius: 4, effects: [knockback(move)] })],
+  });
+  const { release } = JSON.parse(serialize(skill));
+  assert.deepEqual(release[0], { dash: 3 });
+  assert.deepEqual(release[1].timeline[0].effects, [{ dash: move }]);
+  assert.deepEqual(release[2].repeat.effects, [{ pull: 1 }]);
+  assert.deepEqual(release[3].area.effects, [{ knockback: move }]);
+  for (const invalid of [NaN, Infinity, -1, 0, 32.01]) {
+    assert.throws(() => dash(invalid));
+    assert.throws(() => knockback({ distance: invalid }));
+    assert.throws(() => pull(invalid));
+  }
+});
+
 // Compiled by tsc only. A widening of the public action types breaks these expectations.
 function invalidTypes() {
+  // @ts-expect-error dash is not a repeat effect
+  repeat(2, "1s", [dash(2)]);
+  // @ts-expect-error per-target hits cannot move the caster
+  damage(1, { onDamage: [dash(2)] });
+  // @ts-expect-error structured motion requires a distance
+  pull({ duration: "1s" });
+  // @ts-expect-error only supported easing names are accepted
+  knockback({ distance: 3, easing: "smooth" });
   // @ts-expect-error charge requires a maximum duration
   defineSkill({ id: "bad", charge: { min: "2t" }, release: [damage(1)] });
   // @ts-expect-error recovery requires a duration with units

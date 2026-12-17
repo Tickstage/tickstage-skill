@@ -45,6 +45,9 @@ final class PaperCombatWorld implements CombatWorld {
     }
 
     @Override
+    public PaperMotion motionWorld() { return new PaperMotion(server, this); }
+
+    @Override
     public PaperAreas areas() { return areas; }
 
     @Override

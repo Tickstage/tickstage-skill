@@ -4,6 +4,7 @@ import dev.tickstage.skill.core.status.StatusDefinition;
 import dev.tickstage.skill.core.projectile.ProjectileSpec;
 import dev.tickstage.skill.core.geometry.AreaShape;
 import dev.tickstage.skill.core.zone.ZoneSpec;
+import dev.tickstage.skill.core.motion.MotionSpec;
 import java.util.List;
 import java.util.Objects;
 
@@ -72,6 +73,10 @@ public sealed interface Action {
         }
     }
 
+    record Motion(MotionSpec spec) implements Action {
+        public Motion { Objects.requireNonNull(spec); }
+    }
+
     record Delay(int ticks) implements Action {
         public Delay { Skill.checkTicks(ticks, 1); }
     }
@@ -98,6 +103,7 @@ public sealed interface Action {
         if (copy.isEmpty() || copy.size() > 16) throw new IllegalArgumentException("Expected 1..16 effects");
         for (Action effect : copy) {
             if (launches && effect instanceof Projectile) continue;
+            if (effect instanceof Motion motion && motion.spec().kind() != MotionSpec.Kind.DASH) continue;
             if (!(effect instanceof Heal || effect instanceof Branch || effect instanceof Fx || effect instanceof Damage || effect instanceof Resource || effect instanceof Status || effect instanceof RemoveStatus))
                 throw new IllegalArgumentException("Expected an immediate effect");
         }

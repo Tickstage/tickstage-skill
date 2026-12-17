@@ -1,0 +1,24 @@
+id: flash_cut
+name: 瞬影斩
+target: {range: 9}
+cooldown: 5s
+recovery: {duration: 10t}
+marks: {rush: 0t, slash: 5t}
+release:
+  - timeline:
+      - at: rush
+        effects:
+          - dash: {distance: 6, duration: 4t, easing: easeOut}
+      - at: slash
+        effects:
+          - area:
+              shape: sector
+              at: caster
+              radius: 4
+              height: 4
+              angle: 120
+              effects:
+                - damage:
+                    amount: "3 + caster.attack * 2"
+                    onDamage:
+                      - knockback: {distance: 2, duration: 4t, easing: easeOut}

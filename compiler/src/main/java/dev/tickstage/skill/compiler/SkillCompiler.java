@@ -6,6 +6,7 @@ import dev.tickstage.skill.core.Condition;
 import dev.tickstage.skill.core.Formula;
 import dev.tickstage.skill.core.Skill;
 import dev.tickstage.skill.core.geometry.AreaShape;
+import dev.tickstage.skill.core.motion.MotionSpec;
 import dev.tickstage.skill.core.projectile.ProjectileSpec;
 import dev.tickstage.skill.core.status.StatusDefinition;
 import dev.tickstage.skill.core.zone.ZoneSpec;
@@ -92,7 +93,21 @@ public final class SkillCompiler {
         return new Charge(min, max, factor.doubleValue());
     }
 
-    private enum Scope { RELEASE, TIMELINE, REPEAT, IMMEDIATE }
+    private enum Scope {
+        RELEASE, TIMELINE, REPEAT, IMMEDIATE;
+
+        void validateAction(YamlValue key) {
+            boolean allowed = switch (key.string()) {
+                case "call", "if", "then", "else", "damage", "heal", "fx", "status", "removeStatus",
+                        "resource", "knockback", "pull" -> true;
+                case "projectile" -> this != IMMEDIATE;
+                case "area", "dash" -> this == RELEASE || this == TIMELINE;
+                case "delay", "repeat", "chain", "zone", "timeline" -> this == RELEASE;
+                default -> throw key.error("unknown field");
+            };
+            if (!allowed) throw key.error("unknown field");
+        }
+    }
 
     /** A fresh compilation owns all local names and the expansion budget. */
     private final class ActionCompiler {
@@ -138,14 +153,7 @@ public final class SkillCompiler {
             var sequence = value.sequence(limit);
             List<Action> actions = new ArrayList<>(sequence.size());
             for (var entry : sequence) {
-                var fields = switch (scope) {
-                    case RELEASE -> entry.fields("call", "if", "then", "else", "damage", "heal", "fx", "status", "removeStatus", "resource",
-                            "projectile", "delay", "repeat", "chain", "area", "zone", "timeline");
-                    case TIMELINE -> entry.fields("call", "if", "then", "else", "damage", "heal", "fx", "status",
-                            "removeStatus", "resource", "projectile", "area");
-                    case REPEAT -> entry.fields("call", "if", "then", "else", "damage", "heal", "fx", "status", "removeStatus", "resource", "projectile");
-                    case IMMEDIATE -> entry.fields("call", "if", "then", "else", "damage", "heal", "fx", "status", "removeStatus", "resource");
-                };
+                var fields = entry.fields(scope::validateAction);
                 var call = fields.get("call");
                 if (call != null) {
                     if (fields.values().size() != 1) throw entry.error("expected exactly one action");
@@ -178,6 +186,9 @@ public final class SkillCompiler {
                 }
                 actions.add(switch (action.getKey()) {
                     case "damage" -> hit(body);
+                    case "dash" -> motion(body, MotionSpec.Kind.DASH);
+                    case "knockback" -> motion(body, MotionSpec.Kind.KNOCKBACK);
+                    case "pull" -> motion(body, MotionSpec.Kind.PULL);
                     case "heal" -> heal(body);
                     case "resource" -> resource(body);
                     case "status" -> status(body, false);
@@ -265,6 +276,32 @@ public final class SkillCompiler {
                     steal == null ? 0 : bounded(steal, 1, true),
                     follow == null ? List.of() : actions(follow, Scope.IMMEDIATE));
         }
+    }
+
+    private static Action.Motion motion(YamlValue body, MotionSpec.Kind kind) {
+        YamlValue distance = body;
+        int duration = 4;
+        var easing = MotionSpec.Easing.LINEAR;
+        if (body.isMapping()) {
+            var fields = body.fields("distance", "duration", "easing");
+            distance = fields.require("distance");
+            var time = fields.get("duration");
+            if (time != null) {
+                duration = ticks(time, 1);
+                if (duration > 200) throw time.error("motion duration exceeds 200 ticks");
+            }
+            var curve = fields.get("easing");
+            if (curve != null) {
+                easing = switch (curve.string()) {
+                    case "linear" -> MotionSpec.Easing.LINEAR;
+                    case "easeIn" -> MotionSpec.Easing.EASE_IN;
+                    case "easeOut" -> MotionSpec.Easing.EASE_OUT;
+                    case "easeInOut" -> MotionSpec.Easing.EASE_IN_OUT;
+                    default -> throw curve.error("expected linear, easeIn, easeOut or easeInOut");
+                };
+            }
+        }
+        return new Action.Motion(new MotionSpec(kind, bounded(distance, 32, false), duration, easing));
     }
 
     private static AreaShape areaShape(YamlValue.Fields fields) {
