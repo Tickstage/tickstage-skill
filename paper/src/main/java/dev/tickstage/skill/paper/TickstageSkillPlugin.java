@@ -151,6 +151,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         combat = new PaperCombatWorld(getServer(), getLogger(), bridge, effects,
                 playback, this::syncControls, enemyCastersTargetPlayers, party, actions);
         engine = new SkillEngine(combat, accounts, limits);
+        getServer().getPluginManager().registerEvents(new ActorRemovalListener(engine::forget), this);
         casts = new CastMetrics(engine, SAMPLE_WINDOW);
         feedback = new SkillFeedback(getServer(), engine, resources.containsKey("mana"),
                 getConfig().getBoolean("feedback.action-bar", true));

@@ -361,6 +361,41 @@ class ZoneEngineTest {
         assertEquals(List.of("0/trap/expire/2"), events);
     }
 
+    @Test void actorMayBeBothAnchorAndMemberAndRetainsItsIndexAfterLeaving() {
+        anchor = A;
+        inside = List.of(A, B);
+        var anchored = engine.create(CASTER, A, "ice", named(false, "trap"));
+        inside = List.of(B);
+        ticks(3);
+        assertTrue(events.contains("3/ice/exit/2"));
+        assertTrue(engine.current(anchored));
+        engine.forget(A);
+        assertFalse(engine.current(anchored));
+        assertFalse(engine.has(CASTER, "trap"));
+        assertEquals(0, engine.pendingTasks());
+        engine.forget(B);
+        engine.forget(CASTER);
+    }
+
+    @Test void leavingAndReenteringAcrossOverlappingZonesMaintainsMembership() {
+        inside = List.of(A, B);
+        var first = engine.create(CASTER, A, "ice", spec(true, 6, 1));
+        var second = engine.create(CASTER, B, "wind", spec(true, 6, 1));
+        engine.forget(A);
+        events.clear();
+        ticks(1);
+        assertEquals(2, events.stream().filter(e -> e.contains("/enter/2")).count());
+        assertTrue(engine.cancel(first));
+        engine.forget(B);
+        events.clear();
+        ticks(1);
+        assertTrue(events.contains("2/wind/enter/3"));
+        engine.forget(CASTER);
+        assertFalse(engine.current(second));
+        assertEquals(0, engine.size());
+        assertEquals(0, engine.pendingTasks());
+    }
+
     private static ZoneSpec visual(String name, String id) {
         return new ZoneSpec(SHAPE, AreaAnchor.CASTER, 4, true, 6, 2,
                 ENTER, PULSE, EXIT, EXPIRE, name, AreaTarget.ENEMIES, new Action.Fx(id, Action.Fx.Anchor.CASTER));

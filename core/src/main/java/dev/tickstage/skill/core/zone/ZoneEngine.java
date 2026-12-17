@@ -35,6 +35,8 @@ public final class ZoneEngine implements AutoCloseable {
     private final Listener listener;
     private final Map<Long, Zone> active = new HashMap<>();
     private final Map<Key, Zone> named = new HashMap<>();
+    // One entry per distinct participant, including anchors even if outside the volume.
+    private final Map<UUID, Set<Zone>> byActor = new HashMap<>();
     private final TreeSet<Zone> schedule = new TreeSet<>(Comparator
             .comparingLong((Zone z) -> z.due).thenComparingLong(z -> z.id));
     private final Set<UUID> forgotten = new HashSet<>();
@@ -100,6 +102,8 @@ public final class ZoneEngine implements AutoCloseable {
         Skill.checkId(skillId);
         Zone zone = new Zone(++lastId, Objects.requireNonNull(caster), center, point, skillId, spec, Objects.requireNonNull(effects));
         active.put(zone.id, zone);
+        index(caster, zone);
+        if (!caster.equals(center)) index(center, zone);
         // Route reentrant cancellation to the new zone, but retain its predecessor until creation succeeds.
         Zone previous = zone.key == null ? null : named.put(zone.key, zone);
         dispatching = true;
@@ -140,7 +144,19 @@ public final class ZoneEngine implements AutoCloseable {
         return true;
     }
 
+    private void index(UUID actor, Zone zone) {
+        byActor.computeIfAbsent(actor, ignored -> new LinkedHashSet<>()).add(zone);
+    }
+
+    private void unindex(UUID actor, Zone zone) {
+        var zones = byActor.get(actor);
+        if (zones != null && zones.remove(zone) && zones.isEmpty()) byActor.remove(actor);
+    }
+
     private void unlink(Zone zone) {
+        unindex(zone.caster, zone);
+        if (!zone.caster.equals(zone.center)) unindex(zone.center, zone);
+        for (UUID member : zone.members) if (!zone.anchor(member)) unindex(member, zone);
         schedule.remove(zone);
         if (zone.key != null) named.remove(zone.key, zone);
     }
@@ -148,13 +164,12 @@ public final class ZoneEngine implements AutoCloseable {
     /** Losing the caster or anchor ends a zone. Other actors leave silently on cleanup. */
     public void forget(UUID actor) {
         if (dispatching) forgotten.add(actor);
-        if (active.isEmpty()) return;
+        var affected = byActor.remove(actor);
+        if (affected == null) return;
         List<Zone> stopped = null;
-        var iterator = active.values().iterator();
-        while (iterator.hasNext()) {
-            Zone zone = iterator.next();
-            if (zone.caster.equals(actor) || zone.center.equals(actor)) {
-                iterator.remove();
+        for (var zone : affected) {
+            if (zone.anchor(actor)) {
+                active.remove(zone.id);
                 unlink(zone);
                 if (zone.visual != null) {
                     if (stopped == null) stopped = new ArrayList<>();
@@ -173,6 +188,7 @@ public final class ZoneEngine implements AutoCloseable {
         var remaining = List.copyOf(active.values());
         active.clear();
         named.clear();
+        byActor.clear();
         remaining.forEach(Zone::stopVisual);
     }
 
@@ -284,15 +300,23 @@ public final class ZoneEngine implements AutoCloseable {
                 for (UUID target : next) if (!emit(target, spec.onExpire())) return;
         }
 
+        boolean anchor(UUID actor) { return caster.equals(actor) || center.equals(actor); }
+
+        void removeMember(UUID target) {
+            if (members.remove(target) && !anchor(target)) unindex(target, this);
+        }
+
         void updateMembers(Set<UUID> next) {
             for (UUID target : List.copyOf(members)) {
                 if (!next.contains(target)) {
-                    members.remove(target);
+                    removeMember(target);
                     if (!emit(target, spec.onExit())) return;
                 }
             }
             for (UUID target : next) {
-                if (!forgotten.contains(target) && members.add(target) && !emit(target, spec.onEnter())) return;
+                if (forgotten.contains(target) || !members.add(target)) continue;
+                if (!anchor(target)) index(target, this);
+                if (!emit(target, spec.onEnter())) return;
             }
             if (now > started && (now - started) % spec.intervalTicks() == 0)
                 for (UUID target : next) if (!emit(target, spec.onPulse())) return;
@@ -302,7 +326,7 @@ public final class ZoneEngine implements AutoCloseable {
             if (actions.isEmpty() || forgotten.contains(target)) return current(id);
             if (!world.active(target) || forgotten.contains(target)
                     || (spec.target() != AreaTarget.ENEMIES && !spec.target().permits(world.areas(), caster, target))) {
-                members.remove(target);
+                removeMember(target);
                 return current(id);
             }
             if (!anchored() || forgotten.contains(target)) return current(id);
