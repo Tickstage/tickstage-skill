@@ -1,13 +1,14 @@
 package dev.tickstage.skill.paper.api;
 
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
 /**
  * Playback of imported effects for trusted plugins. Obtain with
  * {@code server.getServicesManager().load(TickstageFxApi.class)} on the primary server thread.
- * All calls require this thread. After disable, play returns CLOSED and queries throw
- * IllegalStateException. Acquire the replacement service after re-enable.
+ * All calls require this thread. After disable, play and start report CLOSED.
+ * Queries and stop throw IllegalStateException. Acquire a fresh service after re-enable.
  */
 public interface TickstageFxApi {
     enum Result {
@@ -21,8 +22,32 @@ public interface TickstageFxApi {
         CLOSED
     }
 
-    /** Starts the named effect at the specified entity. All callers share playback limits. */
-    Result play(UUID anchor, String effectId);
+    /** Only an accepted start returns an instance ID. Keep it private to the owning plugin. */
+    record Start(Result result, UUID instanceId) {
+        public Start {
+            Objects.requireNonNull(result);
+            if ((result == Result.ACCEPTED) != (instanceId != null))
+                throw new IllegalArgumentException("Only accepted playback has an instance ID");
+        }
+    }
+
+    /** Starts a normal one-shot playback. All callers share playback limits. */
+    default Result play(UUID anchor, String effectId) {
+        return start(anchor, effectId, false).result();
+    }
+
+    /**
+     * Start at the given entity. With hold enabled, keep the final state until stopped,
+     * the anchor becomes unavailable or the file's timeout is reached. An accepted
+     * one-shot can already be complete when this method returns.
+     */
+    Start start(UUID anchor, String effectId, boolean hold);
+
+    /** True while this instance is playing or holding. Null and unknown IDs return false. */
+    boolean active(UUID instanceId);
+
+    /** Request a stop for this instance alone. Returns false if inactive or already stopping. */
+    boolean stop(UUID instanceId);
 
     /** Immutable snapshot of imported IDs. Existing snapshots survive catalog reloads. */
     Set<String> effectIds();

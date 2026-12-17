@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static dev.tickstage.skill.paper.api.TickstageFxApi.Result.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -41,6 +42,74 @@ class PaperFxServiceTest {
     }
 
     @AfterEach void close() { player.close(); }
+
+    @Test void sameAnchorInstancesAreIndependentlyAddressableAcrossCatalogReload() {
+        var clock = new AtomicLong();
+        try (var shared = FxTestPlayer.create(id -> Anchor.fixed(new AnchorPose("world", 1, 2, 3, 0)),
+                clock::get, 2)) {
+            var caller = new PaperFxService(shared, () -> catalog, () -> true);
+            var peer = new PaperFxService(shared, () -> catalog, () -> true);
+            var a = caller.start(first, "spark", true);
+            var b = peer.start(first, "spark", false);
+            assertEquals(ACCEPTED, a.result());
+            assertEquals(ACCEPTED, b.result());
+            assertNotNull(a.instanceId());
+            assertNotNull(b.instanceId());
+            assertNotEquals(a.instanceId(), b.instanceId());
+            assertEquals(4, a.instanceId().version());
+            assertEquals(2, caller.activeInstances());
+            assertFalse(caller.stop(first));
+            assertFalse(caller.active(first));
+            catalog = Map.of();
+            assertTrue(caller.active(a.instanceId()));
+            assertTrue(caller.stop(a.instanceId()));
+            assertFalse(caller.active(a.instanceId()));
+            assertFalse(caller.stop(a.instanceId()));
+            assertTrue(peer.active(b.instanceId()));
+            assertEquals(1, peer.activeInstances());
+            assertTrue(peer.stop(b.instanceId()));
+            assertEquals(0, peer.activeInstances());
+        }
+    }
+
+    @Test void heldFinalFrameStillTimesOutAndImmediateCompletionHasAHandle() {
+        var clock = new AtomicLong();
+        try (var shared = FxTestPlayer.create(id -> Anchor.fixed(new AnchorPose("world", 1, 2, 3, 0)),
+                clock::get, 2)) {
+            var fx = new PaperFxService(shared, () -> catalog, () -> true);
+            catalog = Map.of("flash", playback("flash", 0));
+            var completed = fx.start(first, "flash", false);
+            assertEquals(ACCEPTED, completed.result());
+            assertNotNull(completed.instanceId());
+            assertFalse(fx.active(completed.instanceId()));
+            assertFalse(fx.stop(completed.instanceId()));
+            var held = fx.start(first, "flash", true);
+            assertEquals(ACCEPTED, held.result());
+            assertTrue(fx.active(held.instanceId()));
+            for (int i = 0; i < 22; i++) {
+                clock.incrementAndGet();
+                shared.tick();
+            }
+            assertFalse(fx.active(held.instanceId()));
+            assertFalse(fx.stop(held.instanceId()));
+            assertEquals(0, fx.activeInstances());
+        }
+    }
+
+    @Test void failureCannotLeakAHandleOrStopAnotherPlayback() {
+        assertEquals(new TickstageFxApi.Start(UNKNOWN_EFFECT, null), api.start(first, "missing", false));
+        assertEquals(new TickstageFxApi.Start(UNAVAILABLE, null), api.start(null, "spark", true));
+        assertEquals(new TickstageFxApi.Start(UNAVAILABLE, null), api.start(absent, "spark", false));
+        assertEquals(ACCEPTED, api.play(first, "spark"));
+        assertEquals(new TickstageFxApi.Start(UNAVAILABLE, null), api.start(first, "spark", false));
+        assertFalse(api.stop(null));
+        assertFalse(api.active(null));
+        assertFalse(api.stop(first));
+        assertEquals(1, api.activeInstances());
+        assertThrows(IllegalArgumentException.class, () -> new TickstageFxApi.Start(ACCEPTED, null));
+        assertThrows(IllegalArgumentException.class, () -> new TickstageFxApi.Start(CLOSED, first));
+        assertThrows(NullPointerException.class, () -> new TickstageFxApi.Start(null, null));
+    }
 
     @Test void queriesAndPlaybackTrackTheLatestCatalogWithoutMutatingSnapshots() {
         var snapshot = api.effectIds();
@@ -96,6 +165,9 @@ class PaperFxServiceTest {
     @Test void threadGuardAndDisableProtectStaleReferences() {
         primary = false;
         assertThrows(IllegalStateException.class, () -> api.play(first, "spark"));
+        assertThrows(IllegalStateException.class, () -> api.start(first, "spark", true));
+        assertThrows(IllegalStateException.class, () -> api.active(first));
+        assertThrows(IllegalStateException.class, () -> api.stop(first));
         assertThrows(IllegalStateException.class, api::effectIds);
         assertThrows(IllegalStateException.class, api::activeInstances);
         assertThrows(IllegalStateException.class, service::close);
@@ -103,6 +175,9 @@ class PaperFxServiceTest {
         service.close();
         service.close();
         assertEquals(CLOSED, api.play(first, "spark"));
+        assertEquals(new TickstageFxApi.Start(CLOSED, null), api.start(first, "spark", false));
+        assertThrows(IllegalStateException.class, () -> api.active(first));
+        assertThrows(IllegalStateException.class, () -> api.stop(first));
         assertThrows(IllegalStateException.class, api::effectIds);
         assertThrows(IllegalStateException.class, api::activeInstances);
         var replacement = new PaperFxService(player, () -> catalog, () -> true);
@@ -116,6 +191,7 @@ class PaperFxServiceTest {
             service.close();
             player.close();
         };
+        assertEquals(new TickstageFxApi.Start(CLOSED, null), api.start(first, "spark", true));
         assertEquals(CLOSED, api.play(first, "spark"));
         assertEquals(0, player.size());
     }

@@ -19,11 +19,13 @@ import java.util.logging.Logger;
 
 /** Main-thread player driven by the host plugin. Only removes handles owned by its instances. */
 public final class EmbeddedFx implements AutoCloseable {
+    private static final PlayOptions HOLD = PlayOptions.DEFAULT.withUntilStopped(true);
     private final InstanceManager manager;
     private final Function<UUID, Anchor> anchors;
     private final LongSupplier clock;
     private final int maxDisplays;
     private final LinkedHashSet<String> pendingDetach = new LinkedHashSet<>();
+    private final LinkedHashSet<UUID> pendingStop = new LinkedHashSet<>();
     private int reserved;
     private long skipped;
     private long currentTick;
@@ -55,6 +57,11 @@ public final class EmbeddedFx implements AutoCloseable {
 
     /** A rejected visual never blocks skill execution. Tick zero is played synchronously. */
     public boolean play(Playback playback, UUID anchor) {
+        return start(playback, anchor, false) != null;
+    }
+
+    /** Return the accepted instance ID, even for immediate completion. Hold keeps the final state until stop or timeout. */
+    public UUID start(Playback playback, UUID anchor, boolean hold) {
         if (closed || busy || anchor == null || playback == null) return skip();
         int count = playback.entities().size();
         if (count > maxDisplays - reserved) return skip();
@@ -66,7 +73,9 @@ public final class EmbeddedFx implements AutoCloseable {
             Anchor source = anchors.apply(anchor);
             if (source == null) return skip();
             if (playback.anchorFixed()) source = Anchor.fixed(source.pose());
-            instance = manager.play(playback, new BoundAnchor(anchor.toString(), source), PlayOptions.DEFAULT);
+            var bound = new BoundAnchor(anchor.toString(), source);
+            instance = manager.play(playback, bound, hold ? HOLD : PlayOptions.DEFAULT);
+            bound.instanceId = instance.id();
         } catch (InstanceManager.LimitException | RuntimeException failure) {
             return skip();
         } finally {
@@ -74,13 +83,27 @@ public final class EmbeddedFx implements AutoCloseable {
             if (instance == null) reserved -= count;
             finish();
         }
-        if (instance.running() || instance.endReason() == EndReason.COMPLETED) return true;
+        if (instance.running() || instance.endReason() == EndReason.COMPLETED) return instance.id();
         return skip();
     }
 
-    private boolean skip() {
+    private UUID skip() {
         skipped++;
-        return false;
+        return null;
+    }
+
+    public boolean active(UUID id) {
+        if (closed || id == null || pendingStop.contains(id)) return false;
+        var instance = manager.get(id);
+        return instance != null && instance.running() && !pendingDetach.contains(instance.anchor().key());
+    }
+
+    /** Request one stop. During playback callbacks, removal waits until all new handles are recorded. */
+    public boolean stop(UUID id) {
+        if (!active(id)) return false;
+        pendingStop.add(id);
+        if (!busy) finish();
+        return true;
     }
 
     public void tick() {
@@ -112,9 +135,17 @@ public final class EmbeddedFx implements AutoCloseable {
     private void finish() {
         busy = true;
         try {
-            while (!closed && !pendingDetach.isEmpty())
-                manager.stopByKey(pendingDetach.removeFirst(), EndReason.CASTER_GONE);
+            while (!closed && (!pendingStop.isEmpty() || !pendingDetach.isEmpty())) {
+                if (!pendingStop.isEmpty()) {
+                    manager.stop(pendingStop.removeFirst(), EndReason.STOPPED);
+                } else {
+                    // Keep the key marked while remove callbacks inspect the other instances.
+                    manager.stopByKey(pendingDetach.getFirst(), EndReason.CASTER_GONE);
+                    pendingDetach.removeFirst();
+                }
+            }
             if (closed) {
+                pendingStop.clear();
                 pendingDetach.clear();
                 manager.stopAll(EndReason.PLUGIN_DISABLE);
             }
@@ -126,6 +157,7 @@ public final class EmbeddedFx implements AutoCloseable {
     private final class BoundAnchor implements Anchor {
         private final String key;
         private final Anchor source;
+        private UUID instanceId;
 
         BoundAnchor(String key, Anchor source) {
             this.key = key;
@@ -135,7 +167,11 @@ public final class EmbeddedFx implements AutoCloseable {
         @Override public String key() { return key; }
         @Override public boolean moves() { return source.moves(); }
         @Override public AnchorPose pose() {
-            return closed || pendingDetach.contains(key) ? null : source.pose();
+            // A peer may have requested this stop earlier in the same tickAll snapshot.
+            return closed || pendingDetach.contains(key) || pendingStop.contains(instanceId) ? null : source.pose();
+        }
+        @Override public EndReason goneReason() {
+            return pendingStop.contains(instanceId) ? EndReason.STOPPED : EndReason.CASTER_GONE;
         }
     }
 }
