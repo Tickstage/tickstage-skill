@@ -7,6 +7,8 @@ import dev.tickstage.skill.core.status.StatusEngine;
 import dev.tickstage.skill.core.status.StatusInstance;
 import dev.tickstage.skill.core.projectile.ProjectileEngine;
 import dev.tickstage.skill.core.projectile.ProjectileWorld;
+import dev.tickstage.skill.core.resource.ResourcePool;
+import dev.tickstage.skill.core.resource.ResourcePort;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -25,6 +27,7 @@ public final class SkillEngine implements AutoCloseable {
     private final Attributes attributes;
     private final Attributes.Base readAttribute;
     private final DamagePipeline damage;
+    private final ResourcePort resources;
     private final ProjectileWorld space;
     private final ProjectileEngine flights;
     private final StatusEngine statuses = new StatusEngine(new StatusEffects());
@@ -37,6 +40,11 @@ public final class SkillEngine implements AutoCloseable {
     private boolean dispatching;
 
     public SkillEngine(CombatWorld world) {
+        this(world, new ResourcePool(Map.of()));
+    }
+
+    public SkillEngine(CombatWorld world, ResourcePort resources) {
+        this.resources = Objects.requireNonNull(resources);
         this.world = Objects.requireNonNull(world);
         attributes = new Attributes(world::attribute);
         readAttribute = attributes::get;
@@ -48,6 +56,8 @@ public final class SkillEngine implements AutoCloseable {
     public int stacks(UUID source, UUID target, String statusId) {
         return statuses.stacks(source, target, statusId);
     }
+
+    public double balance(UUID actor, String id) { return resources.amount(actor, id, now); }
 
     public int activeProjectiles() { return flights == null ? 0 : flights.size(); }
     public int activeStatuses() { return statuses.size(); }
@@ -84,6 +94,12 @@ public final class SkillEngine implements AutoCloseable {
         dispatching = true;
         try {
             cooldowns.expire(++now);
+            try {
+                resources.tick(now);
+            } catch (RuntimeException failure) {
+                System.getLogger(SkillEngine.class.getName()).log(System.Logger.Level.WARNING,
+                        "Resource maintenance failed", failure);
+            }
             statuses.tick();
             if (flights != null) flights.tick();
             var due = schedule.get(now);
@@ -125,6 +141,7 @@ public final class SkillEngine implements AutoCloseable {
     public void forget(UUID actor) {
         detach(actor);
         cooldowns.forget(actor);
+        resources.forget(actor);
     }
 
     @Override
@@ -137,6 +154,7 @@ public final class SkillEngine implements AutoCloseable {
         if (flights != null) flights.close();
         attributes.clear();
         pending = 0;
+        resources.clear();
     }
 
     private void finish(Cast cast) {
@@ -155,7 +173,20 @@ public final class SkillEngine implements AutoCloseable {
                 if (!cast.alive(cast.target)
                         || !world.canTarget(cast.caster, cast.caster, cast.target, cast.skill.range())
                         || !cast.running()) return CastResult.INVALID_TARGET;
-                if (initial && cast.skill.windupTicks() > 0) {
+                boolean preparing = initial && cast.skill.windupTicks() > 0;
+                if (!cast.skill.cost().isEmpty()) {
+                    try {
+                        var cost = cast.skill.cost();
+                        boolean paid = preparing ? resources.canPay(cast.caster, cost, now)
+                                : resources.pay(cast.caster, cost, now);
+                        if (!paid) return CastResult.INSUFFICIENT_RESOURCE;
+                        if (!cast.running()) return CastResult.INVALID_CASTER;
+                    } catch (RuntimeException error) {
+                        report(cast.caster, cast.skill.id(), error);
+                        return CastResult.RESOURCE_ERROR;
+                    }
+                }
+                if (preparing) {
                     cast.scheduleAfter(cast.skill.windupTicks());
                     return CastResult.ACCEPTED;
                 }
@@ -346,6 +377,8 @@ public final class SkillEngine implements AutoCloseable {
                 if (parent != null && !parent.running()) return;
                 damage.apply(new DamageRequest(caster, target, id, amount, hit.type()));
             }
+            case Action.Resource resource -> resources.add(resource.self() ? caster : target,
+                    resource.id(), resource.delta(), now);
             case Action.Status s -> statuses.apply(caster, s.self() ? caster : target, s.definition(), s.stacks());
             case Action.RemoveStatus s -> statuses.remove(caster, s.self() ? caster : target, s.id());
             case Action.Fx fx -> {

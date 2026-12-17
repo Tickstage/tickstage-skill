@@ -1,0 +1,2 @@
+# 按每秒 20 个战斗刻恢复。修改定义后重启，当前余额仅存于本次运行。
+mana: {max: 100, initial: 100, regenPerSecond: 5}

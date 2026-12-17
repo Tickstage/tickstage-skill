@@ -1,5 +1,8 @@
 package dev.tickstage.skill.paper;
 
+import dev.tickstage.skill.compiler.ResourceCompiler;
+import dev.tickstage.skill.core.resource.ResourceDefinition;
+import dev.tickstage.skill.core.resource.ResourcePool;
 import dev.tickstage.skill.core.Skill;
 import dev.tickstage.skill.core.SkillEngine;
 import org.bukkit.command.Command;
@@ -32,6 +35,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
     private SkillEngine engine;
     private BukkitTask ticker;
     private Path directory;
+    private Map<String, ResourceDefinition> resources;
     private PendingReload reload;
 
     private record PendingReload(CommandSender sender, FutureTask<Map<String, Skill>> task) {}
@@ -46,8 +50,15 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
             if (Files.notExists(directory.resolveSibling("statuses/ember.yml")))
                 saveResource("statuses/ember.yml", false);
         }
+        Path resourceFile = directory.resolveSibling("resources.yml");
+        if (Files.notExists(resourceFile)) saveResource("resources.yml", false);
         try {
-            skills = SkillFiles.load(directory, directory.resolveSibling("statuses"));
+            resources = new ResourceCompiler().compile("resources.yml", Files.readString(resourceFile));
+        } catch (IOException error) {
+            throw new IllegalStateException("无法读取资源定义", error);
+        }
+        try {
+            skills = SkillFiles.load(directory, directory.resolveSibling("statuses"), resources);
             getLogger().info("已加载技能 " + skills.keySet());
         } catch (IOException | RuntimeException error) {
             getLogger().severe("技能加载失败，修复后可执行 /tskill reload。 " + error.getMessage());
@@ -58,7 +69,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
             case "internal" -> true;
             default -> throw new IllegalArgumentException("damage-mode 应为 vanilla 或 internal");
         };
-        engine = new SkillEngine(new PaperCombatWorld(getServer(), getLogger(), builtin));
+        engine = new SkillEngine(new PaperCombatWorld(getServer(), getLogger(), builtin), new ResourcePool(resources));
         getServer().getPluginManager().registerEvents(this, this);
         ticker = getServer().getScheduler().runTaskTimer(this, this::tick, 1, 1);
     }
@@ -84,7 +95,8 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void death(EntityDeathEvent event) {
-        engine.detach(event.getEntity().getUniqueId());
+        if (event.getEntity() instanceof Player) engine.detach(event.getEntity().getUniqueId());
+        else engine.forget(event.getEntity().getUniqueId());
     }
 
     @Override
@@ -99,6 +111,13 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         switch (action) {
             case "list" -> sender.sendMessage("已加载技能 " + skills.keySet());
             case "reload" -> reloadSkills(sender);
+            case "resources" -> {
+                if (!(sender instanceof Player player)) return false;
+                for (String key : resources.keySet()) {
+                    double value = engine.balance(player.getUniqueId(), key);
+                    player.sendMessage(String.format(Locale.ROOT, "%s %.1f / %.1f", key, value, resources.get(key).max()));
+                }
+            }
             case "interrupt" -> {
                 if (!(sender instanceof Player player)) sender.sendMessage("仅玩家可打断自己的施法");
                 else sender.sendMessage(engine.interrupt(player.getUniqueId()) ? "已打断" : "没有可打断的施法");
@@ -136,6 +155,8 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         sender.sendMessage(switch (engine.cast(actor, target.getUniqueId(), skill)) {
             case ACCEPTED -> "开始施放 " + id;
             case COOLDOWN -> "冷却剩余 " + engine.cooldownRemaining(actor, id) + " tick";
+            case INSUFFICIENT_RESOURCE -> "施法资源不足";
+            case RESOURCE_ERROR -> "无法确认资源扣除，请联系管理员";
             case BUSY -> "正在施法";
             case INVALID_TARGET -> "目标不可攻击、被遮挡或超出范围";
             case INVALID_CASTER -> "施法者不可用";
@@ -159,7 +180,8 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
             return;
         }
         Path path = directory;
-        var read = new FutureTask<>(() -> SkillFiles.load(path, path.resolveSibling("statuses")));
+        var definitions = resources;
+        var read = new FutureTask<>(() -> SkillFiles.load(path, path.resolveSibling("statuses"), definitions));
         reload = new PendingReload(sender, read);
         getServer().getScheduler().runTaskAsynchronously(this, read);
     }
@@ -183,8 +205,8 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         boolean admin = sender.hasPermission(ADMIN);
         if (!sender.hasPermission(USE)) return List.of();
         var choices = switch (args.length) {
-            case 1 -> admin ? List.of("list", "cast", "interrupt", "reload", "castas")
-                            : List.of("list", "cast", "interrupt");
+            case 1 -> admin ? List.of("list", "cast", "interrupt", "resources", "reload", "castas")
+                            : List.of("list", "cast", "interrupt", "resources");
             case 2 -> args[0].equalsIgnoreCase("cast") ? skills.keySet() : List.<String>of();
             case 3 -> admin && args[0].equalsIgnoreCase("castas") ? skills.keySet() : List.<String>of();
             default -> List.<String>of();

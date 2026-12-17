@@ -7,6 +7,7 @@ import dev.tickstage.skill.core.projectile.ProjectileSpec;
 import dev.tickstage.skill.core.status.StatusDefinition;
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
@@ -28,7 +29,7 @@ public final class SkillCompiler {
     }
 
     public Skill compile(String sourceName, String yaml) {
-        var root = YamlValue.parse(sourceName, yaml).fields("id", "name", "target", "cast", "cooldown", "release");
+        var root = YamlValue.parse(sourceName, yaml).fields("id", "name", "target", "cast", "cooldown", "cost", "release");
         String id = identifier(root.require("id"));
         String name = root.get("name") == null ? id : root.get("name").string();
         if (name.length() > 128) throw root.get("name").error("name exceeds 128 characters");
@@ -46,10 +47,16 @@ public final class SkillCompiler {
             if (cast.get("interruptible") != null) interruptible = cast.get("interruptible").bool();
         }
         int cooldown = root.get("cooldown") == null ? 0 : ticks(root.get("cooldown"), 0);
+        Map<String, Double> cost = new LinkedHashMap<>();
+        if (root.get("cost") != null) {
+            var costs = root.get("cost").fields(SkillCompiler::identifier).values();
+            if (costs.size() > 16) throw root.get("cost").error("expected at most 16 resource costs");
+            costs.forEach((key, value) -> cost.put(key, ResourceCompiler.amount(value, true).doubleValue()));
+        }
         YamlValue release = root.require("release");
         List<Action> actions = actions(release, Scope.RELEASE);
         try {
-            return new Skill(id, name, range, windup, interruptible, cooldown, actions);
+            return new Skill(id, name, range, windup, interruptible, cooldown, actions, cost);
         } catch (IllegalArgumentException e) {
             throw release.error(e.getMessage());
         }
@@ -62,15 +69,17 @@ public final class SkillCompiler {
         List<Action> actions = new ArrayList<>(sequence.size());
         for (var entry : sequence) {
             var fields = switch (scope) {
-                case RELEASE -> entry.fields("damage", "fx", "status", "removeStatus", "projectile", "delay", "repeat", "chain");
-                case REPEAT -> entry.fields("damage", "fx", "status", "removeStatus", "projectile");
-                case IMMEDIATE -> entry.fields("damage", "fx", "status", "removeStatus");
+                case RELEASE -> entry.fields("damage", "fx", "status", "removeStatus", "resource",
+                        "projectile", "delay", "repeat", "chain");
+                case REPEAT -> entry.fields("damage", "fx", "status", "removeStatus", "resource", "projectile");
+                case IMMEDIATE -> entry.fields("damage", "fx", "status", "removeStatus", "resource");
             };
             if (fields.values().size() != 1) throw entry.error("expected exactly one action");
             var action = fields.values().entrySet().iterator().next();
             var body = action.getValue();
             actions.add(switch (action.getKey()) {
                 case "damage" -> damage(body);
+                case "resource" -> resource(body);
                 case "status" -> status(body, false);
                 case "removeStatus" -> status(body, true);
                 case "fx" -> new Action.Fx(identifier(body.isString() ? body : body.fields("id").require("id")));
@@ -105,6 +114,25 @@ public final class SkillCompiler {
         return new Action.Projectile(spec, actions(fields.require("onHit"), Scope.IMMEDIATE));
     }
 
+    private static Action.Resource resource(YamlValue body) {
+        var fields = body.fields("id", "add", "consume", "target");
+        String id = identifier(fields.require("id"));
+        var add = fields.get("add");
+        var consume = fields.get("consume");
+        if ((add == null) == (consume == null)) throw body.error("expected exactly one of add or consume");
+        double amount = ResourceCompiler.amount(add != null ? add : consume, false).doubleValue();
+        return new Action.Resource(id, add != null ? amount : -amount, self(fields.get("target"), true));
+    }
+
+    private static boolean self(YamlValue target, boolean defaultSelf) {
+        if (target == null) return defaultSelf;
+        return switch (target.string()) {
+            case "caster" -> true;
+            case "target" -> false;
+            default -> throw target.error("expected caster or target");
+        };
+    }
+
     private Action status(YamlValue body, boolean remove) {
         YamlValue reference = body;
         boolean self = false;
@@ -113,14 +141,7 @@ public final class SkillCompiler {
             var fields = remove ? body.fields("id", "target") : body.fields("id", "stacks", "target");
             reference = fields.require("id");
             if (fields.get("stacks") != null) stacks = fields.get("stacks").integer(1, 1024);
-            var target = fields.get("target");
-            if (target != null) {
-                self = switch (target.string()) {
-                    case "caster" -> true;
-                    case "target" -> false;
-                    default -> throw target.error("expected caster or target");
-                };
-            }
+            self = self(fields.get("target"), false);
         }
         String id = identifier(reference);
         var definition = statuses.get(id);

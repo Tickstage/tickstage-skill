@@ -35,6 +35,13 @@ public sealed interface Action {
         }
     }
 
+    record Resource(String id, double delta, boolean self) implements Action {
+        public Resource {
+            Skill.checkId(id);
+            if (!Double.isFinite(delta) || delta == 0) throw new IllegalArgumentException("Invalid change");
+        }
+    }
+
     record Delay(int ticks) implements Action {
         public Delay { Skill.checkTicks(ticks, 1); }
     }
@@ -61,7 +68,7 @@ public sealed interface Action {
         if (copy.isEmpty() || copy.size() > 16) throw new IllegalArgumentException("Expected 1..16 effects");
         for (Action effect : copy) {
             if (launches && effect instanceof Projectile) continue;
-            if (!(effect instanceof Fx || effect instanceof Damage || effect instanceof Status || effect instanceof RemoveStatus))
+            if (!(effect instanceof Fx || effect instanceof Damage || effect instanceof Resource || effect instanceof Status || effect instanceof RemoveStatus))
                 throw new IllegalArgumentException("Expected an immediate effect");
         }
         return copy;

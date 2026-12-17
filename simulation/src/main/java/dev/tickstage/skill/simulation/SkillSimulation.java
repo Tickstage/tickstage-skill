@@ -8,6 +8,8 @@ import dev.tickstage.skill.core.SkillEngine;
 import dev.tickstage.skill.core.combat.Attributes;
 import dev.tickstage.skill.core.combat.DamagePipeline;
 import dev.tickstage.skill.core.projectile.Vec3;
+import dev.tickstage.skill.core.resource.ResourceDefinition;
+import dev.tickstage.skill.core.resource.ResourcePool;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -59,17 +61,21 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
     private final java.util.Random rolls;
 
     public SkillSimulation() {
-        this(null);
+        this(null, Map.of());
+    }
+
+    public SkillSimulation(Map<String, ResourceDefinition> resources) {
+        this(null, resources);
     }
 
     /** Use the built-in mitigation and critical hit rules with repeatable rolls. */
     public static SkillSimulation builtin(long seed) {
-        return new SkillSimulation(new java.util.Random(seed));
+        return new SkillSimulation(new java.util.Random(seed), Map.of());
     }
 
-    private SkillSimulation(java.util.Random rolls) {
+    private SkillSimulation(java.util.Random rolls, Map<String, ResourceDefinition> resources) {
         this.rolls = rolls;
-        this.engine = new SkillEngine(this);
+        this.engine = new SkillEngine(this, new ResourcePool(resources));
     }
 
     @Override

@@ -2,10 +2,11 @@ package dev.tickstage.skill.compiler;
 
 import java.io.StringReader;
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.regex.Pattern;
 import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
@@ -86,17 +87,23 @@ record YamlValue(String source, String path, Node node) {
     }
 
     Fields fields(String... allowed) {
+        Set<String> keys = Set.of(allowed);
+        return fields(key -> {
+            if (!keys.contains(key.string())) throw key.error("unknown field");
+        });
+    }
+
+    Fields fields(Consumer<YamlValue> validateKey) {
         if (!(node instanceof MappingNode mapping) || !Tag.MAP.equals(node.getTag())) {
             throw error("expected mapping");
         }
-        Set<String> keys = Set.of(allowed);
-        Map<String, YamlValue> values = new HashMap<>();
+        Map<String, YamlValue> values = new LinkedHashMap<>();
         // compose() does not construct a Map, so check duplicates before inserting values.
         for (var entry : mapping.getValue()) {
             Node key = entry.getKeyNode();
             String name = new YamlValue(source, path, key).string();
             String childPath = path + "." + name;
-            if (!keys.contains(name)) throw error(source, childPath, key.getStartMark(), "unknown field");
+            validateKey.accept(new YamlValue(source, childPath, key));
             if (values.containsKey(name)) throw error(source, childPath, key.getStartMark(), "duplicate field");
             values.put(name, new YamlValue(source, childPath, entry.getValueNode()));
         }

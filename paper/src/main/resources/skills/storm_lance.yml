@@ -2,6 +2,7 @@ id: storm_lance
 name: 贯雷枪
 target: {range: 32}
 cooldown: 3s
+cost: {mana: 20}
 cast: {duration: 4t}
 release:
   - projectile:

@@ -1,11 +1,17 @@
 package dev.tickstage.skill.core;
 
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Pattern;
 
 /** Immutable and shareable by casts, even across a registry reload. */
 public record Skill(String id, String name, double range, int windupTicks, boolean interruptible,
-                    int cooldownTicks, List<Action> release) {
+                    int cooldownTicks, List<Action> release, Map<String, Double> cost) {
+    public Skill(String id, String name, double range, int windupTicks, boolean interruptible,
+                 int cooldownTicks, List<Action> release) {
+        this(id, name, range, windupTicks, interruptible, cooldownTicks, release, Map.of());
+    }
+
     private static final Pattern ID = Pattern.compile("[a-z][a-z0-9_.-]*(?::[a-z][a-z0-9_.-]*)?");
 
     public Skill {
@@ -14,6 +20,12 @@ public record Skill(String id, String name, double range, int windupTicks, boole
         checkRange(range);
         checkTicks(windupTicks, 0);
         checkTicks(cooldownTicks, 0);
+        cost = Map.copyOf(cost);
+        if (cost.size() > 16) throw new IllegalArgumentException("At most 16 resource costs");
+        cost.forEach((resource, amount) -> {
+            checkId(resource);
+            if (!Double.isFinite(amount) || amount < 0) throw new IllegalArgumentException("Invalid cost");
+        });
         release = List.copyOf(release);
         if (release.isEmpty() || release.size() > 64) throw new IllegalArgumentException("Expected 1..64 actions");
         if (steps(release) > 1024) throw new IllegalArgumentException("Expanded action count exceeds 1024");
