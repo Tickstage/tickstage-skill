@@ -28,6 +28,11 @@ import java.util.UUID;
  * Each caster owns at most one cast, with at most one scheduled continuation.
  */
 public final class SkillEngine implements AutoCloseable {
+    /** Shared by ordinary casts. Detached effects retain just the two release parameters. */
+    private record Power(int level, double scale) {
+        static final Power BASE = new Power(1, 1);
+    }
+
     private final CombatWorld world;
     private final Reservations reservations;
     private final Attributes attributes;
@@ -66,7 +71,7 @@ public final class SkillEngine implements AutoCloseable {
         readAttribute = attributes::get;
         damage = Objects.requireNonNull(world.damagePipeline(attributes));
         motions = new MotionEngine(world.motionWorld());
-        zones = new ZoneEngine(world, zoneEffects(1));
+        zones = new ZoneEngine(world, zoneEffects(Power.BASE));
         space = world.projectileWorld();
         flights = space == null ? null : new ProjectileEngine(space);
     }
@@ -106,9 +111,16 @@ public final class SkillEngine implements AutoCloseable {
 
     /** Callbacks may interrupt, forget or close. Recursive casts are rejected. */
     public CastResult cast(UUID caster, UUID target, Skill skill) {
+        return cast(caster, target, skill, 1);
+    }
+
+    /** A trusted caller chooses the level. All levels share the same cooldown and resource costs. */
+    public CastResult cast(UUID caster, UUID target, Skill skill, int level) {
         if (closed) return CastResult.CLOSED;
-        if (dispatching || active.containsKey(caster)) return CastResult.BUSY;
         Objects.requireNonNull(skill);
+        if (level < 1 || level > skill.maxLevel())
+            throw new IllegalArgumentException("Expected level in 1.." + skill.maxLevel());
+        if (dispatching || active.containsKey(caster)) return CastResult.BUSY;
         if (caster == null) return CastResult.INVALID_CASTER;
         if (cannotCast(caster)) return CastResult.CONTROLLED;
         if (skill.selfTarget()) {
@@ -120,7 +132,7 @@ public final class SkillEngine implements AutoCloseable {
         if (recoveryRemaining(caster) > 0) return CastResult.RECOVERING;
         var claim = reservations.acquire(skill, active.size(), activeProjectiles(), activeZones());
         if (claim == null) return CastResult.CAPACITY;
-        Cast cast = new Cast(caster, target, skill, claim);
+        Cast cast = new Cast(caster, target, skill, claim, level);
         active.put(caster, cast);
         dispatching = true;
         try {
@@ -285,7 +297,7 @@ public final class SkillEngine implements AutoCloseable {
                         cast.scheduleAfter(charge.maxTicks());
                         return CastResult.ACCEPTED;
                     }
-                    cast.scale = charge.scale(now - cast.chargeStart);
+                    cast.power = new Power(cast.power.level, charge.scale(now - cast.chargeStart));
                 }
                 cast.released = true;
                 cooldowns.start(cast.caster, RECOVERY, now, cast.skill.recoveryTicks());
@@ -372,13 +384,14 @@ public final class SkillEngine implements AutoCloseable {
         long due;
         boolean released;
         long chargeStart = -1;
-        double scale = 1;
+        Power power;
         int index;
         int iteration;
         Set<UUID> excluded;
         UUID previous;
 
-        Cast(UUID caster, UUID target, Skill skill, Reservations.Claim claim) {
+        Cast(UUID caster, UUID target, Skill skill, Reservations.Claim claim, int level) {
+            this.power = level == 1 ? Power.BASE : new Power(level, 1);
             this.claim = claim;
             this.caster = caster;
             this.target = target;
@@ -409,8 +422,8 @@ public final class SkillEngine implements AutoCloseable {
                     }
                     case Action.Zone zone -> {
                         claim.createZone();
-                        if (scale == 1) zones.create(caster, target, skill.id(), zone.spec());
-                        else zones.create(caster, target, skill.id(), zone.spec(), zoneEffects(scale));
+                        if (power == Power.BASE) zones.create(caster, target, skill.id(), zone.spec());
+                        else zones.create(caster, target, skill.id(), zone.spec(), zoneEffects(power));
                     }
                     case Action.Area area -> {
                         UUID center = area.atCaster() ? caster : target;
@@ -480,27 +493,27 @@ public final class SkillEngine implements AutoCloseable {
         boolean effect(Action action, UUID from, UUID current) {
             if (action instanceof Action.Projectile shot) {
                 claim.launch();
-                launch(caster, current, skill.id(), shot, scale);
+                launch(caster, current, skill.id(), shot, power);
             } else {
-                immediate(action, caster, from, current, skill.id(), this, scale);
+                immediate(action, caster, from, current, skill.id(), this, power);
             }
             return alive(caster) && alive(current);
         }
     }
 
     // Capture release power without retaining a completed Cast or its scheduled actions.
-    private ZoneEngine.Listener zoneEffects(double scale) {
+    private ZoneEngine.Listener zoneEffects(Power power) {
         return (zoneId, caster, target, center, skillId, effects) -> {
             for (var effect : effects) {
                 if (!zones.current(zoneId) || !world.active(caster) || !world.active(target)) break;
-                immediate(effect, caster, center, target, skillId, null, scale);
+                immediate(effect, caster, center, target, skillId, null, power);
             }
         };
     }
 
     // Flights hold only their own program and origin skill id. Ending the cast
     // cannot cancel a released projectile or retain a completed cast's state.
-    private void launch(UUID owner, UUID primary, String skillId, Action.Projectile shot, double scale) {
+    private void launch(UUID owner, UUID primary, String skillId, Action.Projectile shot, Power power) {
         if (flights == null) throw new IllegalStateException("Missing projectile world");
         var start = space.position(owner);
         var end = space.position(primary);
@@ -510,23 +523,23 @@ public final class SkillEngine implements AutoCloseable {
         flights.launch(owner, primary, start.get(), direction, shot.spec(), (source, victim) -> {
             for (var effect : shot.onHit()) {
                 if (closed || !world.active(source) || !world.active(victim)) break;
-                immediate(effect, source, source, victim, skillId, null, scale);
+                immediate(effect, source, source, victim, skillId, null, power);
             }
         });
     }
 
-    private void immediate(Action action, UUID caster, UUID from, UUID target, String id, Cast parent, double scale) {
+    private void immediate(Action action, UUID caster, UUID from, UUID target, String id, Cast parent, Power power) {
         switch (action) {
             case Action.Branch branch -> {
-                boolean taken = branch.condition().test(readAttribute, caster, target);
+                boolean taken = branch.condition().test(readAttribute, caster, target, power.level);
                 for (Action effect : taken ? branch.thenActions() : branch.elseActions()) {
                     if (closed || !world.active(caster) || !world.active(target)) break;
                     if (parent != null && !parent.running()) break;
-                    immediate(effect, caster, from, target, id, parent, scale);
+                    immediate(effect, caster, from, target, id, parent, power);
                 }
             }
             case Action.Damage hit -> {
-                double amount = hit.amount().evaluateWith(readAttribute, caster, target) * scale;
+                double amount = hit.amount().evaluateWith(readAttribute, caster, target, power.level) * power.scale;
                 if (amount <= 0 || closed || !world.active(caster) || !world.active(target)) return;
                 if (parent != null && !parent.running()) return;
                 var result = damage.apply(new DamageRequest(caster, target, id, amount, hit.type()));
@@ -536,11 +549,11 @@ public final class SkillEngine implements AutoCloseable {
                 for (var effect : hit.onDamage()) {
                     if (closed || !world.active(caster) || !world.active(target)) break;
                     if (parent != null && !parent.running()) break;
-                    immediate(effect, caster, from, target, id, parent, scale);
+                    immediate(effect, caster, from, target, id, parent, power);
                 }
             }
             case Action.Heal heal -> {
-                double amount = heal.amount().evaluateWith(readAttribute, caster, target) * scale;
+                double amount = heal.amount().evaluateWith(readAttribute, caster, target, power.level) * power.scale;
                 if (amount > 0 && !closed && (parent == null || parent.running()))
                     world.heal(caster, heal.self() ? caster : target, amount);
             }

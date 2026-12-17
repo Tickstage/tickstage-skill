@@ -8,7 +8,13 @@ import java.util.regex.Pattern;
 /** Immutable and shareable by casts, even across a registry reload. */
 public record Skill(String id, String name, double range, int windupTicks, boolean interruptible,
                     int cooldownTicks, List<Action> release, Map<String, Double> cost, boolean selfTarget,
-                    Charge charge, int recoveryTicks) {
+                    Charge charge, int recoveryTicks, int maxLevel) {
+    public Skill(String id, String name, double range, int windupTicks, boolean interruptible,
+                 int cooldownTicks, List<Action> release, Map<String, Double> cost, boolean selfTarget,
+                 Charge charge, int recoveryTicks) {
+        this(id, name, range, windupTicks, interruptible, cooldownTicks, release, cost, selfTarget, charge, recoveryTicks, 1);
+    }
+
     public Skill(String id, String name, double range, int windupTicks, boolean interruptible,
                  int cooldownTicks, List<Action> release, Map<String, Double> cost, boolean selfTarget) {
         this(id, name, range, windupTicks, interruptible, cooldownTicks, release, cost, selfTarget, null, 0);
@@ -28,6 +34,7 @@ public record Skill(String id, String name, double range, int windupTicks, boole
 
     public Skill {
         checkId(id);
+        Formula.checkLevel(maxLevel);
         if (name.isBlank() || name.length() > 128) throw new IllegalArgumentException("Invalid name");
         checkRange(range);
         checkTicks(windupTicks, 0);

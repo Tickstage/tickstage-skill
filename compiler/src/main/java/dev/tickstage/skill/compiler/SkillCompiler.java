@@ -37,11 +37,12 @@ public final class SkillCompiler {
 
     public Skill compile(String sourceName, String yaml) {
         var root = YamlValue.parse(sourceName, yaml).fields(
-                "id", "name", "target", "cast", "charge", "recovery", "cooldown", "cost", "release", "marks", "fragments");
+                "id", "name", "maxLevel", "target", "cast", "charge", "recovery", "cooldown", "cost", "release", "marks", "fragments");
         String id = identifier(root.require("id"));
         String name = root.get("name") == null ? id : root.get("name").string();
         if (name.length() > 128) throw root.get("name").error("name exceeds 128 characters");
 
+        int maxLevel = root.get("maxLevel") == null ? 1 : root.get("maxLevel").integer(1, 1000);
         double range = 16;
         boolean selfTarget = false;
         var selection = root.get("target");
@@ -74,7 +75,7 @@ public final class SkillCompiler {
         YamlValue release = root.require("release");
         List<Action> actions = new ActionCompiler(root).compile(release);
         try {
-            return new Skill(id, name, range, windup, interruptible, cooldown, actions, cost, selfTarget, charge, recovery);
+            return new Skill(id, name, range, windup, interruptible, cooldown, actions, cost, selfTarget, charge, recovery, maxLevel);
         } catch (IllegalArgumentException e) {
             throw release.error(e.getMessage());
         }
@@ -267,7 +268,7 @@ public final class SkillCompiler {
         }
 
         private Action.Damage hit(YamlValue body) {
-            if (!body.isMapping()) return damage(body);
+            if (!body.isMapping()) return new Action.Damage(formula(body), "physical");
             var fields = body.fields("amount", "type", "lifeSteal", "onDamage");
             var type = fields.get("type");
             var steal = fields.get("lifeSteal");
@@ -393,13 +394,17 @@ public final class SkillCompiler {
             amount = damage.require("amount");
             if (damage.get("type") != null) type = identifier(damage.get("type"));
         }
-        return new Action.Damage(formula(amount), type);
+        return new Action.Damage(formula(amount, false), type);
     }
 
     private static Formula formula(YamlValue amount) {
+        return formula(amount, true);
+    }
+
+    private static Formula formula(YamlValue amount, boolean skill) {
         String expression = amount.isString() ? amount.string() : amount.decimal();
         try {
-            return Formula.compile(expression);
+            return skill ? Formula.compileSkill(expression) : Formula.compile(expression);
         } catch (IllegalArgumentException e) {
             throw amount.error(e.getMessage());
         }
