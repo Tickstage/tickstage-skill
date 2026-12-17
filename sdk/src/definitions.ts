@@ -29,6 +29,9 @@ export function defineStatus(definition: StatusDefinition): StatusDefinition {
   if (pulse) checkDuration(pulse.interval);
   for (const hit of [pulse?.damage, onFull?.damage]) {
     const amount = typeof hit === "object" ? hit.amount : hit;
+    if (typeof amount === "string" && /\bparam\./.test(amount)) {
+      throw new RangeError("Status damage cannot reference fragment parameters");
+    }
     if (typeof amount === "string" && /\bskill\.level\b/.test(amount)) {
       throw new RangeError("Status damage cannot reference skill.level");
     }

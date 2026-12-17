@@ -31,12 +31,16 @@ export interface Extension {
   options?: Readonly<Record<string, string>>;
 }
 
+export type FragmentParams = Readonly<Record<string, Formula | "required">>;
+export type FragmentArgs = Readonly<Record<string, Formula>>;
+export type FragmentRef = string | { id: string; args?: FragmentArgs };
+
 export type Immediate =
   | { extension: Extension }
   | { knockback: Motion }
   | { pull: Motion }
-  | { call: string }
-  | { use: string }
+  | { call: FragmentRef }
+  | { use: FragmentRef }
   | { damage: Formula | ({ amount: Formula } & DamageOptions) }
   | { heal: Formula | { amount: Formula; target?: Target } }
   | { fx: Fx }
@@ -116,8 +120,11 @@ export type Action =
 /** One named, shared action list per file. */
 export interface Fragment {
   id: string;
+  params?: FragmentParams;
   effects: readonly Action[];
 }
+
+export type LocalFragment = readonly Action[] | { params: FragmentParams; effects: readonly Action[] };
 
 export interface Skill {
   id: string;
@@ -134,7 +141,7 @@ export interface Skill {
   cooldown?: Duration;
   cost?: Readonly<Record<string, number>>;
   marks?: Readonly<Record<string, Duration>>;
-  fragments?: Readonly<Record<string, readonly Action[]>>;
+  fragments?: Readonly<Record<string, LocalFragment>>;
   release: readonly Action[];
 }
 

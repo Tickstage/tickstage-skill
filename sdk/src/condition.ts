@@ -20,13 +20,21 @@ export function balance(id: string, actor: Target = "caster"): string {
   return lookup(actor, "resource", id);
 }
 
+/** Reference an argument of the enclosing fragment in a numeric expression. */
+export function param<const K extends string>(name: K): `param.${K}` {
+  if (typeof name !== "string" || !/^[a-z][a-z0-9_]{0,31}$/.test(name)) {
+    throw new RangeError("Invalid fragment parameter " + name);
+  }
+  return `param.${name}`;
+}
+
 // Check the Java arithmetic grammar without evaluating user expressions.
 export function operand(value: Formula): string {
   if (typeof value !== "number" && typeof value !== "string") throw new TypeError("Invalid operand");
   const text = String(value).trim();
   if (text.length > 256) throw new RangeError("Formula exceeds 256 characters");
   let at = 0;
-  const token = /(?:caster|target)\.(?:stacks|resource)\s*\(([^()]*)\)|skill\.level|(?:caster|target)\.[a-z][a-z0-9_]*|[0-9]+(?:\.[0-9]+)?/y;
+  const token = /(?:caster|target)\.(?:stacks|resource)\s*\(([^()]*)\)|param\.[a-z][a-z0-9_]{0,31}|skill\.level|(?:caster|target)\.[a-z][a-z0-9_]*|[0-9]+(?:\.[0-9]+)?/y;
   function peek() {
     while (at < text.length && /[ \r\n\t]/.test(text[at])) at++;
     return text[at];

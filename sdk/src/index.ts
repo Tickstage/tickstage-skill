@@ -1,6 +1,7 @@
 import { defineBindings, defineCombo } from "./combo.ts";
 import { definePassives, defineResources, defineStatus } from "./definitions.ts";
 import { checkExtension } from "./extension.ts";
+import { checkDefinition, checkReference, checkScope, localDefinition, type Scope } from "./fragment.ts";
 import { checkPackClasses, identifier } from "./validation.ts";
 import type { Condition, Formula } from "./condition.ts";
 import type {
@@ -8,13 +9,18 @@ import type {
   Projectile, RepeatEffect, ResourceChange, Resources, Skill, SkillPack, StatusDefinition, StatusRef, Target, TimelineEffect, Zone,
 } from "./types.ts";
 
-export { and, balance, compare, not, or, stacks, type Comparison, type Condition, type Formula } from "./condition.ts";
+export { and, balance, compare, not, or, param, stacks, type Comparison, type Condition, type Formula } from "./condition.ts";
 export { createExtensionFactory, extension } from "./extension.ts";
+export { call, use } from "./fragment.ts";
 export * from "./combo.ts";
 export * from "./definitions.ts";
 export type * from "./types.ts";
 
 export function defineSkill(skill: Skill): Skill {
+  return checkedSkill(skill);
+}
+
+function checkedSkill(skill: Skill, shared?: ReadonlyMap<string, Fragment>): Skill {
   const { maxLevel = 1, target } = skill;
   if (Object.hasOwn(skill, "classes")) {
     if (!Array.isArray(skill.classes) || !skill.classes.length) throw new RangeError("Expected non-empty classes");
@@ -40,29 +46,26 @@ export function defineSkill(skill: Skill): Skill {
   }
   if (!skill.release.length) throw new RangeError("Expected non-empty release");
   checkOrdinaryFx(skill.cast?.fx);
-  checkActions(skill.release);
-  if (skill.fragments) for (const actions of Object.values(skill.fragments)) checkActions(actions);
+  const locals = skill.fragments ?? {};
+  for (const [id, value] of Object.entries(locals)) {
+    identifier(id);
+    const fragment = localDefinition(value);
+    checkDefinition(fragment, !Array.isArray(value));
+    checkActions(fragment.effects, { locals, shared, params: fragment.params });
+  }
+  checkActions(skill.release, { locals, shared });
   return skill;
 }
 
-/** Inline a skill-local action list. The compiler checks scope and references at each call site. */
-export function call(id: string) {
-  return { call: id };
-}
-
-/** Resolve a shared fragment in the global library, even if a local fragment has the same name. */
-export function use(id: string) {
-  identifier(id);
-  return { use: id };
-}
-
-export function defineFragment(fragment: Fragment): Fragment {
-  identifier(fragment.id);
-  if (!Array.isArray(fragment.effects) || fragment.effects.length < 1 || fragment.effects.length > 64) {
-    throw new RangeError("Expected 1..64 fragment actions");
-  }
-  checkActions(fragment.effects);
+export function defineFragment<const F extends Fragment>(fragment: F): F {
+  checkFragment(fragment);
   return fragment;
+}
+
+function checkFragment(fragment: Fragment, shared?: ReadonlyMap<string, Fragment>) {
+  identifier(fragment.id);
+  checkDefinition(fragment);
+  checkActions(fragment.effects, { shared, params: fragment.params });
 }
 
 export function damage(amount: Formula, options?: string | DamageOptions): Immediate {
@@ -139,28 +142,38 @@ function checkProjectile({ yaw, pitch }: Projectile) {
 }
 
 // Literal actions can bypass the builder. Java checks targeting after expanding fragments.
-function checkActions(actions: readonly Action[]) {
+function checkActions(actions: readonly Action[], scope: Scope) {
+  const nested = (children: readonly Action[]) => checkActions(children, scope);
   for (const action of actions) {
     if ("fx" in action) checkOrdinaryFx(action.fx);
-    else if ("extension" in action) checkExtension(action.extension);
-    else if ("projectile" in action) {
+    else if ("use" in action) checkReference(action.use, false, scope);
+    else if ("call" in action) checkReference(action.call, true, scope);
+    else if ("extension" in action) {
+      checkExtension(action.extension);
+      for (const value of Object.values(action.extension.args ?? {})) checkScope(value, scope.params);
+    } else if ("projectile" in action) {
       checkProjectile(action.projectile);
-      checkActions(action.projectile.onHit);
-    } else if ("repeat" in action) checkActions(action.repeat.effects);
-    else if ("timeline" in action) for (const cue of action.timeline) checkActions(cue.effects);
+      nested(action.projectile.onHit);
+    } else if ("repeat" in action) nested(action.repeat.effects);
+    else if ("timeline" in action) for (const cue of action.timeline) nested(cue.effects);
     else if ("area" in action) {
       checkPointShape(action.area);
-      checkActions(action.area.effects);
-    } else if ("chain" in action) checkActions(action.chain.effects);
+      nested(action.area.effects);
+    } else if ("chain" in action) nested(action.chain.effects);
     else if ("zone" in action) {
       checkZone(action.zone);
       const { onEnter, onPulse, onExit, onExpire } = action.zone;
-      for (const group of [onEnter, onPulse, onExit, onExpire]) if (group) checkActions(group);
+      for (const group of [onEnter, onPulse, onExit, onExpire]) if (group) nested(group);
     } else if ("if" in action) {
-      checkActions(action.then);
-      if (action.else) checkActions(action.else);
-    } else if ("damage" in action && typeof action.damage === "object" && action.damage.onDamage) {
-      checkActions(action.damage.onDamage);
+      checkScope(action.if, scope.params);
+      nested(action.then);
+      if (action.else) nested(action.else);
+    } else if ("damage" in action) {
+      const hit = action.damage;
+      checkScope(typeof hit === "object" ? hit.amount : hit, scope.params);
+      if (typeof hit === "object" && hit.onDamage) nested(hit.onDamage);
+    } else if ("heal" in action) {
+      checkScope(typeof action.heal === "object" ? action.heal.amount : action.heal, scope.params);
     }
   }
 }
@@ -293,9 +306,13 @@ export function compilePack(pack: SkillPack): Readonly<Record<string, string>> {
       files[path] = render(entry);
     }
   }
-  add("skills", pack.skills, serialize);
+  const shared = new Map(pack.fragments?.map(fragment => [fragment.id, fragment]));
+  add("skills", pack.skills, skill => encode(checkedSkill(skill, shared)));
   add("statuses", pack.statuses ?? [], serializeStatus);
-  add("fragments", pack.fragments ?? [], serializeFragment);
+  add("fragments", pack.fragments ?? [], fragment => {
+    checkFragment(fragment, shared);
+    return encode(fragment);
+  });
   add("combos", pack.combos ?? [], serialize);
   if (pack.resources && Object.keys(pack.resources).length) files["resources.yml"] = serializeResources(pack.resources);
   if (pack.passives !== undefined) files["passives.yml"] = serializePassives(pack.passives);

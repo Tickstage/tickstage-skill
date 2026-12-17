@@ -12,7 +12,7 @@ import { chainLightning, frostCircle, galeStep, healingCircle, healingTouch, spr
 import {
   area, at, balance, call, chain, comboStep, compare, damage, dash, defineBindings, defineCombo, defineFragment, definePassives,
   createExtensionFactory, defineResources,
-  defineSkill, defineStatus, delay, endZone, extension, fx, heal, knockback, not, or, projectile, pull, removeStatus, repeat, resource, serialize,
+  defineSkill, defineStatus, delay, endZone, extension, fx, heal, knockback, not, or, param, projectile, pull, removeStatus, repeat, resource, serialize,
   serializeBindings, serializeFragment, serializePassives, serializeResources, serializeStatus, stacks, status, timeline, use, when, zone,
   type Shape, type Skill,
 } from "../src/index.ts";
@@ -664,6 +664,35 @@ test("the Java checker links both classes and rejects incompatible bindings and 
 });
 
 const previewJar = fileURLToPath(new URL("../../preview/target/skill-preview.jar", import.meta.url));
+
+test("Java preview binds fragment formulas in the caller scope and preserves arithmetic grouping", async () => {
+  const strike = defineFragment({
+    id: "test:strike", params: { base: "required", scale: "skill.level - 1", adjustment: -2 },
+    effects: [when(compare(param("scale"), ">", 0), [
+      damage("param.base * param.scale + param.adjustment", { onDamage: [heal("-param.adjustment")] }),
+    ])],
+  });
+  const echo = defineFragment({
+    id: "test:echo", params: { raw: 8 },
+    effects: [use(strike, { base: param("raw"), scale: 1, adjustment: -3 })],
+  });
+  const skill = defineSkill({
+    id: "test:duet", maxLevel: 3,
+    fragments: {
+      hit: {
+        params: { power: "required", bonus: 1 },
+        effects: [use(strike, { base: "param.power + param.bonus" })],
+      },
+    },
+    release: [call("hit", { power: "caster.attack * 3 - target.armor" }), use(echo)],
+  });
+  const replay = await previewSkill({ skills: [skill], fragments: [echo, strike] }, {
+    skill: skill.id, level: 3, targets: 1, caster: { attack: 4 }, target: { armor: 1 }, ticks: 2,
+  });
+  // ((4 * 3 - 1) + 1) * (3 - 1) - 2, then a separate invocation with explicit overrides.
+  assert.deepEqual(replay.events.filter(event => event.type === "hit").map(event => event.actual), [22, 5]);
+  assert.deepEqual(replay.events.filter(event => event.type === "heal").map(event => event.actual), [2, 3]);
+});
 
 test("Java preview records charge, release, damage and resource changes", async () => {
   assert.ok(existsSync(previewJar), "Build the preview tool with mvn -o -pl preview -am package first");
