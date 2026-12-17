@@ -71,6 +71,33 @@ class BundledSkillsTest {
         }
     }
 
+    @Test void spreadShotSplitsOnePaidReleaseIntoThreeIndependentDirections() throws Exception {
+        var skill = skills().filter(s -> s.id().equals("spread_shot")).findFirst().orElseThrow();
+        var pools = new ResourceCompiler().compile("resources.yml", Files.readString(resource("resources.yml")));
+        try (var sim = new SkillSimulation(pools)) {
+            var caster = sim.spawn("blue", 20, 0, 0, 0);
+            sim.setAttribute(caster, "attack", 4);
+            double side = Math.tan(Math.toRadians(12)) * 10;
+            var left = sim.spawn("red", 20, side, 0, 10);
+            var front = sim.spawn("red", 20, 0, 0, 10);
+            var right = sim.spawn("red", 20, -side, 0, 10);
+            assertEquals(CastResult.ACCEPTED, sim.engine().cast(caster, null, skill));
+            sim.advance(3);
+            assertEquals(0, sim.engine().activeProjectiles());
+            assertEquals(100, sim.engine().balance(caster, "mana"));
+            sim.face(caster, 0, 0, 1);
+            sim.advance(1);
+            assertEquals(3, sim.engine().activeProjectiles());
+            assertEquals(88, sim.engine().balance(caster, "mana"));
+            assertEquals(40, sim.engine().cooldownRemaining(caster, skill.id()));
+            sim.advance(8);
+            for (var id : java.util.List.of(left, front, right)) assertEquals(15, sim.health(id));
+            assertEquals(3, sim.hits().size());
+            assertEquals(0, sim.engine().activeProjectiles());
+            assertTrue(sim.errors().isEmpty());
+        }
+    }
+
     @Test void healingTouchNeverDamagesOrHealsTheCasterInsteadOfTheSelectedTeammate() throws Exception {
         var ability = skills().filter(skill -> skill.id().equals("healing_touch")).findFirst().orElseThrow();
         var resources = new ResourceCompiler().compile("resources.yml", Files.readString(resource("resources.yml")));

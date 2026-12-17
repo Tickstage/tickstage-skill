@@ -37,7 +37,7 @@ test("runtime validation rejects malformed selectors and out-of-range distances"
 function invalidTypes() {
   // @ts-expect-error allies is a group selector, not a single player
   defineSkill({ ...skill, target: { type: "allies" } });
-  // @ts-expect-error the only shorthand is self
+  // @ts-expect-error ally requires the object form
   defineSkill({ ...skill, target: "ally" });
   // @ts-expect-error the effect recipient is named target
   heal(4, "ally");

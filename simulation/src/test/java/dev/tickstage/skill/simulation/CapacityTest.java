@@ -21,6 +21,32 @@ class CapacityTest {
     private final ResourcePool mana = new ResourcePool(Map.of("mana", new ResourceDefinition(100,100,0)));
     private final SkillEngine engine = new SkillEngine(sim, mana, new CombatLimits(8, 2, 1));
 
+    @Test void aimedVolleyRejectsTheEntireBurstBeforeReservingOrPaying() throws Exception {
+        var spread = BundledSkillsTest.skills().filter(s -> s.id().equals("spread_shot")).findFirst().orElseThrow();
+        assertEquals(CAPACITY, engine.cast(a, null, spread));
+        assertEquals(100, engine.balance(a, "mana"));
+        assertEquals(0, engine.cooldownRemaining(a, spread.id()));
+        assertEquals(0, engine.activeCasts());
+        assertEquals(0, engine.activeProjectiles());
+        assertEquals(0, engine.pendingTasks());
+        var pair = new SkillCompiler().compile("pair", """
+                id: pair
+                target: aim
+                release:
+                  - repeat:
+                      count: 2
+                      interval: 2t
+                      effects:
+                        - projectile: {speed: 20, range: 12, onHit: [{damage: 1}]}
+                """);
+        assertEquals(ACCEPTED, engine.cast(a, null, pair));
+        assertEquals(1, engine.activeProjectiles());
+        assertTrue(engine.interrupt(a));
+        engine.detach(a);
+        assertEquals(0, engine.activeProjectiles());
+        assertEquals(ACCEPTED, engine.cast(b, null, pair));
+    }
+
     @Test void twoShotsReserveBeforeWindupAndOnlyLiveShotsRemainAfterInterrupt() {
         var compiler = new SkillCompiler();
         var burst = compiler.compile("burst", """

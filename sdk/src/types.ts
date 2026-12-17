@@ -39,7 +39,12 @@ export interface Projectile {
   speed: number;
   range: number;
   lifetime?: Duration;
+  /** Tracking requires an entity target. Aim shots accept only zero. */
   turnRate?: number;
+  /** Offset in degrees from -180 to 180. Positive turns right. Nonzero requires target "aim". */
+  yaw?: number;
+  /** Offset in degrees from -90 to 90. Positive tilts down. Nonzero requires target "aim". */
+  pitch?: number;
   radius?: number;
   pierce?: number;
   onHit: readonly Immediate[];
@@ -105,8 +110,8 @@ export interface Skill {
   /** Integer from 1 to 1000. The compiler defaults omitted levels to 1. */
   maxLevel?: number;
   name?: string;
-  /** Defaults to enemy. Ally selects another player on the caster's team, excluding the caster. */
-  target?: "self" | { type?: "enemy" | "ally"; range?: number };
+  /** Defaults to enemy. Ally selects another teammate. Aim fires along the caster's view without a lock. */
+  target?: "self" | "aim" | { type?: "enemy" | "ally"; range?: number };
   cast?: { duration?: Duration; interruptible?: boolean; fx?: Fx };
   charge?: { min?: Duration; max: Duration; maxScale?: number };
   recovery?: { duration: Duration };

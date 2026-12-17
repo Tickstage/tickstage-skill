@@ -57,3 +57,12 @@ export const healingTouch = defineSkill({
   cost: { mana: 10 }, cooldown: "5s", cast: { duration: "10t" },
   release: [heal(4, "target"), delay("1s"), repeat(2, "1s", [heal(2, "target")])],
 });
+
+export const spreadShot = defineSkill({
+  id: "spread_shot", name: "散射箭", target: "aim",
+  cost: { mana: 12 }, cooldown: "2s", cast: { duration: "4t" },
+  release: [-12, 0, 12].map(yaw => projectile({
+    yaw, speed: 32, range: 24, radius: 0.15,
+    onHit: [damage("3 + caster.attack * 0.5", "physical")],
+  })),
+});

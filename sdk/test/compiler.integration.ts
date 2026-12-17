@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { chainLightning, healingCircle, healingTouch, swordRain } from "../examples/skills.ts";
+import { chainLightning, healingCircle, healingTouch, spreadShot, swordRain } from "../examples/skills.ts";
 import {
   area, at, balance, call, chain, comboStep, compare, damage, dash, defineBindings, defineCombo, defineFragment, definePassives,
   defineResources,
@@ -275,6 +275,58 @@ test("the Java checker links generated skills, statuses, resources, passives, co
   const badResource = check(drainFile);
   assert.equal(badResource.status, 1);
   assert.match(badResource.stderr, /resources\.yml:.*\$\.mana\.initial/);
+});
+
+test("aim accepts free shots and checks pre-impact actions after expansion", t => {
+  const dir = mkdtempSync(join(tmpdir(), "skill-aim-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const library = join(dir, "fragments");
+  mkdirSync(library);
+  const shot = { speed: 32, range: 24, onHit: [fx("impact", "target"), damage(3), knockback(1)] };
+  const angled = projectile({ ...shot, yaw: -180, pitch: 90, turnRate: 0 });
+  writeFileSync(join(library, "angled.yml"), serializeFragment({ id: "angled", effects: [angled] }));
+  const check = (...skills: Skill[]) => {
+    const paths = skills.map(skill => {
+      const path = join(dir, skill.id + ".yml");
+      writeFileSync(path, serialize(skill));
+      return path;
+    });
+    const run = spawnSync("java", ["-jar", jar, "--fragments", library, ...paths], { encoding: "utf8" });
+    if (run.error) throw run.error;
+    return run;
+  };
+  const valid = check(
+    spreadShot,
+    { id: "volley", target: "aim", cast: { duration: "4t", fx: { id: "warmup", at: "caster" } },
+      release: [fx("charge", "origin"), delay("2t"), repeat(2, "1t", [use("angled")]),
+        timeline(at("1t", fx("launch", "caster"), projectile({ ...shot, yaw: 180, pitch: -90 })))] },
+    { id: "repeated", target: "aim", release: [repeat(2, "2t", [angled])] },
+    { id: "tracked", release: [projectile({ ...shot, yaw: 0, pitch: 0, turnRate: 4 })] },
+  );
+  assert.equal(valid.status, 0, valid.stderr);
+  for (const name of ["spread_shot", "volley", "repeated", "tracked"])
+    assert.ok(valid.stdout.includes("OK " + name + " "), valid.stdout);
+
+  const invalid: Skill[] = [
+    { id: "enemy_offset", release: [projectile({ ...shot, yaw: 1 })] },
+    { id: "enemy_repeat", target: { type: "enemy" }, release: [repeat(1, "1t", [use("angled")])] },
+    { id: "enemy_pitch", release: [timeline(at("1t", projectile({ ...shot, pitch: -0.5 })))] },
+    { id: "empty_aim", target: "aim", release: [delay("1t"), fx("charge", "caster")] },
+    { id: "turn", target: "aim", release: [projectile({ ...shot, turnRate: 1 })] },
+    { id: "repeat_turn", target: "aim", release: [angled, repeat(2, "1t", [projectile({ ...shot, turnRate: 1 })])] },
+    { id: "target_fx", target: "aim", release: [fx("spark", "target"), angled] },
+    { id: "implicit_target", target: "aim", release: [fx("spark"), angled] },
+    { id: "cast_target", target: "aim", cast: { duration: "1t", fx: { id: "spark", at: "target" } }, release: [angled] },
+    { id: "direct_damage", target: "aim", release: [damage(1), angled] },
+    { id: "repeat_heal", target: "aim", release: [repeat(2, "1t", [heal(1), angled])] },
+    { id: "area", target: "aim", release: [timeline(at("1t", area({ radius: 1, effects: [damage(1)] }), angled))] },
+  ];
+  const rejected = check(...invalid);
+  assert.equal(rejected.status, 1);
+  for (const skill of invalid) {
+    assert.ok(rejected.stderr.split("\n").some(line => line.includes(skill.id + ".yml:") && line.includes("$.")),
+      rejected.stderr);
+  }
 });
 
 test("shared fragments resolve across files and enforce scope at each use", t => {

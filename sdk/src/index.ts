@@ -14,11 +14,11 @@ export type * from "./types.ts";
 
 export function defineSkill(skill: Skill): Skill {
   const { maxLevel = 1, target } = skill;
-  if (target !== undefined && target !== "self") {
+  if (target !== undefined && target !== "self" && target !== "aim") {
     if (typeof target !== "object" || target === null || Array.isArray(target) ||
         Object.keys(target).some(key => key !== "type" && key !== "range") ||
         (target.type !== undefined && target.type !== "enemy" && target.type !== "ally")) {
-      throw new TypeError("Expected skill target self or a mapping with type enemy or ally and optional range");
+      throw new TypeError("Expected skill target self, aim or a mapping with type enemy or ally and optional range");
     }
     if (target.range !== undefined && (!Number.isFinite(target.range) || target.range <= 0 || target.range > 64)) {
       throw new RangeError("Expected skill target range in (0, 64]");
@@ -28,6 +28,8 @@ export function defineSkill(skill: Skill): Skill {
     throw new RangeError("Expected maxLevel to be an integer in [1,1000]");
   }
   if (!skill.release.length) throw new RangeError("Expected non-empty release");
+  checkOffsets(skill.release);
+  if (skill.fragments) for (const actions of Object.values(skill.fragments)) checkOffsets(actions);
   return skill;
 }
 
@@ -47,6 +49,7 @@ export function defineFragment(fragment: Fragment): Fragment {
   if (!Array.isArray(fragment.effects) || fragment.effects.length < 1 || fragment.effects.length > 64) {
     throw new RangeError("Expected 1..64 fragment actions");
   }
+  checkOffsets(fragment.effects);
   return fragment;
 }
 
@@ -106,7 +109,26 @@ export function pull(spec: Motion) {
   return { pull: motion(spec) };
 }
 
+function checkProjectile({ yaw, pitch }: Projectile) {
+  if (yaw !== undefined && (!Number.isFinite(yaw) || Math.abs(yaw) > 180)) {
+    throw new RangeError("Expected projectile yaw in [-180, 180]");
+  }
+  if (pitch !== undefined && (!Number.isFinite(pitch) || Math.abs(pitch) > 90)) {
+    throw new RangeError("Expected projectile pitch in [-90, 90]");
+  }
+}
+
+// Literal actions can bypass the builder. Java checks targeting after expanding fragments.
+function checkOffsets(actions: readonly Action[]) {
+  for (const action of actions) {
+    if ("projectile" in action) checkProjectile(action.projectile);
+    else if ("repeat" in action) checkOffsets(action.repeat.effects);
+    else if ("timeline" in action) for (const cue of action.timeline) checkOffsets(cue.effects);
+  }
+}
+
 export function projectile(spec: Projectile) {
+  checkProjectile(spec);
   return { projectile: spec };
 }
 
