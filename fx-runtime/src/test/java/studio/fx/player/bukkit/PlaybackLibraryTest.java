@@ -25,6 +25,11 @@ class PlaybackLibraryTest {
         assertEquals(Set.of("fixture"), valid.keySet());
         assertThrows(IllegalArgumentException.class, () -> new PlaybackLibrary("1.21.11", "a".repeat(40), types, sounds).load(dir));
         assertThrows(IllegalArgumentException.class, () -> new PlaybackLibrary("1.21.11", "", types, Set.of()).load(dir));
+        var source = dir.resolve("one.fxp.json");
+        var json = Files.readString(source);
+        Files.writeString(source, json.replace("\"id\": \"fixture\"", "\"id\": \"lightning_arc\""));
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> library.load(dir)).getMessage().contains("lightning_arc"));
+        Files.writeString(source, json);
         Files.writeString(dir.resolve("bad.fxp.json"), "{not valid");
         assertTrue(assertThrows(IllegalArgumentException.class, () -> library.load(dir)).getMessage().contains("bad.fxp.json"));
         assertEquals(20, valid.get("fixture").durationTicks());

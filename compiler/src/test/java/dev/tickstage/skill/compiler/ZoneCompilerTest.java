@@ -6,6 +6,7 @@ import dev.tickstage.skill.core.zone.ZoneSpec;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -31,6 +32,52 @@ class ZoneCompilerTest {
                 + "at: caster, limit: 64, onExpire: [{if: 'caster.attack > 0', then: [{heal: 1}]}]");
         assertEquals(new AreaShape.Box(1, 2, 3), box.shape());
         assertInstanceOf(Action.Branch.class, box.onExpire().getFirst());
+    }
+
+    @Test void zoneFxInheritsTheAnchorAndOnlyStudioFilesResolveAssets() {
+        String fields = "radius: 3, duration: 2s, interval: 1s, onPulse: [{damage: 2}]";
+        assertNull(zone(fields).fx());
+        var boundary = zone(fields + ", fx: tickstage:boundary");
+        assertEquals(new Action.Fx(ZoneSpec.BOUNDARY, Action.Fx.Anchor.CASTER), boundary.fx());
+        Action.Fx.Asset studio = () -> "halo";
+        var linked = new SkillCompiler(Map.of(), id -> {
+            assertEquals("halo", id);
+            return studio;
+        });
+        for (var anchor : List.of("caster", "target", "point")) {
+            var target = anchor.equals("point") ? "target: point\n" : "";
+            var head = "id: ring\n" + target + "release: [{zone: {" + fields + ", at: " + anchor + ", fx: ";
+            var skill = linked.compile("ring.yml", head + "halo}}]");
+            var effect = ((Action.Zone) skill.release().getFirst()).spec().fx();
+            assertSame(studio, effect.asset());
+            assertEquals(Action.Fx.Anchor.valueOf(anchor.toUpperCase(java.util.Locale.ROOT)), effect.at());
+            var builtin = linked.compile("ring.yml", head + "tickstage:boundary}}]");
+            var ring = ((Action.Zone) builtin.release().getFirst()).spec().fx();
+            assertEquals(effect.at(), ring.at());
+            assertNull(ring.asset());
+            SkillValidation.effectsOnly(id -> fail("builtin looked up in effects")).check("ring.yml", builtin);
+        }
+    }
+
+    @Test void zoneVisualRequiresAStringAndDoesNotReplaceHandlers() {
+        String fields = "radius: 3, duration: 2s, interval: 1s, fx: ";
+        for (String fx : List.of("lightning_arc", "tickstage:guard_ring", "{id: halo}", "false", "null",
+                "''", "[]", "4", "Bad", "halo, fx: another")) {
+            var error = assertThrows(IllegalArgumentException.class, () -> zone(fields + fx + ", onExit: [{heal: 1}]"));
+            assertTrue(error.getMessage().contains("$.release[0].zone.fx:"), error.getMessage());
+        }
+        var missing = assertThrows(IllegalArgumentException.class, () -> zone(fields + "tickstage:boundary"));
+        assertTrue(missing.getMessage().contains("expected at least one"), missing.getMessage());
+    }
+
+    @Test void boundaryCannotBeUsedAsOrdinaryFxEvenInsideZoneHandlers() {
+        for (var yaml : List.of("release: [{fx: tickstage:boundary}]",
+                "release: [{fx: {id: tickstage:boundary, at: caster}}]",
+                "cast: {duration: 1t, fx: tickstage:boundary}\nrelease: [{heal: 1}]",
+                "release: [{zone: {duration: 1t, interval: 1t, radius: 3, onEnter: [{fx: tickstage:boundary}]}}]")) {
+            var error = assertThrows(IllegalArgumentException.class, () -> compiler.compile("ring.yml", "id: ring\n" + yaml));
+            assertTrue(error.getMessage().contains("only allowed in zone.fx"), error.getMessage());
+        }
     }
 
     @Test void rejectsUnsupportedShapesAndFields() {

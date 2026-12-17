@@ -103,6 +103,11 @@ class BundledSkillsTest {
             sim.move(player, 10, 1, 0);
             sim.advance(60);
             assertEquals(28, sim.health(target));
+            assertEquals(java.util.List.of(6L, 26L, 46L), sim.boundaries().stream().map(SkillSimulation.Boundary::tick).toList());
+            for (var boundary : sim.boundaries()) {
+                assertEquals(sim.pointEffects().getFirst().point(), boundary.point());
+                assertEquals(new dev.tickstage.skill.core.geometry.AreaShape.Cylinder(3, 4), boundary.shape());
+            }
             assertEquals(40, sim.health(outside));
             assertEquals(20, sim.health(ally));
             assertEquals(3, sim.hits().size());

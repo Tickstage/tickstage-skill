@@ -4,7 +4,7 @@ import { checkExtension } from "./extension.ts";
 import { identifier } from "./validation.ts";
 import type { Condition, Formula } from "./condition.ts";
 import type {
-  Action, Area, AreaTarget, Chain, Combo, Cue, DamageOptions, Duration, Fragment, FxAnchor, Immediate, InputBinding, Motion, Passive,
+  Action, Area, AreaTarget, Chain, Combo, Cue, DamageOptions, Duration, Fragment, Fx, FxAnchor, Immediate, InputBinding, Motion, Passive,
   Projectile, RepeatEffect, ResourceChange, Resources, Skill, SkillPack, StatusDefinition, StatusRef, Target, TimelineEffect, Zone,
 } from "./types.ts";
 
@@ -30,6 +30,7 @@ export function defineSkill(skill: Skill): Skill {
     throw new RangeError("Expected maxLevel to be an integer in [1,1000]");
   }
   if (!skill.release.length) throw new RangeError("Expected non-empty release");
+  checkOrdinaryFx(skill.cast?.fx);
   checkActions(skill.release);
   if (skill.fragments) for (const actions of Object.values(skill.fragments)) checkActions(actions);
   return skill;
@@ -68,7 +69,14 @@ export function heal(amount: Formula, target?: Target): Immediate {
   return { heal: target === undefined ? amount : { amount, target } };
 }
 
+function checkOrdinaryFx(effect?: Fx) {
+  if ((typeof effect === "string" ? effect : effect?.id) === "tickstage:boundary") {
+    throw new RangeError("tickstage:boundary is only allowed in zone.fx");
+  }
+}
+
 export function fx(id: string, at?: FxAnchor): Immediate {
+  checkOrdinaryFx(id);
   return { fx: at === undefined ? id : { id, at } };
 }
 
@@ -124,7 +132,8 @@ function checkProjectile({ yaw, pitch }: Projectile) {
 // Literal actions can bypass the builder. Java checks targeting after expanding fragments.
 function checkActions(actions: readonly Action[]) {
   for (const action of actions) {
-    if ("extension" in action) checkExtension(action.extension);
+    if ("fx" in action) checkOrdinaryFx(action.fx);
+    else if ("extension" in action) checkExtension(action.extension);
     else if ("projectile" in action) {
       checkProjectile(action.projectile);
       checkActions(action.projectile.onHit);
@@ -135,7 +144,7 @@ function checkActions(actions: readonly Action[]) {
       checkActions(action.area.effects);
     } else if ("chain" in action) checkActions(action.chain.effects);
     else if ("zone" in action) {
-      checkPointShape(action.zone);
+      checkZone(action.zone);
       const { onEnter, onPulse, onExit, onExpire } = action.zone;
       for (const group of [onEnter, onPulse, onExit, onExpire]) if (group) checkActions(group);
     } else if ("if" in action) {
@@ -170,14 +179,25 @@ export function area(spec: Area) {
   return { area: spec };
 }
 
-export function zone(spec: Zone) {
+function checkZone(spec: Zone) {
   checkAreaTarget(spec.target);
   checkPointShape(spec);
   if (spec.key !== undefined) identifier(spec.key);
+  if (Object.hasOwn(spec, "fx")) {
+    if (typeof spec.fx !== "string") throw new TypeError("Expected zone.fx to be an effect identifier");
+    identifier(spec.fx);
+    if (spec.fx === "lightning_arc" || spec.fx === "tickstage:guard_ring") {
+      throw new RangeError("Expected tickstage:boundary or a Studio effect for zone.fx");
+    }
+  }
   const groups = [spec.onEnter, spec.onPulse, spec.onExit, spec.onExpire];
   if (!groups.some(Boolean) || groups.some(group => group && (group.length === 0 || group.length > 16))) {
     throw new RangeError("Expected at least one zone event with 1..16 effects per event");
   }
+}
+
+export function zone(spec: Zone) {
+  checkZone(spec);
   return { zone: spec };
 }
 

@@ -123,6 +123,30 @@ class PaperEffectsTest {
         }
     }
 
+    @Test void sampledBoundariesPreserveCircleRadiusAndAllFourRectangleCorners() {
+        for (int stride : new int[]{1, 2, 4}) {
+            var corners = new java.util.HashSet<Vec3>();
+            for (int i = 0; i < RING_POINTS; i += stride) {
+                Vec3 circle = PaperEffects.boundaryUnit(false, i).multiply(3);
+                assertEquals(3, circle.length(), 1e-10);
+                Vec3 rectangle = PaperEffects.boundaryUnit(true, i);
+                double x = Math.abs(rectangle.x()), z = Math.abs(rectangle.z());
+                assertEquals(1, Math.max(x, z));
+                if (x == 1 && z == 1) corners.add(rectangle);
+            }
+            assertEquals(4, corners.size());
+        }
+    }
+
+    @Test void samplingDensityUsesTheClosestPointOfTheRimIncludingBoxCorners() {
+        assertEquals(1, PaperEffects.boundaryStride(60, 0, 0, false, 64, 64));
+        assertEquals(0, PaperEffects.boundaryStride(0, 0, 0, false, 64, 64));
+        assertEquals(2, PaperEffects.boundaryStride(0, 0, 0, true, 30, 20));
+        assertEquals(1, PaperEffects.boundaryStride(29, 1, 25, true, 30, 20));
+        assertEquals(4, PaperEffects.boundaryStride(54, 0, 52, true, 30, 20));
+        assertEquals(0, PaperEffects.boundaryStride(54, 30, 52, true, 30, 20));
+    }
+
     @Test void ringDistanceThresholdsIncludeTheBoundaryAndExcludeFartherViewers() {
         assertEquals(1, PaperEffects.distanceStride(0));
         assertEquals(1, PaperEffects.distanceStride(16 * 16));

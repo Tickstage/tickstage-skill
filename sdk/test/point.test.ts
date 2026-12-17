@@ -11,7 +11,7 @@ test("frost circle previews its point and creates a timed cylinder there", () =>
     release: [
       { fx: { id: "lightning_arc", at: "point" } },
       { zone: {
-        key: "frost_circle", at: "point", shape: "cylinder", radius: 3, height: 4, limit: 8,
+        key: "frost_circle", at: "point", fx: "tickstage:boundary", shape: "cylinder", radius: 3, height: 4, limit: 8,
         duration: "3s", interval: "1s", onEnter: [{ status: "frost_bind" }],
         onPulse: [{ damage: { amount: "2 + caster.attack * 0.5", type: "magic" } }],
       } },

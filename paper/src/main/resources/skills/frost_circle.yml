@@ -11,6 +11,8 @@ release:
   - fx: {id: lightning_arc, at: point}
   - zone:
       key: frost_circle
+      # 创建时和每次存续期间的采样绘制一次边界，也可替换为 Studio 特效 ID。
+      fx: tickstage:boundary
       at: point
       shape: cylinder
       radius: 3

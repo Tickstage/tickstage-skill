@@ -117,6 +117,32 @@ class CheckTest {
         assertTrue(stderr.toString(StandardCharsets.UTF_8).contains("mana"));
     }
 
+    @Test void checksZoneEffectsInStandaloneSkillsPacksAndUnusedFragments() throws IOException {
+        Files.createDirectory(temp.resolve("skills"));
+        String zone = "[{zone: {radius: 3, duration: 1s, interval: 1t, fx: %s, onPulse: [{damage: 1}]}}]";
+        var path = write("skills/ring.yml", "id: ring\nrelease: " + zone.formatted("tickstage:boundary"));
+        assertEquals(0, run("--pack", temp.toString()));
+        write("skills/ring.yml", "id: ring\nrelease: " + zone.formatted("fixture"));
+        assertEquals(1, run("--pack", temp.toString()));
+        var dir = Files.createDirectory(temp.resolve("effects"));
+        assertEquals(1, run("--effects", dir.toString(), path));
+        assertTrue(stderr.toString(StandardCharsets.UTF_8).contains("zone.fx 不支持的特效 fixture"));
+        try (var sample = getClass().getResourceAsStream("/playback/valid/minimal.fxp.json")) {
+            assertNotNull(sample);
+            Files.copy(sample, dir.resolve("fixture.fxp.json"));
+        }
+        assertEquals(0, run("--effects", dir.toString(), path));
+        assertEquals(0, run("--pack", temp.toString()));
+        Files.createDirectory(temp.resolve("fragments"));
+        write("fragments/other.yml", "id: other\neffects: " + zone.formatted("missing"));
+        assertEquals(1, run("--pack", temp.toString()));
+        String error = stderr.toString(StandardCharsets.UTF_8);
+        assertTrue(error.contains("other.yml") && error.contains("zone.fx") && error.contains("missing"), error);
+        write("fragments/other.yml", "id: other\neffects: " + zone.formatted("fixture"));
+        write("skills/ring.yml", "id: ring\nrelease: [{use: other}]");
+        assertEquals(0, run("--pack", temp.toString()));
+    }
+
     @Test void linksImportedEffectsInsidePreparationAndNestedActionsWithOptionalPackHash() throws IOException {
         var dir = Files.createDirectory(temp.resolve("effects"));
         try (var sample = getClass().getResourceAsStream("/playback/valid/minimal.fxp.json")) {

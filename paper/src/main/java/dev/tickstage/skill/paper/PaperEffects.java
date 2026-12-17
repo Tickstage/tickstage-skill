@@ -1,6 +1,7 @@
 package dev.tickstage.skill.paper;
 
 import dev.tickstage.skill.core.projectile.Vec3;
+import dev.tickstage.skill.core.geometry.AreaShape;
 import org.bukkit.Color;
 import org.bukkit.Location;
 import org.bukkit.Particle;
@@ -22,6 +23,8 @@ final class PaperEffects {
     // Multiples of four keep all cardinal highlights at every sampling density.
     static final int RING_POINTS = 32;
     private static final Vec3[] RING = new Vec3[RING_POINTS];
+    private static final Vec3[] UNIT_CIRCLE = new Vec3[RING_POINTS];
+    private static final Vec3[] UNIT_BOX = new Vec3[RING_POINTS];
     private static final Particle.DustOptions BLUE = new Particle.DustOptions(Color.fromRGB(64, 161, 255), 1.05f);
     private static final Particle.DustOptions WHITE = new Particle.DustOptions(Color.fromRGB(224, 247, 255), 1.3f);
 
@@ -30,6 +33,15 @@ final class PaperEffects {
             double angle = i * (2 * Math.PI / RING_POINTS);
             // Keep the ring below the camera and outside the one-block first-person exclusion sphere.
             RING[i] = new Vec3(1.15 * Math.cos(angle), .6, 1.15 * Math.sin(angle));
+            UNIT_CIRCLE[i] = new Vec3(Math.cos(angle), 0, Math.sin(angle));
+            int side = RING_POINTS / 4;
+            double u = 2.0 * (i % side) / side - 1;
+            UNIT_BOX[i] = switch (i / side) {
+                case 0 -> new Vec3(u, 0, -1);
+                case 1 -> new Vec3(1, 0, u);
+                case 2 -> new Vec3(-u, 0, 1);
+                default -> new Vec3(-1, 0, -u);
+            };
         }
     }
 
@@ -63,13 +75,35 @@ final class PaperEffects {
     }
 
     private void ring(Location center, double height) {
+        draw(center, height, RING, 1, 1);
+    }
+
+    static Vec3 boundaryUnit(boolean box, int index) {
+        return (box ? UNIT_BOX : UNIT_CIRCLE)[index];
+    }
+
+    void boundary(Location center, double height, AreaShape shape) {
+        if (!budget.enabled()) return;
+        switch (shape) {
+            case AreaShape.Box box -> draw(center, height, UNIT_BOX, box.width() / 2, box.depth() / 2);
+            case AreaShape.Sphere sphere -> draw(center, height, UNIT_CIRCLE, sphere.radius(), sphere.radius());
+            case AreaShape.Cylinder cylinder -> draw(center, height, UNIT_CIRCLE, cylinder.radius(), cylinder.radius());
+            default -> throw new IllegalArgumentException("Unsupported zone shape");
+        }
+    }
+
+    private void draw(Location center, double height, Vec3[] offsets, double halfX, double halfZ) {
         var world = center.getWorld();
-        var nearby = world.getNearbyPlayers(center, RANGE);
+        double padding = offsets == RING ? 0 : Math.max(halfX, halfZ);
+        var nearby = world.getNearbyPlayers(center, RANGE + padding);
         if (nearby.isEmpty()) return;
         int tick = server.getCurrentTick();
         var viewers = new Audience<Player>();
         for (Player player : nearby) {
-            int stride = distanceStride(center.distanceSquared(player.getLocation()));
+            var viewer = player.getLocation();
+            int stride = offsets == RING ? distanceStride(center.distanceSquared(viewer))
+                    : boundaryStride(viewer.getX() - center.getX(), viewer.getY() - center.getY() - height,
+                            viewer.getZ() - center.getZ(), offsets == UNIT_BOX, halfX, halfZ);
             if (stride != 0) viewers.add(player, budget.reserveRing(tick, player.getUniqueId(), stride));
         }
         if (viewers.ends.isEmpty()) return;
@@ -77,12 +111,22 @@ final class PaperEffects {
         for (int i = 0; i < RING_POINTS; i++) {
             var recipients = viewers.sampleAt(i);
             if (recipients.isEmpty()) continue;
-            var offset = ringOffset(i);
+            var offset = offsets[i];
             var color = i % (RING_POINTS / 4) == 0 ? WHITE : BLUE;
-            world.spawnParticle(Particle.DUST, recipients, null, center.getX() + offset.x(), center.getY() + height,
-                    center.getZ() + offset.z(), 1, 0, 0, 0, 0, color, true);
+            world.spawnParticle(Particle.DUST, recipients, null, center.getX() + offset.x() * halfX, center.getY() + height,
+                    center.getZ() + offset.z() * halfZ, 1, 0, 0, 0, 0, color, true);
             sent += recipients.size();
         }
+    }
+
+    /** Viewers close to the rim of large zones may be far from their center. */
+    static int boundaryStride(double x, double y, double z, boolean box, double halfX, double halfZ) {
+        double horizontal;
+        if (box) {
+            double dx = Math.abs(x) - halfX, dz = Math.abs(z) - halfZ;
+            horizontal = dx <= 0 && dz <= 0 ? Math.max(dx, dz) : Math.hypot(Math.max(0, dx), Math.max(0, dz));
+        } else horizontal = Math.hypot(x, z) - halfX;
+        return distanceStride(horizontal * horizontal + y * y);
     }
 
     void lightning(UUID from, UUID target) {

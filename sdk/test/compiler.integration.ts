@@ -552,3 +552,32 @@ test("point skills require explicit centers and restrict point FX to the outer s
     assert.ok(rejected.stderr.includes(join(dir, skill.id + ".yml:")), rejected.stderr);
   }
 });
+
+test("the checker recognizes zone boundaries and validates Studio zone references", t => {
+  const dir = mkdtempSync(join(tmpdir(), "skill-zone-fx-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const effects = join(dir, "effects");
+  mkdirSync(effects);
+  const field = { radius: 4, duration: "4s", interval: "1s", onPulse: [damage(1)] } as const;
+  const file = join(dir, "field.yml");
+  function check(text: string, ...options: string[]) {
+    writeFileSync(file, text);
+    const run = spawnSync("java", ["-jar", jar, ...options, file], { encoding: "utf8" });
+    if (run.error) throw run.error;
+    return run;
+  }
+  const boundary = serialize({ id: "field", release: [zone({ ...field, fx: "tickstage:boundary" })] });
+  const valid = check(boundary, "--effects", effects);
+  assert.equal(valid.status, 0, valid.stderr);
+  const studio = serialize({ id: "field", release: [zone({ ...field, fx: "studio:ice" })] });
+  const standalone = check(studio);
+  assert.equal(standalone.status, 0, standalone.stderr);
+  const missing = check(studio, "--effects", effects);
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /studio:ice/);
+  for (const fx of ["lightning_arc", "tickstage:guard_ring", { id: "studio:ice" }]) {
+    const invalid = check(JSON.stringify({ id: "field", release: [{ zone: { ...field, fx } }] }));
+    assert.equal(invalid.status, 1);
+    assert.match(invalid.stderr, /\$\.release\[0\]\.zone\.fx/);
+  }
+});

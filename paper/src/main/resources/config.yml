@@ -67,6 +67,8 @@ limits:
   fx-displays: 512
 
 # 将 Studio 导出的 *.fxp.json 放在 effects/，使用 fx: <特效ID> 播放。
+# zone.fx 可填 Studio 特效 ID，每个法阵仅播放一次，结束时回收。文件自身超时仍生效。
+# 填 tickstage:boundary 则按法阵的水平截面绘制圆形或矩形，共享每刻粒子预算。
 # 服务器另行提供配套资源包。填写 SHA-1 后拒绝与资源包不匹配的播放文件。
 resource-pack:
   sha1: ""

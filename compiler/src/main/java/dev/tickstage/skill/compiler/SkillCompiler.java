@@ -340,7 +340,7 @@ public final class SkillCompiler {
         }
 
         private Action.Zone zone(YamlValue body) {
-            var fields = body.fields("key", "shape", "at", "target", "limit", "sight", "duration", "interval",
+            var fields = body.fields("key", "shape", "at", "target", "limit", "sight", "duration", "interval", "fx",
                     "radius", "height", "width", "depth", "onEnter", "onPulse", "onExit", "onExpire");
             String key = fields.get("key") == null ? null : identifier(fields.get("key"));
             var volume = areaShape(fields, true);
@@ -357,7 +357,7 @@ public final class SkillCompiler {
             if (enter.isEmpty() && pulse.isEmpty() && exit.isEmpty() && expire.isEmpty())
                 throw body.error("expected at least one of onEnter, onPulse, onExit or onExpire");
             return new Action.Zone(new ZoneSpec(volume, anchor, limit, sight, duration, interval,
-                    enter, pulse, exit, expire, key, target));
+                    enter, pulse, exit, expire, key, target, zoneFx(fields.get("fx"), anchor)));
         }
 
         private static AreaAnchor areaAnchor(YamlValue value, AreaAnchor fallback) {
@@ -418,11 +418,21 @@ public final class SkillCompiler {
         }
     }
 
+    private Action.Fx zoneFx(YamlValue value, AreaAnchor anchor) {
+        if (value == null) return null;
+        String id = identifier(value);
+        if (id.equals("lightning_arc") || id.equals("tickstage:guard_ring"))
+            throw value.error("expected tickstage:boundary or a Studio effect");
+        var at = switch (anchor) {
+            case CASTER -> Action.Fx.Anchor.CASTER;
+            case TARGET -> Action.Fx.Anchor.TARGET;
+            case POINT -> Action.Fx.Anchor.POINT;
+        };
+        return new Action.Fx(id, at, id.equals(ZoneSpec.BOUNDARY) ? null : assets.apply(id));
+    }
+
     private Action.Fx fx(YamlValue body, Action.Fx.Anchor fallback) {
-        if (body.isString()) {
-            String id = identifier(body);
-            return new Action.Fx(id, fallback, assets.apply(id));
-        }
+        if (body.isString()) return ordinaryFx(body, fallback);
         var fields = body.fields("id", "at");
         var at = fields.get("at");
         var anchor = at == null ? fallback : switch (at.string()) {
@@ -432,7 +442,12 @@ public final class SkillCompiler {
             case "point" -> Action.Fx.Anchor.POINT;
             default -> throw at.error("expected caster, target, origin or point");
         };
-        String id = identifier(fields.require("id"));
+        return ordinaryFx(fields.require("id"), anchor);
+    }
+
+    private Action.Fx ordinaryFx(YamlValue value, Action.Fx.Anchor anchor) {
+        String id = identifier(value);
+        if (id.equals(ZoneSpec.BOUNDARY)) throw value.error("tickstage:boundary is only allowed in zone.fx");
         return new Action.Fx(id, anchor, assets.apply(id));
     }
 

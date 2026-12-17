@@ -93,7 +93,7 @@ export const frostCircle = defineSkill({
   release: [
     fx("lightning_arc", "point"),
     zone({
-      key: "frost_circle", at: "point", shape: "cylinder", radius: 3, height: 4, limit: 8,
+      key: "frost_circle", at: "point", fx: "tickstage:boundary", shape: "cylinder", radius: 3, height: 4, limit: 8,
       duration: "3s", interval: "1s",
       onEnter: [status("frost_bind")],
       onPulse: [damage("2 + caster.attack * 0.5", "magic")],

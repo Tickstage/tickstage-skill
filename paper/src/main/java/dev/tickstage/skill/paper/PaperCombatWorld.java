@@ -7,6 +7,7 @@ import dev.tickstage.skill.core.DamageResult;
 import dev.tickstage.skill.core.ExtensionCall;
 import dev.tickstage.skill.core.ExtensionSignature;
 import dev.tickstage.skill.core.geometry.GroundPoint;
+import dev.tickstage.skill.core.geometry.AreaShape;
 import dev.tickstage.skill.core.combat.Attributes;
 import dev.tickstage.skill.core.combat.DamagePipeline;
 import org.bukkit.FluidCollisionMode;
@@ -270,6 +271,18 @@ final class PaperCombatWorld implements CombatWorld {
 
     @Override public boolean pointActive(UUID caster, GroundPoint point) {
         return PaperGround.active(living(caster), point);
+    }
+
+    @Override public void zoneBoundary(UUID caster, UUID center, GroundPoint point, AreaShape shape) {
+        var anchor = living(center);
+        if (anchor == null) return;
+        if (point != null) {
+            if (!PaperGround.active(anchor, point)) return;
+            var pos = point.position();
+            effects.boundary(new Location(anchor.getWorld(), pos.x(), pos.y(), pos.z()), .08, shape);
+        } else {
+            effects.boundary(anchor.getBoundingBox().getCenter().toLocation(anchor.getWorld()), 0, shape);
+        }
     }
 
     @Override public UUID pointFx(Action.Fx effect, UUID caster, GroundPoint point, boolean hold) {

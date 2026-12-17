@@ -4,6 +4,7 @@ import dev.tickstage.skill.core.Action;
 import dev.tickstage.skill.core.Skill;
 import dev.tickstage.skill.core.resource.ResourceDefinition;
 import dev.tickstage.skill.core.status.StatusDefinition;
+import dev.tickstage.skill.core.zone.ZoneSpec;
 
 import java.util.List;
 import java.util.Map;
@@ -79,6 +80,8 @@ public final class SkillValidation {
                 }
                 case Action.Zone zone -> {
                     var spec = zone.spec();
+                    if (spec.fx() != null && !spec.fx().id().equals(ZoneSpec.BOUNDARY) && !fx.test(spec.fx().id()))
+                        throw new IllegalArgumentException(source + " zone.fx 不支持的特效 " + spec.fx().id());
                     checkActions(source, spec.onEnter());
                     checkActions(source, spec.onExit());
                     checkActions(source, spec.onPulse());

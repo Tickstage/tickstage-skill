@@ -94,6 +94,8 @@ type ZoneEffects = {
 
 export type Zone = ZoneShape & ZoneEffects & AreaSelection & {
   key?: string;
+  /** Display tickstage:boundary or a Studio effect at the zone center for its lifetime. */
+  fx?: string;
   duration: Duration;
   interval: Duration;
 };
