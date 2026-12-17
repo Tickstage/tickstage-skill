@@ -188,6 +188,47 @@ class BundledSkillsTest {
         }
     }
 
+    @Test void galeStyleBuffersTheSecondPressAndCutsInTheNewDirectionAfterMovement() throws Exception {
+        var registry = new HashMap<String, Skill>();
+        skills().forEach(skill -> registry.put(skill.id(), skill));
+        var combo = new ComboCompiler().compile("gale_style",
+                Files.readString(resource("combos/gale_style.yml")), registry.keySet());
+        var combos = new ComboEngine();
+        var buffer = new dev.tickstage.skill.core.RecoveryBuffer<String>();
+        var resources = new ResourceCompiler().compile("resources.yml", Files.readString(resource("resources.yml")));
+        try (var sim = new SkillSimulation(resources)) {
+            var player = sim.spawn("blue", 20, 0, 0, 0);
+            var front = sim.spawn("red", 20, 0, 0, 8);
+            var side = sim.spawn("red", 20, 3, 0, 5);
+            sim.face(player, 0, 0, 1);
+            sim.setAttribute(player, "attack", 4);
+            var engine = sim.engine();
+            Predicate<String> cast = id -> engine.cast(player, null, registry.get(id)) == CastResult.ACCEPTED;
+            assertTrue(combos.trigger(player, combo, cast));
+            for (int tick = 1; tick <= 6; tick++) {
+                combos.tick();
+                sim.advance(1);
+                buffer.tick((actor, skill) -> {
+                    assertEquals(skill, combos.next(actor, combo));
+                    assertTrue(combos.trigger(actor, combo, cast));
+                });
+                if (tick == 2) {
+                    var next = combos.next(player, combo);
+                    var result = engine.cast(player, null, registry.get(next));
+                    assertTrue(buffer.offer(player, next, result, engine.recoveryRemaining(player), 4));
+                }
+                if (tick == 4) sim.face(player, 1, 0, 0);
+                if (tick < 6) assertTrue(sim.hits().isEmpty());
+            }
+            assertEquals(new Vec3(0, 0, 5), sim.point(player));
+            assertEquals(20, sim.health(front));
+            assertEquals(12, sim.health(side));
+            assertEquals("gale_step", combos.next(player, combo));
+            assertEquals(0, buffer.size());
+            assertTrue(sim.errors().isEmpty());
+        }
+    }
+
     @Test void thunderStyleRespectsRecoveryAndRetriesTheSameStep() throws Exception {
         var registry = new HashMap<String, Skill>();
         skills().forEach(skill -> registry.put(skill.id(), skill));

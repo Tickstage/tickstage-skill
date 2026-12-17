@@ -59,6 +59,13 @@
             <goals><goal>run</goal></goals>
             <configuration>
               <target>
+                <!-- 已有服可从独立示例包按需复制，避免覆盖在线配置。 -->
+                <delete file="${project.build.directory}/TickstageSkill-examples.zip"/>
+                <zip destfile="${project.build.directory}/TickstageSkill-examples.zip"
+                     modificationtime="${project.build.outputTimestamp}" encoding="UTF-8">
+                  <fileset dir="${project.basedir}/src/main/resources"
+                           includes="skills/*.yml,statuses/*.yml,combos/*.yml,fragments/*.yml,resources.yml,bindings.yml,passives.yml"/>
+                </zip>
                 <delete dir="${project.build.directory}/bundled"/>
                 <unzip src="${dev.tickstage.skill:skill-core:jar}" dest="${project.build.directory}/bundled">
                   <patternset includes="dev/**"/>
