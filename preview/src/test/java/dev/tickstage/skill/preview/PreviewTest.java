@@ -122,6 +122,20 @@ class PreviewTest {
         assertTrue(run(2, "--skill", "frost_seal", "--press", "5").contains("配合使用"));
     }
 
+    @Test void flagsRepeatedHitsOnOneTargetWithoutConflatingSimultaneousAreaTargets() {
+        var damage = new Action.Damage(dev.tickstage.skill.core.Formula.compile("2"), "magic");
+        var skill = new Skill("burst", "Burst", 10, 0, true, 0, List.of(damage, damage, damage));
+        var opts = new Preview.Options();
+        opts.id = skill.id();
+        var t = Replay.run(new OfflinePack(Map.of(skill.id(), skill), Map.of(), Map.of()), opts);
+        assertEquals(1, t.warnings().size());
+        assertTrue(t.warnings().getFirst().contains("无敌帧"));
+        assertEquals(3, t.events().stream().filter(e -> e.get("type").getAsString().equals("hit")).count());
+        var area = trace("--skill", "sweeping_arc");
+        assertEquals(3, events(area, "hit").size());
+        assertTrue(area.getAsJsonArray("warnings").isEmpty());
+    }
+
     @Test void rejectsFailuresInsteadOfProducingEmptyOrFabricatedFrames() {
         assertTrue(run(1, "--skill", "frost_break").contains("NO_ZONE"));
         assertTrue(run(1, "--skill", "charged_lance", "--release", "5").contains("TOO_EARLY"));

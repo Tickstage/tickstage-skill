@@ -91,8 +91,16 @@ final class Timeline {
             e.addProperty("endY", trail.to().y());
             e.addProperty("endZ", trail.to().z());
         }
+        var lastHit = new HashMap<UUID, Long>();
+        boolean warned = false;
         for (var hit : world.hits()) {
             var r = hit.request();
+            var previous = lastHit.put(r.target(), hit.tick());
+            if (!warned && previous != null && previous == hit.tick()) {
+                warned = true;
+                warnings.add("第 " + hit.tick() + " 刻同一目标受到多次伤害。离线模拟逐次扣血，"
+                        + "实服可能受无敌帧影响。可用 /tskill damage watch <施法者> 对照实际掉血。");
+            }
             impact(hit.tick(), "hit", r.caster(), r.target(), r.amount(), hit.healthLost()).addProperty("id", r.skillId());
         }
         for (var h : world.heals()) impact(h.tick(), "heal", h.source(), h.recipient(), h.requested(), h.restored());
