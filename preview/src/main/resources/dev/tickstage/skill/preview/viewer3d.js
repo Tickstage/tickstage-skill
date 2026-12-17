@@ -75,11 +75,12 @@ function createStudioView(canvas, scene, refresh, fallback) {
     uniform mat3 view;
     uniform vec2 lens;
     uniform float distanceToCenter;
+    uniform vec2 shift;
     vec4 project(vec3 offset){
       vec3 p=offset*view;
       float depth=distanceToCenter-p.z;
       // Near and far planes scale with the orbit distance.
-      return vec4(p.xy*lens,depth*1.001-distanceToCenter*.01,depth);
+      return vec4(p.xy*lens+shift*depth,depth*1.001-distanceToCenter*.01,depth);
     }`;
   let grid,mark,surface;
   function shaders() {
@@ -93,6 +94,7 @@ function createStudioView(canvas, scene, refresh, fallback) {
       uniform vec3 eye;
       uniform mat3 view;
       uniform vec2 lens;
+      uniform vec2 shift;
       uniform float floorY;
       uniform float spacing;
       out vec4 color;
@@ -103,15 +105,15 @@ function createStudioView(canvas, scene, refresh, fallback) {
         return max(ink.x,ink.y);
       }
       void main(){
-        vec3 ray=view*vec3(uv/lens,-1.);
+        vec3 ray=view*vec3((uv-shift)/lens,-1.);
         float t=(eye.y-floorY)/(max(-ray.y,.0001));
         vec2 pos=(eye.xz+t*ray.xz)/spacing;
-        float intensity=.065*lines(pos*4.)+.155*lines(pos);
+        float intensity=.040*lines(pos*4.)+.112*lines(pos);
         float fade=smoothstep(.01,.23,-ray.y)*(1.-smoothstep(6.,42.,t/spacing));
         vec3 base=mix(vec3(.029,.061,.105),vec3(.078,.155,.222),
                       exp(-1.5*dot(uv,uv)));
         color=vec4(base+fade*(vec3(.009,.018,.028)+vec3(.38,.64,.82)*intensity),1.);
-      }`, "view eye lens floorY spacing");
+      }`, "view eye lens shift floorY spacing");
     mark=compile(camera+`
       uniform vec3 anchor;
       uniform float size;
@@ -123,7 +125,7 @@ function createStudioView(canvas, scene, refresh, fallback) {
         float halo=1.-smoothstep(.03,.115,abs(d-.65));
         float crosshair=(1.-smoothstep(.025,.1,min(p.x,p.y)))*smoothstep(.28,.49,d);
         color=vec4(.35,.88,1.,max(halo*.65,max(crosshair,.9*(1.-smoothstep(.08,.17,d)))));
-      }`, "view lens distanceToCenter anchor size");
+      }`, "view lens shift distanceToCenter anchor size");
     surface=compile(camera+`
       layout(location=0) in vec3 position;
       layout(location=1) in vec2 texCoord;
@@ -149,9 +151,9 @@ function createStudioView(canvas, scene, refresh, fallback) {
         float key=max(0.,dot(normal,normalize(vec3(-.45,.82,.38))));
         float fill=max(0.,dot(normal,normalize(vec3(.8,.26,-.45))));
         vec3 diffuse=vec3(.68+.32*key)+vec3(.08,.11,.14)*fill;
-        vec3 tint=mix(diffuse*.72,vec3(.86)+diffuse*.16,light);
+        vec3 tint=mix(diffuse*.72,vec3(.48)+diffuse*.55,light);
         color=vec4(pixel.rgb*tint,pixel.a);
-      }`, "view lens distanceToCenter transform offset light transparent");
+      }`, "view lens shift distanceToCenter transform offset light transparent");
   }
 
   async function texture(id,png){
@@ -188,7 +190,16 @@ function createStudioView(canvas, scene, refresh, fallback) {
   }
   function load(){
     shaders();
-    for(const [id,meshes] of Object.entries(assets.models))models.set(id,meshes.map(geometry));
+    for(const [id,meshes] of Object.entries(assets.models)){
+      const parts=meshes.map(geometry);
+      const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];
+      for(const m of parts)for(let i=0;i<3;i++){
+        lo[i]=Math.min(lo[i],m.center[i]-m.half[i]);
+        hi[i]=Math.max(hi[i],m.center[i]+m.half[i]);
+      }
+      const corners=Array.from({length:8},(_,k)=>lo.map((n,i)=>(k&(1<<i))?hi[i]:n));
+      models.set(id,{parts,corners});
+    }
     if(gl.getError()!==gl.NO_ERROR)throw new Error("无法装入模型");
     Promise.all(Object.entries(assets.textures).map(([id,png])=>texture(id,png))).then(()=>{
       if(disposed)return;
@@ -203,59 +214,79 @@ function createStudioView(canvas, scene, refresh, fallback) {
     for(let t=0;t<frames.length;t++){
       const poses=frames[t];
       if(!poses.length){view=null;continue}
-      if(!view)view={lo:[Infinity,Infinity,Infinity],hi:[-Infinity,-Infinity,-Infinity],ground:Infinity};
+      if(!view)view={lo:[Infinity,Infinity,Infinity],hi:[-Infinity,-Infinity,-Infinity],ground:Infinity,points:[]};
       views[t]=view;
       let scale=0,count=0;
       for(const p of poses){
-        const meshes=models.get(p.model);
-        if(!meshes?.length)throw new Error("缺少模型 "+p.model);
+        const model=models.get(p.model);
+        if(!model?.parts.length)throw new Error("缺少模型 "+p.model);
         const axes=transform(p);
         view.ground=Math.min(view.ground,p.anchor[1]);
-        let size=0;
-        for(const mesh of meshes){
-          const center=add(p.position,rotate(axes,mesh.center));
+        for(const corner of model.corners){
+          const v=add(p.position,rotate(axes,corner));
+          view.points.push(...v);
           for(let i=0;i<3;i++){
-            const r=mesh.half.reduce((sum,v,j)=>sum+Math.abs(axes[j][i])*v,0);
-            view.lo[i]=Math.min(view.lo[i],center[i]-r);
-            view.hi[i]=Math.max(view.hi[i],center[i]+r);
-            size=Math.max(size,r);
+            view.lo[i]=Math.min(view.lo[i],v[i]);
+            view.hi[i]=Math.max(view.hi[i],v[i]);
           }
         }
+        const size=Math.hypot(...p.scale)+Math.abs(p.position[1]-p.anchor[1])*.5;
         if(size>.0001){scale+=size;count++}
       }
       if(!count)continue;
       // Prefer many active entities at full scale rather than the first tiny spawn frame.
-      const rank=count+scale/(scale+1);
+      const rank=count+scale/(scale+1)-.07*Math.abs(t/frames.length-.55);
       if(rank>score){best=t;score=rank}
     }
     return {best,views};
   }
 
+  // Project oriented corners from the whole animation to keep a stable, close framing.
+  function framing(episode,view,width,height) {
+    const {lo,hi,points}=episode;
+    const center=mul(add(lo,hi),.5),size=Math.max(.1,...mul(sub(hi,lo),.5));
+    const distance=size*4.5;
+    const [right,up,back]=view;
+    let left=Infinity,bottom=Infinity,r=-Infinity,top=-Infinity;
+    for(let i=0;i<points.length;i+=3){
+      const x=points[i]-center[0],y=points[i+1]-center[1],z=points[i+2]-center[2];
+      const d=distance-x*back[0]-y*back[1]-z*back[2];
+      const u=(x*right[0]+y*right[1]+z*right[2])/d;
+      const v=(x*up[0]+y*up[1]+z*up[2])/d;
+      left=Math.min(left,u);r=Math.max(r,u);bottom=Math.min(bottom,v);top=Math.max(top,v);
+    }
+    const ratio=width/height;
+    const vertical=clamp(1-134/height,.52,.78);
+    const focal=Math.min(1.68*ratio/Math.max(.01,r-left),vertical*2/Math.max(.01,top-bottom));
+    return {center,size,distance,lens:[focal/ratio,focal],cx:(left+r)/2,cy:(top+bottom)/2};
+  }
+
   let analysis;
   try{load();analysis=analyze()}catch(error){dispose();throw error}
   const {best,views}=analysis;
+  let framingKey=null,framed;
   function draw(tick){
     const poses=frames[tick];
     const cameraFrame=views[tick]??views[best];
     if(!cameraFrame||disposed)return;
-    const {lo,hi,ground}=cameraFrame;
-    const center=mul(add(lo,hi),.5);
-    const half=mul(sub(hi,lo),.5);
-    const size=Math.max(.1,...half);
     const dpr=Math.min(devicePixelRatio||1,2);
     const w=Math.max(1,Math.round(canvas.clientWidth*dpr)),h=Math.max(1,Math.round(canvas.clientHeight*dpr));
     if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}
     gl.viewport(0,0,w,h);
-    const view=basis(yaw,pitch),[right,up,back]=view;
-    const lens=[2.4*h/w,2.4];
-    const extent=axis=>dot(half,axis.map(Math.abs));
-    const distance=(Math.max(extent(right)*lens[0]*1.18,extent(up)*lens[1]*1.32,size*.75)+extent(back)*.6)/zoom;
+    const view=basis(yaw,pitch),back=view[2];
+    if(!framingKey||framingKey.episode!==cameraFrame||framingKey.w!==w||framingKey.h!==h
+        ||framingKey.yaw!==yaw||framingKey.pitch!==pitch){
+      framed=framing(cameraFrame,view,canvas.clientWidth,canvas.clientHeight);
+      framingKey={episode:cameraFrame,w,h,yaw,pitch};
+    }
+    const {center,size,distance,cx,cy}=framed;
+    const lens=mul(framed.lens,zoom),shift=[-cx*lens[0],-cy*lens[1]];
     const eye=add(center,mul(back,distance));
     const matrix=view.flat();
     function use(shader){
       gl.useProgram(shader.program);
       gl.uniformMatrix3fv(shader.view,false,matrix);
-      gl.uniform2fv(shader.lens,lens);
+      gl.uniform2fv(shader.lens,lens);gl.uniform2fv(shader.shift,shift);
       if(shader.distanceToCenter)gl.uniform1f(shader.distanceToCenter,distance);
     }
     gl.depthMask(true);
@@ -264,7 +295,7 @@ function createStudioView(canvas, scene, refresh, fallback) {
     gl.disable(gl.BLEND);
     use(grid);
     gl.uniform3fv(grid.eye,eye);
-    gl.uniform1f(grid.floorY,ground);
+    gl.uniform1f(grid.floorY,cameraFrame.ground);
     gl.uniform1f(grid.spacing,2**Math.floor(Math.log2(Math.max(.5,size/2))));
     gl.drawArrays(gl.TRIANGLES,0,3);
 
@@ -285,7 +316,7 @@ function createStudioView(canvas, scene, refresh, fallback) {
     for(const p of poses){
       const axes=transform(p), offset=sub(p.position,center);
       const matrix=axes.flat();
-      for(const mesh of models.get(p.model)){
+      for(const mesh of models.get(p.model).parts){
         const depth=dot(back,add(offset,rotate(axes,mesh.center)));
         batch.push({mesh,matrix,offset,depth,light:(p.brightness??11)/15});
       }
