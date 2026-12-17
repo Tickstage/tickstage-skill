@@ -21,6 +21,7 @@ public final class Attributes {
         this.base = Objects.requireNonNull(base);
     }
 
+    /** Returns (live base + sum of additions) times the product of all multipliers. */
     public double get(UUID actor, String key) {
         Objects.requireNonNull(actor);
         Objects.requireNonNull(key);
@@ -31,7 +32,10 @@ public final class Attributes {
         return total == null ? value : finite((value + total.add()) * total.multiplier());
     }
 
-    /** Replacing a source is atomic, and an empty list removes it. */
+    /**
+     * A nonblank source owns one group. Repeated keys stack within and across groups.
+     * Replacing a group is atomic, and an empty list removes it.
+     */
     public void replace(UUID actor, String source, List<Modifier> modifiers) {
         checkSource(actor, source);
         var copy = List.copyOf(modifiers);

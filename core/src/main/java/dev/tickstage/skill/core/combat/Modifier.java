@@ -2,7 +2,7 @@ package dev.tickstage.skill.core.combat;
 
 import dev.tickstage.skill.core.Skill;
 
-/** Use 0 for no addition and 1 for no scaling. */
+/** Addition is signed and scaling is nonnegative. Both must be finite. Scaling by 1 is neutral. */
 public record Modifier(String key, double add, double multiplier) {
     public Modifier {
         Skill.checkId(key);
