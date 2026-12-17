@@ -12,6 +12,7 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
 
@@ -38,9 +39,14 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
     @Override
     public void onEnable() {
         directory = getDataFolder().toPath().resolve("skills");
-        if (Files.notExists(directory)) saveResource("skills/chain_lightning.yml", false);
+        if (Files.notExists(directory)) {
+            saveResource("skills/chain_lightning.yml", false);
+            saveResource("skills/ember_mark.yml", false);
+            if (Files.notExists(directory.resolveSibling("statuses/ember.yml")))
+                saveResource("statuses/ember.yml", false);
+        }
         try {
-            skills = SkillFiles.load(directory);
+            skills = SkillFiles.load(directory, directory.resolveSibling("statuses"));
             getLogger().info("已加载技能 " + skills.keySet());
         } catch (IOException | RuntimeException error) {
             getLogger().severe("技能加载失败，修复后可执行 /tskill reload。 " + error.getMessage());
@@ -67,12 +73,17 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
 
     @EventHandler
     public void quit(PlayerQuitEvent event) {
-        engine.cancel(event.getPlayer().getUniqueId());
+        engine.detach(event.getPlayer().getUniqueId());
+    }
+
+    @EventHandler
+    public void changedWorld(PlayerChangedWorldEvent event) {
+        engine.detach(event.getPlayer().getUniqueId());
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void death(EntityDeathEvent event) {
-        engine.cancel(event.getEntity().getUniqueId());
+        engine.detach(event.getEntity().getUniqueId());
     }
 
     @Override
@@ -147,7 +158,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
             return;
         }
         Path path = directory;
-        var read = new FutureTask<>(() -> SkillFiles.load(path));
+        var read = new FutureTask<>(() -> SkillFiles.load(path, path.resolveSibling("statuses")));
         reload = new PendingReload(sender, read);
         getServer().getScheduler().runTaskAsynchronously(this, read);
     }

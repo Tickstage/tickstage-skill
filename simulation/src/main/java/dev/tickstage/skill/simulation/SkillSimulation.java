@@ -181,7 +181,7 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
         target.health = Math.max(0, before - request.amount());
         double loss = before - target.health;
         hits.add(new Hit(engine.currentTick(), request, loss));
-        if (target.health == 0) engine.cancel(request.target());
+        if (target.health == 0) engine.detach(request.target());
         return new DamageResult(DamageResult.Outcome.APPLIED, loss);
     }
 

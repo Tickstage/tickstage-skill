@@ -2,6 +2,9 @@ package dev.tickstage.skill.core;
 
 import dev.tickstage.skill.core.combat.Attributes;
 import dev.tickstage.skill.core.combat.DamagePipeline;
+import dev.tickstage.skill.core.combat.Modifier;
+import dev.tickstage.skill.core.status.StatusEngine;
+import dev.tickstage.skill.core.status.StatusInstance;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -20,6 +23,7 @@ public final class SkillEngine implements AutoCloseable {
     private final Attributes attributes;
     private final Attributes.Base readAttribute;
     private final DamagePipeline damage;
+    private final StatusEngine statuses = new StatusEngine(new StatusEffects());
     private final Map<UUID, Cast> active = new HashMap<>();
     private final Map<Long, LinkedHashSet<Cast>> schedule = new HashMap<>();
     private final Cooldowns cooldowns = new Cooldowns();
@@ -34,6 +38,12 @@ public final class SkillEngine implements AutoCloseable {
         readAttribute = attributes::get;
         damage = Objects.requireNonNull(world.damagePipeline(attributes));
     }
+
+    public int stacks(UUID source, UUID target, String statusId) {
+        return statuses.stacks(source, target, statusId);
+    }
+
+    public int activeStatuses() { return statuses.size(); }
 
     public Attributes attributes() { return attributes; }
     public long currentTick() { return now; }
@@ -67,6 +77,7 @@ public final class SkillEngine implements AutoCloseable {
         dispatching = true;
         try {
             cooldowns.expire(++now);
+            statuses.tick();
             var due = schedule.get(now);
             // A callback can remove other entries, including all remaining work.
             while (!closed && due != null && !due.isEmpty()) {
@@ -94,11 +105,17 @@ public final class SkillEngine implements AutoCloseable {
         if (cast != null) finish(cast);
     }
 
+    /** Death, disconnect or world change invalidates effects but must not reset cooldowns. */
+    public void detach(UUID actor) {
+        cancel(actor);
+        statuses.forget(actor);
+        attributes.clearActor(actor);
+    }
+
     /** Discard the caster and its cooldowns. Other casts revalidate their targets on execution. */
     public void forget(UUID actor) {
-        cancel(actor);
+        detach(actor);
         cooldowns.forget(actor);
-        attributes.clearActor(actor);
     }
 
     @Override
@@ -107,6 +124,7 @@ public final class SkillEngine implements AutoCloseable {
         active.clear();
         schedule.clear();
         cooldowns.clear();
+        statuses.close();
         attributes.clear();
         pending = 0;
     }
@@ -141,6 +159,42 @@ public final class SkillEngine implements AutoCloseable {
             return cast.released ? CastResult.ACCEPTED : CastResult.INVALID_TARGET;
         } finally {
             if (cast.due == 0) finish(cast);
+        }
+    }
+
+    private final class StatusEffects implements StatusEngine.Listener {
+        private String key(StatusInstance status) {
+            return "status:" + status.source() + ":" + status.definition().id();
+        }
+
+        @Override public void changed(StatusInstance status) {
+            var modifiers = status.definition().modifiers();
+            if (modifiers.isEmpty()) return;
+            int count = status.stacks();
+            attributes.replace(status.target(), key(status), modifiers.stream()
+                    .map(m -> new Modifier(m.key(), m.add() * count, Math.pow(m.multiplier(), count)))
+                    .toList());
+        }
+
+        @Override public void ended(StatusInstance status) {
+            if (!status.definition().modifiers().isEmpty()) attributes.remove(status.target(), key(status));
+        }
+
+        @Override public void damage(StatusInstance status, Action.Damage effect, boolean periodic) {
+            UUID owner = status.source(), target = status.target();
+            String id = status.definition().id();
+            if (!world.active(owner) || !world.active(target)) {
+                statuses.remove(owner, target, id);
+                return;
+            }
+            double amount = effect.amount().evaluateWith(readAttribute, owner, target);
+            if (periodic) amount *= status.stacks();
+            if (amount > 0 && statuses.current(status))
+                damage.apply(new DamageRequest(owner, target, id, amount, effect.type()));
+        }
+
+        @Override public void onError(StatusInstance status, RuntimeException error) {
+            world.onError(status.source(), status.definition().id(), error);
         }
     }
 
@@ -256,6 +310,8 @@ public final class SkillEngine implements AutoCloseable {
                         SkillEngine.this.damage.apply(new DamageRequest(caster, current, skill.id(), amount, damage.type()));
                     }
                 }
+                case Action.Status s -> statuses.apply(caster, s.self() ? caster : current, s.definition(), s.stacks());
+                case Action.RemoveStatus s -> statuses.remove(caster, s.self() ? caster : current, s.id());
                 case Action.Fx fx -> {
                     try {
                         world.fx(fx.id(), from, current);

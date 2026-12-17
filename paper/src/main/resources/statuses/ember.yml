@@ -1,0 +1,9 @@
+id: ember
+duration: 4s
+maxStacks: 3
+refresh: reset
+pulse:
+  interval: 1s
+  damage: {type: magic, amount: 1}
+onFull:
+  damage: {type: magic, amount: 4}

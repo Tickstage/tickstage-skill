@@ -64,7 +64,7 @@ final class PaperCombatWorld implements CombatWorld {
         return living(actor) != null;
     }
 
-    private static boolean permitted(LivingEntity caster, LivingEntity target) {
+    static boolean permitted(LivingEntity caster, LivingEntity target) {
         if (caster == null || target == null || caster.equals(target) || caster.getWorld() != target.getWorld()
                 || target.isInvulnerable()) return false;
         if (target instanceof Player player) {

@@ -1,0 +1,6 @@
+id: ember_mark
+name: 烬火印
+cooldown: 2s
+target: {range: 16}
+release:
+  - status: ember

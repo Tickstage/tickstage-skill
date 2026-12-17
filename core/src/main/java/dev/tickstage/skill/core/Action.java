@@ -1,5 +1,6 @@
 package dev.tickstage.skill.core;
 
+import dev.tickstage.skill.core.status.StatusDefinition;
 import java.util.List;
 import java.util.Objects;
 
@@ -13,6 +14,17 @@ public sealed interface Action {
 
     record Fx(String id) implements Action {
         public Fx { Skill.checkId(id); }
+    }
+
+    record Status(StatusDefinition definition, int stacks, boolean self) implements Action {
+        public Status {
+            Objects.requireNonNull(definition);
+            if (stacks < 1 || stacks > 1024) throw new IllegalArgumentException("Invalid stacks");
+        }
+    }
+
+    record RemoveStatus(String id, boolean self) implements Action {
+        public RemoveStatus { Skill.checkId(id); }
     }
 
     record Delay(int ticks) implements Action {
@@ -40,8 +52,8 @@ public sealed interface Action {
         var copy = List.copyOf(effects);
         if (copy.isEmpty() || copy.size() > 16) throw new IllegalArgumentException("Expected 1..16 effects");
         for (Action effect : copy) {
-            if (!(effect instanceof Fx || effect instanceof Damage))
-                throw new IllegalArgumentException("Only damage and fx are allowed here");
+            if (!(effect instanceof Fx || effect instanceof Damage || effect instanceof Status || effect instanceof RemoveStatus))
+                throw new IllegalArgumentException("Expected an immediate effect");
         }
         return copy;
     }
