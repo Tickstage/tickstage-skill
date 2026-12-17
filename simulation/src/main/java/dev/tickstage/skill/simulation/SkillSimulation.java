@@ -36,7 +36,12 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
     public record Heal(long tick, UUID source, UUID recipient, double requested, double restored) {}
     public record Fx(long tick, String id, UUID from, UUID target) {}
     /** A one-shot play, or a start/stop pair sharing one instance number. Fixed points have no entity anchor. */
-    public record Cue(long tick, String id, long instance, String phase, UUID caster, UUID anchor, Vec3 position) {}
+    public record Cue(long tick, String id, long instance, String phase, UUID caster, UUID anchor, Vec3 position,
+                      float yaw) {
+        public Cue(long tick, String id, long instance, String phase, UUID caster, UUID anchor, Vec3 position) {
+            this(tick, id, instance, phase, caster, anchor, position, -90f);
+        }
+    }
     public record Boundary(long tick, UUID caster, UUID center, GroundPoint point,
                            AreaShape shape) {}
     public record PointFx(long tick, String id, UUID caster, GroundPoint point, boolean hold) {}
@@ -209,6 +214,12 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
 
     Vec3 facing(UUID id) { return actor(id).facing; }
 
+    /** Minecraft yaw in degrees. Simulated actors initially face +X (-90 degrees). */
+    public float yaw(UUID id) {
+        var direction = facing(id);
+        return (float) Math.toDegrees(Math.atan2(-direction.x(), direction.z()));
+    }
+
     public void move(UUID id, double x, double y, double z) {
         Actor actor = actor(id);
         var next = new Vec3(x, y, z);
@@ -264,7 +275,7 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
     @Override public Optional<GroundPoint> pickGround(UUID caster, double range) {
         if (!groundLoaded || !active(caster)) return Optional.empty();
         Vec3 origin = point(caster), direction = facing(caster);
-        float yaw = (float) Math.toDegrees(Math.atan2(-direction.x(), direction.z()));
+        float yaw = yaw(caster);
         return projectileWorld.surface(origin, origin.add(direction.multiply(range)))
                 .map(hit -> new GroundPoint(WORLD, hit, yaw));
     }
@@ -286,7 +297,7 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
     @Override public UUID pointFx(Action.Fx effect, UUID caster, GroundPoint point, boolean hold) {
         if (!pointActive(caster, point)) return null;
         pointEffects.add(new PointFx(engine.currentTick(), effect.id(), caster, point, hold));
-        return cue(effect.id(), caster, null, point.position(), hold);
+        return cue(effect.id(), caster, null, point.position(), point.yaw(), hold);
     }
 
     public SimulationProjectiles projectileWorld() { return projectileWorld; }
@@ -389,11 +400,11 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
 
     private UUID entityFx(String id, UUID caster, UUID from, UUID anchor, boolean hold) {
         effects.add(new Fx(engine.currentTick(), id, from, anchor));
-        return cue(id, caster, anchor, position(anchor), hold);
+        return cue(id, caster, anchor, position(anchor), yaw(anchor), hold);
     }
 
-    private UUID cue(String id, UUID caster, UUID anchor, Vec3 position, boolean hold) {
-        var event = new Cue(engine.currentTick(), id, ++nextInstance, hold ? "start" : "play", caster, anchor, position);
+    private UUID cue(String id, UUID caster, UUID anchor, Vec3 position, float yaw, boolean hold) {
+        var event = new Cue(engine.currentTick(), id, ++nextInstance, hold ? "start" : "play", caster, anchor, position, yaw);
         cues.add(event);
         if (!hold) return null;
         var handle = new UUID(2, event.instance());
@@ -418,7 +429,8 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
 
     private void stop(Cue start) {
         var position = start.anchor() == null ? start.position() : position(start.anchor());
-        cues.add(new Cue(engine.currentTick(), start.id(), start.instance(), "stop", start.caster(), start.anchor(), position));
+        cues.add(new Cue(engine.currentTick(), start.id(), start.instance(), "stop", start.caster(), start.anchor(), position,
+                start.anchor() == null ? start.yaw() : yaw(start.anchor())));
     }
 
     @Override

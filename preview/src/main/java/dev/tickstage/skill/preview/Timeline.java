@@ -105,6 +105,7 @@ final class Timeline {
             place(e, cue.position());
             e.addProperty("id", cue.id());
             e.addProperty("instance", cue.instance());
+            e.addProperty("yaw", cue.yaw());
             e.addProperty("phase", cue.phase());
             e.addProperty("from", names.get(cue.caster()));
             if (cue.anchor() != null) e.addProperty("to", names.get(cue.anchor()));

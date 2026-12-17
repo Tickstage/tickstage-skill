@@ -40,6 +40,21 @@ class SimulationCuesTest {
                 key, AreaTarget.ENEMIES, effect));
     }
 
+    @Test void entityAnchorsTurnWithTheirOwnerWhileGroundAnchorsKeepOriginalYaw() {
+        var ground = new dev.tickstage.skill.core.geometry.GroundPoint(new UUID(1, 0), new Vec3(3, 0, 4), 40);
+        sim.face(target, -1, 0, 0);
+        var held = sim.startPreparationFx(visual, caster, target);
+        var fixed = sim.pointFx(visual, caster, ground, true);
+        sim.face(target, 0, 0, -1);
+        sim.face(caster, -1, 0, 0);
+        sim.stopPreparationFx(held);
+        sim.stopPreparationFx(fixed);
+        assertEquals(90f, sim.cues().getFirst().yaw());
+        assertEquals(180f, Math.abs(sim.cues().get(2).yaw()));
+        assertEquals(40f, sim.cues().get(1).yaw());
+        assertEquals(40f, sim.cues().getLast().yaw());
+    }
+
     @Test void chainRetainsLegacyHopOriginWhileCuesIdentifyTheCasterAndPositionAtImpact() {
         var second = sim.spawn("red", 20, 3, 2, 0);
         var skill = new Skill("bolt", "Bolt", 8, 0, true, 0, List.of(new Action.Chain(2, 4, 1, List.of(visual))));

@@ -30,7 +30,7 @@ final class Replay {
         }
     }
 
-    record Actor(String id, String team, double hp, double maxHp, double x, double y, double z) {
+    record Actor(String id, String team, double hp, double maxHp, double x, double y, double z, float yaw) {
         Vec3 position() { return new Vec3(x, y, z); }
     }
     record Frame(int tick, int step, String phase, long cooldown, long recovery, long charge, int projectiles, int zones,
@@ -196,7 +196,7 @@ final class Replay {
             names.forEach((id, name) -> {
                 var pos = world.position(id);
                 actors.add(new Actor(name, name.startsWith("enemy") ? "enemy" : "party", world.health(id),
-                        world.attribute(id, "max_health"), pos.x(), pos.y(), pos.z()));
+                        world.attribute(id, "max_health"), pos.x(), pos.y(), pos.z(), world.yaw(id)));
             });
             frames.add(new Frame(tick, step, phase, engine.cooldownRemaining(caster, skill.id()), recovery, charge,
                     engine.activeProjectiles(), engine.activeZones(), engine.activeStatuses(), resources, actors));
