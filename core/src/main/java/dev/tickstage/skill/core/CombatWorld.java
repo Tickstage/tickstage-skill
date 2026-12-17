@@ -19,6 +19,9 @@ public interface CombatWorld {
     /** Rechecked just before charging costs, including after a windup. */
     default boolean combatAvailable() { return true; }
 
+    /** A host with multiple attribute sources can gate just the dependencies of this skill. */
+    default boolean combatAvailable(Skill skill) { return combatAvailable(); }
+
     /** Fail closed if a required action or its exact parameter contract is unavailable. */
     default boolean extensionAvailable(ExtensionSignature signature) { return false; }
 

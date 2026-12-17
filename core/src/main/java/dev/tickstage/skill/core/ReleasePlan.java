@@ -1,6 +1,11 @@
 package dev.tickstage.skill.core;
 
 import dev.tickstage.skill.core.geometry.AreaTarget;
+import dev.tickstage.skill.core.combat.DamagePipeline;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Set;
 import java.util.AbstractList;
 import java.util.List;
 import java.util.RandomAccess;
@@ -9,12 +14,30 @@ import java.util.RandomAccess;
 final class ReleasePlan extends AbstractList<Action> implements RandomAccess {
     private final List<Action> actions;
     final List<ExtensionSignature> extensions;
+    final Set<String> explicitAttributes, builtinAttributes;
+
+    /** Collected during the existing bounded action walk. Never queries the host or a live actor. */
+    static final class Dependencies {
+        final Map<String, ExtensionSignature> contracts = new LinkedHashMap<>();
+        final Set<String> explicit = new HashSet<>();
+        final Set<String> implicit = new HashSet<>();
+
+        void damage(Action.Damage hit) {
+            if (hit == null) return;
+            explicit.addAll(hit.amount().attributes());
+            implicit.addAll(DamagePipeline.builtinAttributes(hit.type()));
+        }
+    }
     final int shots, zones;
     final boolean needsParty, hasMotion;
 
     ReleasePlan(List<Action> source) {
         actions = List.copyOf(source);
-        extensions = Skill.inspect(actions);
+        var dependencies = Skill.inspect(actions);
+        extensions = List.copyOf(dependencies.contracts.values());
+        explicitAttributes = Set.copyOf(dependencies.explicit);
+        dependencies.explicit.addAll(dependencies.implicit);
+        builtinAttributes = dependencies.implicit.isEmpty() ? explicitAttributes : Set.copyOf(dependencies.explicit);
         int shots = 0, areas = 0;
         boolean needsParty = false;
         boolean hasMotion = false;

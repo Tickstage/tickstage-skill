@@ -1,0 +1,52 @@
+package dev.tickstage.skill.core;
+
+import dev.tickstage.skill.core.combat.DamagePipeline;
+import dev.tickstage.skill.core.geometry.AreaShape;
+import dev.tickstage.skill.core.projectile.ProjectileSpec;
+import dev.tickstage.skill.core.status.StatusDefinition;
+import dev.tickstage.skill.core.zone.ZoneSpec;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class AttributeRequirementsTest {
+    @Test void nestedInputsAreCollectedOnceAcrossAllControlPaths() {
+        var pulse = new Action.Damage(Formula.compile("caster.dot"), "magic");
+        var burst = new Action.Damage(Formula.compile("target.resistance"), "physical");
+        var status = new StatusDefinition("mark", 8, 2, StatusDefinition.Refresh.RESET, List.of(), 2, pulse, burst);
+        var branch = new Action.Branch(Condition.compile("target.armor > 2"),
+                List.of(new Action.Status(status, 1, false)),
+                List.of(new Action.Heal(Formula.compile("caster.wisdom"), true)));
+        var extension = new Action.Extension("demo:hit", Map.of("amount", Formula.compile("target.weight")), Map.of());
+        var damage = new Action.Damage(Formula.compile("caster.power"), "physical", 0, List.of(extension));
+        var area = new Action.Zone(new ZoneSpec(new AreaShape.Sphere(4), false, 2, true, 10, 2,
+                List.of(), List.of(), List.of(), List.of(branch)));
+        var launch = new Action.Projectile(new ProjectileSpec(10, 16, 40, 0, 0, 0), List.of(damage));
+        var spell = new Skill("spell", "Spell", 16, 0, true, 0,
+                List.of(new Action.Repeat(2, 1, List.of(launch)), area));
+        var reads = spell.requiredAttributes(false);
+        assertEquals(Set.of("dot", "resistance", "armor", "wisdom", "weight", "power"), reads);
+        assertSame(reads, spell.requiredAttributes(false));
+        assertThrows(UnsupportedOperationException.class, reads::clear);
+        var internal = spell.requiredAttributes(true);
+        assertTrue(internal.containsAll(reads));
+        assertTrue(internal.containsAll(DamagePipeline.DEFAULTS.keySet()));
+        assertEquals(reads.size() + 8, internal.size());
+    }
+
+    @Test void mitigationKeysAreTypeSpecificAndNeverRequiredForHealing() {
+        var spell = new Skill("fire", "Fire", 16, 0, true, 0, List.of(
+                new Action.Damage(Formula.compile("2"), "magic")));
+        assertTrue(spell.requiredAttributes(false).isEmpty());
+        assertTrue(spell.requiredAttributes(true).contains("magic_defense"));
+        assertFalse(spell.requiredAttributes(true).contains("physical_defense"));
+        var heal = new Skill("help", "Help", 16, 0, true, 0, List.of(
+                new Action.Heal(Formula.compile("caster.wisdom"), true)));
+        assertEquals(Set.of("wisdom"), heal.requiredAttributes(true));
+        assertEquals(heal.requiredAttributes(true), heal.requiredAttributes(false));
+    }
+}

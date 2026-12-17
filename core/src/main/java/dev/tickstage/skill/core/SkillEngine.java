@@ -343,7 +343,12 @@ public final class SkillEngine implements AutoCloseable {
                 } else if (cast.skill.target() == Skill.Target.ENEMY && !world.canTarget(cast.caster, cast.caster, cast.target, cast.skill.range()))
                     return CastResult.INVALID_TARGET;
                 if (!cast.running()) return CastResult.INVALID_TARGET;
-                if (!world.combatAvailable() || !cast.running()) return CastResult.COMBAT_UNAVAILABLE;
+                try {
+                    if (!world.combatAvailable(cast.skill) || !cast.running()) return CastResult.COMBAT_UNAVAILABLE;
+                } catch (RuntimeException error) {
+                    report(cast.caster, cast.skill.id(), error);
+                    return CastResult.COMBAT_UNAVAILABLE;
+                }
                 if (!cast.skill.extensions().isEmpty()) {
                     try {
                         for (var required : cast.skill.extensions())

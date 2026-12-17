@@ -240,6 +240,29 @@ class SkillEngineTest {
         assertTrue(world.hits.isEmpty());
     }
 
+    @Test void sourceOutageOnlyBlocksDependentCastsAndRechecksAtRelease() {
+        var account = new ResourcePool(Map.of("mana", new ResourceDefinition(20, 20, 0)));
+        var hit = new Action.Damage(Formula.compile("caster.gear"), "magic");
+        var spell = new Skill("bolt", "Bolt", 8, 1, true, 12, List.of(hit), Map.of("mana", 10d));
+        try (var guarded = new SkillEngine(world, account)) {
+            assertEquals(ACCEPTED, guarded.cast(A, B, spell));
+            world.missing = "gear";
+            guarded.tick();
+            assertEquals(COMBAT_UNAVAILABLE, guarded.cast(A, B, spell));
+            assertEquals(0, guarded.cooldownRemaining(A, spell.id()));
+            assertEquals(20, guarded.balance(A, "mana"));
+            assertEquals(ACCEPTED, guarded.cast(A, B, skill(0, 0, HIT)));
+            assertEquals(1, world.hits.size());
+            world.missing = "physical_defense";
+            assertEquals(ACCEPTED, guarded.cast(A, B, spell));
+            world.missing = "magic_defense";
+            guarded.tick();
+            assertEquals(20, guarded.balance(A, "mana"));
+            assertEquals(0, guarded.activeCasts());
+            assertEquals(0, guarded.pendingTasks());
+        }
+    }
+
     @Test void zeroDamageDoesNotFireWorldDamageCallback() {
         var damage = new Action.Damage(Formula.compile("0"), "magic");
         engine.cast(A, B, skill(0, 0, damage, FLASH));
@@ -468,6 +491,11 @@ class SkillEngineTest {
         final List<String> errors = new ArrayList<>();
         boolean available = true;
         public boolean combatAvailable() { return available; }
+        String missing;
+        @Override public boolean combatAvailable(Skill skill) {
+            return CombatWorld.super.combatAvailable(skill)
+                    && (missing == null || !skill.requiredAttributes(true).contains(missing));
+        }
         double distance;
         boolean failFx;
         Runnable afterHit = () -> {};

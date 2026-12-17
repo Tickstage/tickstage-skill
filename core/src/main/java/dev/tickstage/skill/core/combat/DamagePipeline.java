@@ -4,6 +4,7 @@ import dev.tickstage.skill.core.DamageRequest;
 import dev.tickstage.skill.core.DamageResult;
 
 import java.util.Map;
+import java.util.Set;
 import java.util.Objects;
 import java.util.function.DoubleSupplier;
 
@@ -15,6 +16,23 @@ public final class DamagePipeline {
             "physical_penetration", 0d, "magic_penetration", 0d,
             "crit_chance", 0d, "crit_multiplier", 1.5,
             "damage_multiplier", 1d, "damage_reduction", 0d);
+
+    /** All possible reads, including crit_multiplier even if this hit does not roll a critical. */
+    private static final Set<String> PHYSICAL = builtinKeys("physical");
+    private static final Set<String> MAGIC = builtinKeys("magic");
+
+    private static Set<String> builtinKeys(String type) {
+        return Set.of(type + "_defense", type + "_penetration", "crit_chance", "crit_multiplier",
+                "damage_multiplier", "damage_reduction");
+    }
+
+    public static Set<String> builtinAttributes(String type) {
+        return switch (type) {
+            case "physical" -> PHYSICAL;
+            case "magic" -> MAGIC;
+            default -> Set.of();
+        };
+    }
 
     @FunctionalInterface
     public interface Resolver {
