@@ -1,13 +1,16 @@
 # 默认没有输入绑定。启用时删除下方 []，再取消示例前的注释。
 # 主手点击空气或方块时，普通点击和潜行点击分别匹配。换手按交换前的主手物品匹配。
 # trigger 可选 right_click、left_click、sneak_right_click、sneak_left_click、swap_hand。
-# 需要 tickstage.skill.use 权限。仅在技能被接受且 cancel 为 true 时取消原操作。
+# 需要 tickstage.skill.use 权限。cancel 为 true 时，技能受理或预输入入队都会取消原操作。
+# skill 或 combo 可选 buffer（1..10t，须 cancel: true）。仅在后摇最后几刻保留最后一次有效输入。
+# 到期按当前准星尝试一次，届时才扣费、进入冷却并推进连招。冷却中、受控或连招窗口不足不会排队。
+# 切换快捷栏、换手、死亡、离线、切换世界或成功重载会清空预输入。到期还会检查权限和主手材料。
 # 另一个输入可用 action 释放蓄力或打断当前技能。没有对应施法时保留原操作。
 # - {trigger: right_click, material: TRIDENT, skill: charged_lance, cancel: true}
 # - {trigger: left_click, material: TRIDENT, action: release, cancel: true}
 # - {trigger: swap_hand, material: TRIDENT, action: interrupt, cancel: true}
 # - {trigger: swap_hand, material: IRON_SWORD, skill: gale_step, cancel: true}
-# - {trigger: right_click, material: IRON_SWORD, skill: wind_slash, cancel: true}
+# - {trigger: right_click, material: IRON_SWORD, skill: wind_slash, cancel: true, buffer: 4t}
 # - {trigger: right_click, material: BOW, skill: spread_shot, cancel: true}
 # - {trigger: swap_hand, material: SHIELD, skill: mirror_guard, cancel: true}
 # - {trigger: right_click, material: BLAZE_ROD, skill: chain_lightning, cancel: false}

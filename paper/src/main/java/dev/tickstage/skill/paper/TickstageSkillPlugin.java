@@ -24,6 +24,8 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.player.PlayerItemHeldEvent;
+import org.bukkit.event.player.PlayerSwapHandItemsEvent;
 import org.bukkit.plugin.ServicePriority;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
@@ -37,6 +39,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.FutureTask;
+import java.util.function.LongPredicate;
 
 public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
     static final String ADMIN = "tickstage.skill.admin";
@@ -46,6 +49,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
     private SkillEngine engine;
     private PaperCombatWorld combat;
     private final ComboEngine combos = new ComboEngine();
+    private final BufferedBindings buffered = new BufferedBindings(combos);
     private PaperSkillService service;
     private PaperFxService fxService;
     private SkillFeedback feedback;
@@ -178,10 +182,21 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         if (playback != null) playback.close();
         if (bridge != null) bridge.close();
         combos.clear();
+        buffered.clear();
         catalog = SkillCatalog.EMPTY;
         loader = null;
         if (reload != null) reload.task().cancel(false);
         reload = null;
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void switchSlot(PlayerItemHeldEvent event) {
+        buffered.forget(event.getPlayer().getUniqueId());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void swapHands(PlayerSwapHandItemsEvent event) {
+        buffered.forget(event.getPlayer().getUniqueId());
     }
 
     @EventHandler
@@ -205,6 +220,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         if (entity instanceof Player) {
             engine.detach(id);
             combos.forget(id);
+            buffered.forget(id);
             feedback.forget(id);
         } else {
             engine.forget(id);
@@ -235,6 +251,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
                 sender.sendMessage("施法 " + engine.activeCasts() + "  投射物 " + engine.activeProjectiles()
                         + "  区域 " + engine.activeZones() + "  位移 " + engine.activeMotions()
                         + "  状态 " + engine.activeStatuses() + "  待调度施法 " + engine.pendingTasks());
+                sender.sendMessage("待执行预输入 " + buffered.size());
                 sender.sendMessage("累计容量拒绝 " + engine.capacityRejections() + "  粒子投递人次 "
                         + effects.sent() + "  预算跳过 " + effects.skipped());
             }
@@ -283,6 +300,29 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
     }
 
     private boolean activate(Player player, Binding input) {
+        if (input.bufferTicks() == 0) return dispatch(player, input);
+        var inventory = player.getInventory();
+        return buffered.press(player.getUniqueId(), input, inventory.getHeldItemSlot(),
+                inventory.getItemInMainHand().getType().name(),
+                input.combo() ? catalog.combos().get(input.skill()) : null,
+                (id, offer) -> cast(player, player, id, null, true, offer));
+    }
+
+    private void replay(UUID actor, BufferedBindings.Intent intent) {
+        try {
+            Player player = getServer().getPlayer(actor);
+            if (player == null || !player.isOnline() || player.isDead() || !player.hasPermission(USE)) return;
+            var inventory = player.getInventory();
+            var input = intent.binding();
+            int step = input.combo() ? combos.pendingStep(actor, catalog.combos().get(input.skill()), 0) : 0;
+            if (intent.matches(inventory.getHeldItemSlot(), inventory.getItemInMainHand().getType().name(), step))
+                dispatch(player, input);
+        } catch (RuntimeException error) {
+            getLogger().log(java.util.logging.Level.WARNING, "预输入执行失败，已丢弃 " + actor, error);
+        }
+    }
+
+    private boolean dispatch(Player player, Binding input) {
         return switch (input.operation()) {
             case SKILL -> cast(player, player, input.skill(), null, true);
             case COMBO -> combo(player, input.skill(), true);
@@ -320,6 +360,11 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
     }
 
     private boolean cast(CommandSender sender, LivingEntity caster, String id, String targetName, boolean boundInput) {
+        return cast(sender, caster, id, targetName, boundInput, null);
+    }
+
+    private boolean cast(CommandSender sender, LivingEntity caster, String id, String targetName,
+                         boolean boundInput, LongPredicate offer) {
         Skill skill = catalog.skills().get(id);
         if (skill == null) {
             sender.sendMessage("未知技能 " + id);
@@ -355,6 +400,8 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
             return false;
         }
         var result = casts.cast(actor, target == null ? null : target.getUniqueId(), skill, level);
+        if (result == CastResult.RECOVERING && offer != null && offer.test(engine.recoveryRemaining(actor)))
+            return false;
         boolean displayed = sender == caster && caster instanceof Player && feedback.show(actor, skill, result);
         if (boundInput && displayed) return result == CastResult.ACCEPTED;
         if (result == CastResult.INVALID_TARGET && skill.aimTarget()) {
@@ -423,6 +470,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
                 catalog = ready.task().resultNow();
                 passives.reload(catalog.passives(), catalog.skills());
                 combos.clear();
+                buffered.clear();
                 ready.sender().sendMessage("已重载技能 " + catalog.skills().keySet());
             } else {
                 ready.sender().sendMessage("重载失败，保留原技能。 " + ready.task().exceptionNow().getMessage());
@@ -431,6 +479,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         long started = System.nanoTime();
         combos.tick();
         engine.tick();
+        buffered.tick(this::replay);
         passives.tick();
         syncControls();
         feedback.tick();
