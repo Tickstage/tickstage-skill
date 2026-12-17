@@ -429,10 +429,15 @@ public final class SkillEngine implements AutoCloseable {
             if (preparationFx == null) return;
             UUID instance = preparationFx;
             preparationFx = null;
+            // A direct interrupt or detach can originate outside the tick/cast dispatch guard.
+            boolean nested = dispatching;
+            dispatching = true;
             try {
                 world.stopPreparationFx(instance);
             } catch (RuntimeException failure) {
                 report(caster, skill.id(), failure);
+            } finally {
+                dispatching = nested;
             }
         }
 

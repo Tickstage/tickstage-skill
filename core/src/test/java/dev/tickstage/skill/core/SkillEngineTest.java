@@ -332,6 +332,20 @@ class SkillEngineTest {
         idle();
     }
 
+    @Test void directDetachCannotRecastFromAnEffectRemovalCallback() {
+        assertEquals(ACCEPTED, engine.cast(A, B, charging()));
+        world.afterStop = () -> {
+            assertEquals(BUSY, engine.cast(A, B, charging()));
+            assertEquals(BUSY, engine.cast(C, D, skill(0, 0, HIT)));
+            engine.tick();
+        };
+        engine.detach(A);
+        idle();
+        assertTrue(world.hits.isEmpty());
+        assertEquals(0, engine.currentTick());
+        assertEquals(ACCEPTED, engine.cast(C, D, skill(0, 0, HIT)));
+    }
+
     @Test void targetLossDisconnectAndShutdownStopEachOwnedEffectOnce() {
         engine.cast(A, B, charging());
         world.dead.add(B);
