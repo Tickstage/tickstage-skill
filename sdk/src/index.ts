@@ -12,6 +12,10 @@ export * from "./definitions.ts";
 export type * from "./types.ts";
 
 export function defineSkill(skill: Skill): Skill {
+  const { maxLevel = 1 } = skill;
+  if (!Number.isInteger(maxLevel) || maxLevel < 1 || maxLevel > 1000) {
+    throw new RangeError("Expected maxLevel to be an integer in [1,1000]");
+  }
   if (!skill.release.length) throw new RangeError("Expected non-empty release");
   return skill;
 }

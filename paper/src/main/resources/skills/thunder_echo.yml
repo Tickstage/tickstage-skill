@@ -1,5 +1,7 @@
 id: thunder_echo
 name: 回响雷击
+# 通过 TickstageSkillApi 按角色等级调用。未指定等级时为 1，冷却和法力消耗共用。
+maxLevel: 10
 target: {range: 18}
 cooldown: 5s
 cost: {mana: 15}
@@ -9,10 +11,10 @@ release:
       - at: strike
         effects:
           - fx: lightning_arc
-          - damage: {amount: 6, type: magic}
+          - damage: {amount: "5 + skill.level", type: magic}
       - at: echo
         effects:
           - fx: lightning_arc
           - if: "target.health <= target.max_health * 0.5"
-            then: [{damage: {amount: 9, type: magic}}]
-            else: [{damage: {amount: 3, type: magic}}]
+            then: [{damage: {amount: "7 + 2 * skill.level", type: magic}}]
+            else: [{damage: {amount: "2 + skill.level", type: magic}}]

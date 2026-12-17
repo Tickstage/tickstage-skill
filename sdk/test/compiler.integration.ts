@@ -67,7 +67,15 @@ test("the Java checker links generated skills, statuses, resources, passives, co
     id: "move",
     release: [timeline(at("0t", dash(3))), damage(10, { onDamage: [knockback({ distance: 5, easing: "easeOut" })] }), pull(1)],
   });
-  const skills = [chainLightning, swordRain(), drain, ward, shot, move];
+  const ranked = defineSkill({
+    id: "ranked", maxLevel: 1000,
+    release: [
+      damage("caster.attack + skill.level * 2"),
+      heal("skill.level / 2", "caster"),
+      when(compare("skill.level", ">=", 3), [damage("skill.level", "magic")], [heal("skill.level")]),
+    ],
+  });
+  const skills = [chainLightning, swordRain(), drain, ward, shot, move, ranked];
   const files = skills.map(skill => write(skill.id + ".yml", serialize(skill)));
   const passives = definePassives([
     { id: "thorns", trigger: "damaged", skill: "ward" },
@@ -127,7 +135,26 @@ test("the Java checker links generated skills, statuses, resources, passives, co
   assert.match(badTiming.stderr, /\$\.charge\.maxScale/);
   assert.match(badTiming.stderr, /\$\.recovery\.duration/);
 
+  const badLevels = [0, 1.5, 1001, "3"];
+  const invalidLevels = check(...badLevels.map((maxLevel, i) =>
+    write("level-" + i + ".yml", JSON.stringify({ ...ranked, maxLevel }))));
+  assert.equal(invalidLevels.status, 1);
+  for (const [i] of badLevels.entries()) {
+    assert.ok(invalidLevels.stderr.split("\n").some(line =>
+      line.includes("level-" + i + ".yml:") && line.includes("$.maxLevel")), invalidLevels.stderr);
+  }
+
   const drainFile = join(dir, "drain.yml");
+  for (const [field, value] of [
+    ["pulse", { interval: "1s", damage: { amount: "caster.attack * skill.level" } }],
+    ["onFull", { damage: "skill.level" }],
+  ] as const) {
+    write("statuses/ember.yml", JSON.stringify({ ...ember, [field]: value }));
+    const rejected = check(drainFile);
+    assert.equal(rejected.status, 1);
+    assert.ok(rejected.stderr.includes("$." + field + ".damage"), rejected.stderr);
+    assert.match(rejected.stderr, /skill\.level/);
+  }
   write("statuses/ember.yml", serializeStatus({ ...ember, onFull: { damage: "1 +" } }));
   const badStatus = check(drainFile);
   assert.equal(badStatus.status, 1);

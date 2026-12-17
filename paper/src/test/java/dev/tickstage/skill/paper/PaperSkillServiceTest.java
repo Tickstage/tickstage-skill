@@ -30,6 +30,7 @@ class PaperSkillServiceTest {
     private final Map<String, Skill> catalog = new HashMap<>();
     private boolean primary = true;
     private int submissions;
+    private double lastAmount;
     private final CombatWorld world = new CombatWorld() {
         @Override public boolean active(UUID actor) { return actor.equals(caster) || actor.equals(target); }
         @Override public boolean canTarget(UUID source, UUID from, UUID victim, double range) {
@@ -42,6 +43,7 @@ class PaperSkillServiceTest {
         @Override public DamageResult damage(DamageRequest hit) {
             assertEquals(target, hit.target());
             submissions++;
+            lastAmount = hit.amount();
             return new DamageResult(DamageResult.Outcome.CANCELLED, 0);
         }
         @Override public void fx(String id, UUID from, UUID to) {}
@@ -74,6 +76,39 @@ class PaperSkillServiceTest {
         assertEquals(1, submissions);
     }
 
+    @Test void levelBoundsAreCheckedBeforePaymentAndUseTheLatestCatalog() {
+        var release = List.<Action>of(new Action.Damage(Formula.compileSkill("skill.level"), "physical"));
+        catalog.put("strike", new Skill("strike", "Strike", 8, 0, true, 0, release,
+                Map.of("mana", 2d), false, null, 0, 1000));
+        assertEquals(1000, api.maxLevel("strike"));
+        for (int invalid : new int[]{-1, 0, 1001, Integer.MAX_VALUE})
+            assertThrows(IllegalArgumentException.class, () -> api.cast(caster, target, "strike", invalid));
+        assertEquals(10, api.balance(caster, "mana"));
+        assertEquals(0, submissions);
+        assertEquals(ACCEPTED, api.cast(caster, target, "strike", 1000));
+        assertEquals(8, api.balance(caster, "mana"));
+        assertEquals(1000, lastAmount);
+        assertEquals(ACCEPTED, api.cast(caster, target, "strike"));
+        assertEquals(6, api.balance(caster, "mana"));
+        assertEquals(1, lastAmount);
+        assertEquals(2, submissions);
+
+        catalog.put("strike", new Skill("strike", "Strike", 8, 0, true, 0, release));
+        assertEquals(1, api.maxLevel("strike"));
+        assertThrows(IllegalArgumentException.class, () -> api.cast(caster, target, "strike", 2));
+        assertEquals(ACCEPTED, api.cast(caster, target, "strike", 1));
+    }
+
+    @Test void unknownSkillAndClosedServiceTakePrecedenceOverInvalidLevels() {
+        assertEquals(UNKNOWN_SKILL, api.cast(caster, target, "missing", 0));
+        assertEquals(UNKNOWN_SKILL, api.cast(caster, target, null, 0));
+        assertThrows(IllegalArgumentException.class, () -> api.maxLevel("missing"));
+        assertThrows(IllegalArgumentException.class, () -> api.maxLevel(null));
+        service.close();
+        assertEquals(CLOSED, api.cast(caster, target, "missing", 0));
+        assertThrows(IllegalStateException.class, () -> api.maxLevel("missing"));
+    }
+
     @Test void selfTargetResolutionWindupAndInterruptionStayInEngine() {
         catalog.put("aura", new Skill("aura", "Aura", 8, 5, true, 3,
                 List.of(new Action.Fx("light")), Map.of(), true));
@@ -103,6 +138,7 @@ class PaperSkillServiceTest {
     @Test void threadGuardAndDisablePreventStaleAccessWithoutClosingSharedEngine() {
         primary = false;
         assertThrows(IllegalStateException.class, () -> api.cast(caster, target, "flash"));
+        assertThrows(IllegalStateException.class, () -> api.cast(caster, target, "flash", 0));
         assertQueriesBlocked();
         assertThrows(IllegalStateException.class, service::close);
         primary = true;
@@ -118,6 +154,7 @@ class PaperSkillServiceTest {
 
     private void assertQueriesBlocked() {
         assertThrows(IllegalStateException.class, api::skillIds);
+        assertThrows(IllegalStateException.class, () -> api.maxLevel("flash"));
         assertThrows(IllegalStateException.class, () -> api.interrupt(caster));
         assertThrows(IllegalStateException.class, () -> api.balance(caster, "mana"));
         assertThrows(IllegalStateException.class, () -> api.stacks(caster, target, "mark"));

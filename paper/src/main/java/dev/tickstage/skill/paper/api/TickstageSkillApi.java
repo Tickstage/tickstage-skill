@@ -22,10 +22,22 @@ public interface TickstageSkillApi {
     }
 
     /**
-     * A null target is allowed for self-targeted skills. ACCEPTED may begin a windup
+     * Cast at level 1. A null target is allowed for self-targeted skills. ACCEPTED may begin a windup
      * and does not guarantee a hit. Never retry an uncertain resource transaction.
      */
-    Result cast(UUID caster, UUID target, String skillId);
+    default Result cast(UUID caster, UUID target, String skillId) {
+        return cast(caster, target, skillId, 1);
+    }
+
+    /**
+     * Cast at the level authorized by the calling plugin. A null target is allowed for self skills.
+     * CLOSED and UNKNOWN_SKILL take precedence over level validation.
+     * @throws IllegalArgumentException if level is outside 1 through {@link #maxLevel(String)}
+     */
+    Result cast(UUID caster, UUID target, String skillId, int level);
+
+    /** Current skill level limit (1 to 1000). Unknown skill IDs throw IllegalArgumentException. */
+    int maxLevel(String skillId);
 
     default Result cast(UUID caster, String skillId) {
         return cast(caster, null, skillId);

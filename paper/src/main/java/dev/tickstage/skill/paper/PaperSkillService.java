@@ -32,12 +32,17 @@ final class PaperSkillService implements TickstageSkillApi {
     }
 
     @Override
-    public Result cast(UUID caster, UUID target, String skillId) {
+    public Result cast(UUID caster, UUID target, String skillId, int level) {
         checkThread();
         if (engine == null) return Result.CLOSED;
         Skill skill = skillId == null ? null : catalog.get().get(skillId);
         if (skill == null) return Result.UNKNOWN_SKILL;
-        return translate(engine.cast(caster, target, skill));
+        return translate(engine.cast(caster, target, skill, level));
+    }
+
+    @Override
+    public int maxLevel(String skillId) {
+        return requireSkill(skillId).maxLevel();
     }
 
     @Override
@@ -77,11 +82,16 @@ final class PaperSkillService implements TickstageSkillApi {
         return engine.interrupt(Objects.requireNonNull(caster));
     }
 
+    private Skill requireSkill(String skillId) {
+        checkOpen();
+        Skill skill = skillId == null ? null : catalog.get().get(skillId);
+        if (skill == null) throw new IllegalArgumentException("Unknown skill: " + skillId);
+        return skill;
+    }
+
     @Override
     public long cooldownRemaining(UUID caster, String skillId) {
-        checkOpen();
-        if (skillId == null || !catalog.get().containsKey(skillId))
-            throw new IllegalArgumentException("Unknown skill: " + skillId);
+        requireSkill(skillId);
         return engine.cooldownRemaining(Objects.requireNonNull(caster), skillId);
     }
 

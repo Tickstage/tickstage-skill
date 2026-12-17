@@ -88,6 +88,8 @@ export type Action =
 
 export interface Skill {
   id: string;
+  /** Integer from 1 to 1000. The compiler defaults omitted levels to 1. */
+  maxLevel?: number;
   name?: string;
   target?: "self" | { range?: number };
   cast?: { duration?: Duration; interruptible?: boolean };
