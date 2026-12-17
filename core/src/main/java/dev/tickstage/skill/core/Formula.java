@@ -1,7 +1,9 @@
 package dev.tickstage.skill.core;
 
 import dev.tickstage.skill.core.combat.Attributes;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -15,16 +17,18 @@ public final class Formula {
 
     @FunctionalInterface
     private interface Value {
-        double read(Attributes.Base world, UUID caster, UUID target, int level);
+        double read(Attributes.Base world, UUID caster, UUID target, int level, double[] saved);
     }
 
     private final Value root;
+    private final int slots;
     private final Set<String> attributes;
     private final Set<String> statuses;
     private final Set<String> resources;
 
     private Formula(Value root, Parser parser) {
         this.root = root;
+        this.slots = parser.repeated ? parser.slots.size() : 0;
         this.attributes = Set.copyOf(parser.attributes);
         this.statuses = Set.copyOf(parser.statuses);
         this.resources = Set.copyOf(parser.resources);
@@ -79,7 +83,8 @@ public final class Formula {
 
     public double number(Attributes.Base attributes, UUID caster, UUID target, int level) {
         checkLevel(level);
-        return finite(root.read(attributes, caster, target, level));
+        double[] saved = slots == 0 ? null : new double[slots];
+        return finite(root.read(attributes, caster, target, level, saved));
     }
 
     static void checkLevel(int level) {
@@ -100,6 +105,8 @@ public final class Formula {
         final String text;
         final boolean skill;
         final Set<String> attributes = new HashSet<>();
+        final Map<String, Integer> slots = new HashMap<>();
+        boolean repeated;
         final Set<String> statuses = new HashSet<>();
         final Set<String> resources = new HashSet<>();
         int at;
@@ -130,10 +137,10 @@ public final class Formula {
                 Value left = value;
                 if (take('+')) {
                     Value right = product(depth);
-                    value = (w, c, t, level) -> finite(left.read(w, c, t, level) + right.read(w, c, t, level));
+                    value = (w, c, t, level, saved) -> finite(left.read(w, c, t, level, saved) + right.read(w, c, t, level, saved));
                 } else if (take('-')) {
                     Value right = product(depth);
-                    value = (w, c, t, level) -> finite(left.read(w, c, t, level) - right.read(w, c, t, level));
+                    value = (w, c, t, level, saved) -> finite(left.read(w, c, t, level, saved) - right.read(w, c, t, level, saved));
                 } else return value;
             }
         }
@@ -144,10 +151,10 @@ public final class Formula {
                 Value left = value;
                 if (take('*')) {
                     Value right = atom(depth);
-                    value = (w, c, t, level) -> finite(left.read(w, c, t, level) * right.read(w, c, t, level));
+                    value = (w, c, t, level, saved) -> finite(left.read(w, c, t, level, saved) * right.read(w, c, t, level, saved));
                 } else if (take('/')) {
                     Value right = atom(depth);
-                    value = (w, c, t, level) -> finite(left.read(w, c, t, level) / right.read(w, c, t, level));
+                    value = (w, c, t, level, saved) -> finite(left.read(w, c, t, level, saved) / right.read(w, c, t, level, saved));
                 } else return value;
             }
         }
@@ -166,11 +173,28 @@ public final class Formula {
             return id;
         }
 
+        Value attribute(String token, boolean caster, String key) {
+            // Arithmetic evaluates operands eagerly from left to right, in parse order.
+            // The first occurrence always writes its slot before a later occurrence reads it.
+            int slot = slots.size();
+            Integer previous = slots.putIfAbsent(token, slot);
+            if (previous != null) {
+                repeated = true;
+                int index = previous;
+                return (w, c, t, level, saved) -> saved[index];
+            }
+            return (w, c, t, level, saved) -> {
+                double value = finite(w.get(caster ? c : t, key));
+                if (saved != null) saved[slot] = value;
+                return value;
+            };
+        }
+
         Value atom(int depth) {
             if (depth > 24) throw error("Nesting limit exceeded");
             if (take('-')) {
                 Value child = atom(depth + 1);
-                return (w, c, t, level) -> -child.read(w, c, t, level);
+                return (w, c, t, level, saved) -> -child.read(w, c, t, level, saved);
             }
             if (take('(')) {
                 Value child = expression(depth + 1);
@@ -186,7 +210,7 @@ public final class Formula {
             String token = text.substring(start, at);
             if (token.equals("skill.level")) {
                 if (!skill) throw error("skill.level requires a skill formula");
-                return (w, c, t, level) -> level;
+                return (w, c, t, level, saved) -> level;
             }
             if (token.matches("(caster|target)\\.[a-z][a-z0-9_]*")) {
                 boolean caster = token.startsWith("caster.");
@@ -197,17 +221,17 @@ public final class Formula {
                     String id = argument();
                     if (key.equals("stacks")) {
                         statuses.add(id);
-                        return (w, c, t, level) -> context(w).stacks(c, caster ? c : t, id);
+                        return (w, c, t, level, saved) -> context(w).stacks(c, caster ? c : t, id);
                     }
                     resources.add(id);
-                    return (w, c, t, level) -> finite(context(w).resource(caster ? c : t, id));
+                    return (w, c, t, level, saved) -> finite(context(w).resource(caster ? c : t, id));
                 }
                 attributes.add(key);
-                return (w, c, t, level) -> finite(w.get(caster ? c : t, key));
+                return attribute(token, caster, key);
             }
             if (!token.matches("[0-9]+(\\.[0-9]+)?")) throw error("Expected number or attribute");
             double number = Double.parseDouble(token);
-            return (w, c, t, level) -> number;
+            return (w, c, t, level, saved) -> number;
         }
     }
 }

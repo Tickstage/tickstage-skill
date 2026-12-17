@@ -3,8 +3,11 @@ package dev.tickstage.skill.core;
 import dev.tickstage.skill.core.combat.Attributes;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -157,6 +160,65 @@ class FormulaTest {
             };
             assertThrows(ArithmeticException.class, () -> formula.number(context, null, null));
         }
+    }
+
+    @Test void repeatedAttributesAreReadOncePerSideInFirstUseOrderOnlyWithinOneEvaluation() {
+        var formula = Formula.compileSkill("caster.power * (target.power + caster.power) + target.armor "
+                + "- target.power / caster.power + target.armor");
+        var reads = new ArrayList<String>();
+        var actor = UUID.randomUUID();
+        Attributes.Base attributes = (id, key) -> {
+            assertEquals(actor, id);
+            reads.add(key);
+            return reads.size();
+        };
+        // Both sides intentionally identify the same actor; each token still gets its own first read.
+        assertEquals(7, formula.number(attributes, actor, actor));
+        assertEquals(List.of("power", "power", "armor"), reads);
+        assertEquals(46.75, formula.evaluateWith(attributes, actor, actor));
+        assertEquals(6, reads.size());
+        assertEquals(14, Formula.compile("caster.power + caster.power").number(attributes, actor, actor));
+        assertEquals(7, reads.size());
+    }
+
+    @Test void functionCallsStayLiveEvenWhenTheCorrespondingAttributeIsRepeated() {
+        var formula = Formula.compileSkill("caster.resource + caster.resource(mana) + caster.resource(mana) "
+                + "+ target.stacks(ember) + target.stacks(ember) + caster.resource");
+        var reads = new ArrayList<String>();
+        var context = new Formula.Context() {
+            @Override public double get(UUID actor, String key) { reads.add(key); return 10; }
+            @Override public int stacks(UUID source, UUID target, String id) { reads.add(id); return reads.size(); }
+            @Override public double resource(UUID actor, String id) { reads.add(id); return reads.size(); }
+        };
+        assertEquals(34, formula.number(context, null, null));
+        assertEquals(List.of("resource", "mana", "mana", "ember", "ember"), reads);
+    }
+
+    @Test void failedReadsAndArithmeticDoNotPrefetchOrLeakIntoLaterCalls() {
+        var formula = Formula.compile("caster.power / caster.power + target.armor");
+        var failure = new IllegalStateException("provider offline");
+        assertSame(failure, assertThrows(IllegalStateException.class,
+                () -> formula.number((actor, key) -> { throw failure; }, null, null)));
+        for (double invalid : new double[]{0, Double.NaN, Double.POSITIVE_INFINITY}) {
+            var reads = new ArrayList<String>();
+            assertThrows(ArithmeticException.class,
+                    () -> formula.number((actor, key) -> { reads.add(key); return invalid; }, null, null));
+            assertEquals(List.of("power"), reads);
+        }
+        assertEquals(3, formula.number((actor, key) -> 2, null, null));
+    }
+
+    @Test void nestedAndConcurrentEvaluationsCannotOverwriteAnOuterRead() {
+        var formula = Formula.compile("caster.power + target.other + caster.power");
+        Attributes.Base inner = (actor, key) -> 5;
+        var result = formula.number((actor, key) -> {
+            if (key.equals("power")) return 3;
+            assertEquals(15, formula.number(inner, null, null));
+            assertEquals(21, CompletableFuture.supplyAsync(
+                    () -> formula.number((id, name) -> 7, null, null)).join());
+            return 2;
+        }, null, null);
+        assertEquals(8, result);
     }
 
     private double evaluate(String expression) {
