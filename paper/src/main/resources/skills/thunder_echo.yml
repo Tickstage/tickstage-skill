@@ -1,0 +1,18 @@
+id: thunder_echo
+name: 回响雷击
+target: {range: 18}
+cooldown: 5s
+cost: {mana: 15}
+marks: {strike: 3t, echo: 16t}
+release:
+  - timeline:
+      - at: strike
+        effects:
+          - fx: lightning_arc
+          - damage: {amount: 6, type: magic}
+      - at: echo
+        effects:
+          - fx: lightning_arc
+          - if: "target.health <= target.max_health * 0.5"
+            then: [{damage: {amount: 9, type: magic}}]
+            else: [{damage: {amount: 3, type: magic}}]

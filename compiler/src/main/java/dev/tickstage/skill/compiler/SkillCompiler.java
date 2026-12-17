@@ -31,7 +31,7 @@ public final class SkillCompiler {
     }
 
     public Skill compile(String sourceName, String yaml) {
-        var root = YamlValue.parse(sourceName, yaml).fields("id", "name", "target", "cast", "cooldown", "cost", "release");
+        var root = YamlValue.parse(sourceName, yaml).fields("id", "name", "target", "cast", "cooldown", "cost", "release", "marks");
         String id = identifier(root.require("id"));
         String name = root.get("name") == null ? id : root.get("name").string();
         if (name.length() > 128) throw root.get("name").error("name exceeds 128 characters");
@@ -56,7 +56,7 @@ public final class SkillCompiler {
             costs.forEach((key, value) -> cost.put(key, ResourceCompiler.amount(value, true).doubleValue()));
         }
         YamlValue release = root.require("release");
-        List<Action> actions = actions(release, Scope.RELEASE);
+        List<Action> actions = actions(release, Scope.RELEASE, TimelineCompiler.marks(root.get("marks")));
         try {
             return new Skill(id, name, range, windup, interruptible, cooldown, actions, cost);
         } catch (IllegalArgumentException e) {
@@ -64,15 +64,21 @@ public final class SkillCompiler {
         }
     }
 
-    private enum Scope { RELEASE, REPEAT, IMMEDIATE }
+    private enum Scope { RELEASE, TIMELINE, REPEAT, IMMEDIATE }
 
     private List<Action> actions(YamlValue value, Scope scope) {
+        return actions(value, scope, Map.of());
+    }
+
+    private List<Action> actions(YamlValue value, Scope scope, Map<String, Integer> marks) {
         var sequence = value.sequence(scope == Scope.RELEASE ? 64 : 16);
         List<Action> actions = new ArrayList<>(sequence.size());
         for (var entry : sequence) {
             var fields = switch (scope) {
                 case RELEASE -> entry.fields("if", "then", "else", "damage", "fx", "status", "removeStatus", "resource",
-                        "projectile", "delay", "repeat", "chain", "area");
+                        "projectile", "delay", "repeat", "chain", "area", "timeline");
+                case TIMELINE -> entry.fields("if", "then", "else", "damage", "fx", "status",
+                        "removeStatus", "resource", "projectile", "area");
                 case REPEAT -> entry.fields("if", "then", "else", "damage", "fx", "status", "removeStatus", "resource", "projectile");
                 case IMMEDIATE -> entry.fields("if", "then", "else", "damage", "fx", "status", "removeStatus", "resource");
             };
@@ -93,6 +99,10 @@ public final class SkillCompiler {
             if (fields.values().size() != 1) throw entry.error("expected exactly one action");
             var action = fields.values().entrySet().iterator().next();
             var body = action.getValue();
+            if (action.getKey().equals("timeline")) {
+                actions.addAll(TimelineCompiler.compile(body, marks, y -> actions(y, Scope.TIMELINE)));
+                continue;
+            }
             actions.add(switch (action.getKey()) {
                 case "damage" -> damage(body);
                 case "resource" -> resource(body);
