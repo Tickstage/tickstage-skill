@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { chainLightning, swordRain } from "../examples/skills.ts";
 import {
   area, at, compare, damage, defineSkill, delay, heal, not, or, removeStatus,
-  resource, serialize, status, timeline, when,
+  resource, serialize, status, timeline, when, zone,
 } from "../src/index.ts";
 
 const jar = fileURLToPath(new URL("../../compiler/target/skill-check.jar", import.meta.url));
@@ -41,7 +41,14 @@ test("the Java compiler accepts generated skills and rejects an invalid mark", t
       timeline(at("2t", area({ shape: "sector", radius: 4, height: 2, angle: 90, effects: [removeStatus("ember")] }))),
     ],
   });
-  const skills = [chainLightning, swordRain(), drain];
+  const ward = defineSkill({
+    id: "ward",
+    release: [zone({
+      shape: "cylinder", radius: 4, height: 2, duration: "6s", interval: "1s",
+      onEnter: [status("ember")], onPulse: [damage(1)], onExit: [removeStatus("ember")], onExpire: [heal(2)],
+    })],
+  });
+  const skills = [chainLightning, swordRain(), drain, ward];
   const valid = check(...skills.map(skill => write(skill.id + ".yml", serialize(skill))));
   assert.equal(valid.status, 0, valid.stderr);
   for (const skill of skills) assert.ok(valid.stdout.includes("OK " + skill.id + " "), valid.stdout);

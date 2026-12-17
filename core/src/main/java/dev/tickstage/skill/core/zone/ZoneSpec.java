@@ -1,0 +1,29 @@
+package dev.tickstage.skill.core.zone;
+
+import dev.tickstage.skill.core.Action;
+import dev.tickstage.skill.core.geometry.AreaShape;
+
+import java.util.List;
+
+/** Membership is sampled at creation, every interval, and at expiration. */
+public record ZoneSpec(AreaShape shape, boolean atCaster, int limit, boolean sight,
+                       int durationTicks, int intervalTicks, List<Action> onEnter, List<Action> onPulse,
+                       List<Action> onExit, List<Action> onExpire) {
+    public ZoneSpec {
+        if (!(shape instanceof AreaShape.Sphere || shape instanceof AreaShape.Cylinder || shape instanceof AreaShape.Box))
+            throw new IllegalArgumentException("Zones require a sphere, cylinder or axis-aligned box");
+        if (limit < 1 || limit > 64) throw new IllegalArgumentException("Expected 1..64 targets");
+        if (durationTicks < 1 || durationTicks > 72000 || intervalTicks < 1 || intervalTicks > 72000)
+            throw new IllegalArgumentException("Expected duration and interval in 1..72000 ticks");
+        onEnter = effects(onEnter);
+        onPulse = effects(onPulse);
+        onExit = effects(onExit);
+        onExpire = effects(onExpire);
+        if (onEnter.isEmpty() && onPulse.isEmpty() && onExit.isEmpty() && onExpire.isEmpty())
+            throw new IllegalArgumentException("Expected at least one zone effect");
+    }
+
+    private static List<Action> effects(List<Action> actions) {
+        return actions.isEmpty() ? List.of() : Action.immediate(actions, false);
+    }
+}

@@ -9,6 +9,7 @@ import dev.tickstage.skill.core.projectile.ProjectileEngine;
 import dev.tickstage.skill.core.projectile.ProjectileWorld;
 import dev.tickstage.skill.core.resource.ResourcePool;
 import dev.tickstage.skill.core.resource.ResourcePort;
+import dev.tickstage.skill.core.zone.ZoneEngine;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -30,6 +31,7 @@ public final class SkillEngine implements AutoCloseable {
     private final ResourcePort resources;
     private final ProjectileWorld space;
     private final ProjectileEngine flights;
+    private final ZoneEngine zones;
     private final StatusEngine statuses = new StatusEngine(new StatusEffects());
     private final Map<UUID, Cast> active = new HashMap<>();
     private final Map<Long, LinkedHashSet<Cast>> schedule = new HashMap<>();
@@ -49,6 +51,7 @@ public final class SkillEngine implements AutoCloseable {
         attributes = new Attributes(world::attribute);
         readAttribute = attributes::get;
         damage = Objects.requireNonNull(world.damagePipeline(attributes));
+        zones = new ZoneEngine(world, this::inZone);
         space = world.projectileWorld();
         flights = space == null ? null : new ProjectileEngine(space);
     }
@@ -60,6 +63,7 @@ public final class SkillEngine implements AutoCloseable {
     public double balance(UUID actor, String id) { return resources.amount(actor, id, now); }
 
     public int activeProjectiles() { return flights == null ? 0 : flights.size(); }
+    public int activeZones() { return zones.size(); }
     public int activeStatuses() { return statuses.size(); }
 
     public Attributes attributes() { return attributes; }
@@ -101,6 +105,7 @@ public final class SkillEngine implements AutoCloseable {
                         "Resource maintenance failed", failure);
             }
             statuses.tick();
+            zones.tick();
             if (flights != null) flights.tick();
             var due = schedule.get(now);
             // A callback can remove other entries, including all remaining work.
@@ -133,6 +138,7 @@ public final class SkillEngine implements AutoCloseable {
     public void detach(UUID actor) {
         cancel(actor);
         statuses.forget(actor);
+        zones.forget(actor);
         if (flights != null) flights.forget(actor);
         attributes.clearActor(actor);
     }
@@ -150,6 +156,7 @@ public final class SkillEngine implements AutoCloseable {
         active.clear();
         schedule.clear();
         cooldowns.clear();
+        zones.close();
         statuses.close();
         if (flights != null) flights.close();
         attributes.clear();
@@ -286,6 +293,7 @@ public final class SkillEngine implements AutoCloseable {
                         scheduleAfter(delay.ticks());
                         return;
                     }
+                    case Action.Zone zone -> zones.create(caster, target, skill.id(), zone.spec());
                     case Action.Area area -> {
                         UUID center = area.atCaster() ? caster : target;
                         var targets = world.areas().enemies(caster, center, target,
@@ -358,6 +366,13 @@ public final class SkillEngine implements AutoCloseable {
                 immediate(action, caster, from, current, skill.id(), this);
             }
             return alive(caster) && alive(current);
+        }
+    }
+
+    private void inZone(long zoneId, UUID caster, UUID target, UUID center, String skillId, List<Action> effects) {
+        for (var effect : effects) {
+            if (!zones.current(zoneId) || !world.active(caster) || !world.active(target)) break;
+            immediate(effect, caster, center, target, skillId, null);
         }
     }
 

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   and, area, at, compare, damage, defineSkill, delay, fx, heal, not, or, projectile,
-  removeStatus, repeat, resource, sequence, serialize, status, timeline, when,
+  removeStatus, repeat, resource, sequence, serialize, status, timeline, when, zone,
 } from "../src/index.ts";
 import { chainLightning, swordRain } from "../examples/skills.ts";
 
@@ -58,8 +58,23 @@ test("serialization rejects silent JSON coercions and oversized files", () => {
   assert.throws(() => serialize({ id: "bad", release: [damage("1".repeat(65_536))] }));
 });
 
+test("zone accepts independent event groups and rejects empty groups", () => {
+  const spec = { radius: 4, duration: "6s", interval: "1s", onPulse: [damage(1)] } as const;
+  assert.deepEqual(zone(spec), { zone: spec });
+  assert.throws(() => zone({ ...spec, onExit: [] }));
+});
+
 // Compiled by tsc only. A widening of the public action types breaks these expectations.
 function invalidTypes() {
+  const timing = { duration: "6s", interval: "1s" } as const;
+  // @ts-expect-error a zone must declare an event
+  zone({ ...timing, radius: 4 });
+  // @ts-expect-error zones do not support cones
+  zone({ ...timing, shape: "cone", length: 2, radius: 4, onPulse: [damage(1)] });
+  // @ts-expect-error zone events only support immediate effects
+  zone({ ...timing, radius: 4, onPulse: [delay("1t")] });
+  // @ts-expect-error zones are release-only
+  at("hit", zone({ ...timing, radius: 4, onEnter: [damage(1)] }));
   // @ts-expect-error branches accept immediate effects only
   when(compare(1, "==", 1), [delay("1s")]);
   // @ts-expect-error no raw conditions

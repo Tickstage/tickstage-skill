@@ -3,6 +3,7 @@ package dev.tickstage.skill.core;
 import dev.tickstage.skill.core.status.StatusDefinition;
 import dev.tickstage.skill.core.projectile.ProjectileSpec;
 import dev.tickstage.skill.core.geometry.AreaShape;
+import dev.tickstage.skill.core.zone.ZoneSpec;
 import java.util.List;
 import java.util.Objects;
 
@@ -51,6 +52,10 @@ public sealed interface Action {
         }
     }
 
+    record Zone(ZoneSpec spec) implements Action {
+        public Zone { Objects.requireNonNull(spec); }
+    }
+
     record Area(AreaShape shape, boolean atCaster, int limit, boolean sight, List<Action> effects) implements Action {
         public Area {
             Objects.requireNonNull(shape);
@@ -88,7 +93,7 @@ public sealed interface Action {
         }
     }
 
-    private static List<Action> immediate(List<Action> effects, boolean launches) {
+    static List<Action> immediate(List<Action> effects, boolean launches) {
         var copy = List.copyOf(effects);
         if (copy.isEmpty() || copy.size() > 16) throw new IllegalArgumentException("Expected 1..16 effects");
         for (Action effect : copy) {

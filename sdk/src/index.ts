@@ -1,7 +1,7 @@
 import type { Condition, Formula } from "./condition.ts";
 import type {
   Action, Area, Chain, Cue, DamageOptions, Duration, Immediate, Projectile, RepeatEffect,
-  ResourceChange, Skill, StatusRef, Target, TimelineEffect,
+  ResourceChange, Skill, StatusRef, Target, TimelineEffect, Zone,
 } from "./types.ts";
 
 export * from "./condition.ts";
@@ -55,6 +55,14 @@ export function projectile(spec: Projectile) {
 
 export function area(spec: Area) {
   return { area: spec };
+}
+
+export function zone(spec: Zone) {
+  const groups = [spec.onEnter, spec.onPulse, spec.onExit, spec.onExpire];
+  if (!groups.some(Boolean) || groups.some(group => group && (group.length === 0 || group.length > 16))) {
+    throw new RangeError("Expected at least one zone event with 1..16 effects per event");
+  }
+  return { zone: spec };
 }
 
 export function repeat(count: number, interval: Duration, effects: readonly RepeatEffect[]) {

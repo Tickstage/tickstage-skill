@@ -33,11 +33,14 @@ export interface Projectile {
   onHit: readonly Immediate[];
 }
 
-export type Shape =
+export type ZoneShape =
   | { shape?: "sphere"; radius: number }
   | { shape: "cylinder"; radius: number; height: number }
+  | { shape: "box"; width: number; height: number; depth: number };
+
+export type Shape =
+  | ZoneShape
   | { shape: "sector"; radius: number; height: number; angle: number }
-  | { shape: "box"; width: number; height: number; depth: number }
   | { shape: "cone" | "capsule"; length: number; radius: number };
 
 export type Area = Shape & {
@@ -48,6 +51,19 @@ export type Area = Shape & {
   effects: readonly Immediate[];
 };
 
+type ZoneEvent = "onEnter" | "onPulse" | "onExit" | "onExpire";
+type ZoneEffects = {
+  [K in ZoneEvent]: Record<K, readonly Immediate[]> & Partial<Record<ZoneEvent, readonly Immediate[]>>
+}[ZoneEvent];
+
+export type Zone = ZoneShape & ZoneEffects & {
+  at?: Target;
+  limit?: number;
+  sight?: boolean;
+  duration: Duration;
+  interval: Duration;
+};
+
 export type RepeatEffect = Immediate | { projectile: Projectile };
 export type TimelineEffect = RepeatEffect | { area: Area };
 export type Cue = { at: string; effects: readonly TimelineEffect[] };
@@ -55,6 +71,7 @@ export type Chain = { maxTargets: number; radius: number; interval: Duration; ef
 export type Action =
   | TimelineEffect
   | { timeline: readonly Cue[] }
+  | { zone: Zone }
   | { delay: Duration }
   | { repeat: { count: number; interval: Duration; effects: readonly RepeatEffect[] } }
   | { chain: Chain };

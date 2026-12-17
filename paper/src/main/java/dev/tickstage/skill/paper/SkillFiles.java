@@ -79,6 +79,13 @@ final class SkillFiles {
                     validate(source, branch.thenActions(), resources);
                     validate(source, branch.elseActions(), resources);
                 }
+                case Action.Zone zone -> {
+                    var spec = zone.spec();
+                    validate(source, spec.onEnter(), resources);
+                    validate(source, spec.onExit(), resources);
+                    validate(source, spec.onPulse(), resources);
+                    validate(source, spec.onExpire(), resources);
+                }
                 case Action.Area area -> validate(source, area.effects(), resources);
                 case Action.Projectile p -> validate(source, p.onHit(), resources);
                 case Action.Chain chain -> validate(source, chain.effects(), resources);

@@ -7,6 +7,7 @@ import dev.tickstage.skill.core.Skill;
 import dev.tickstage.skill.core.geometry.AreaShape;
 import dev.tickstage.skill.core.projectile.ProjectileSpec;
 import dev.tickstage.skill.core.status.StatusDefinition;
+import dev.tickstage.skill.core.zone.ZoneSpec;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -76,7 +77,7 @@ public final class SkillCompiler {
         for (var entry : sequence) {
             var fields = switch (scope) {
                 case RELEASE -> entry.fields("if", "then", "else", "damage", "heal", "fx", "status", "removeStatus", "resource",
-                        "projectile", "delay", "repeat", "chain", "area", "timeline");
+                        "projectile", "delay", "repeat", "chain", "area", "zone", "timeline");
                 case TIMELINE -> entry.fields("if", "then", "else", "damage", "heal", "fx", "status",
                         "removeStatus", "resource", "projectile", "area");
                 case REPEAT -> entry.fields("if", "then", "else", "damage", "heal", "fx", "status", "removeStatus", "resource", "projectile");
@@ -111,6 +112,7 @@ public final class SkillCompiler {
                 case "removeStatus" -> status(body, true);
                 case "fx" -> new Action.Fx(identifier(body.isString() ? body : body.fields("id").require("id")));
                 case "area" -> area(body);
+                case "zone" -> zone(body);
                 case "projectile" -> projectile(body);
                 case "delay" -> new Action.Delay(ticks(body, 1));
                 case "repeat" -> {
@@ -142,11 +144,37 @@ public final class SkillCompiler {
         return new Action.Area(shape, atCaster, limit, sight, actions(fields.require("effects"), Scope.IMMEDIATE));
     }
 
+    private Action.Zone zone(YamlValue body) {
+        var fields = body.fields("shape", "at", "limit", "sight", "duration", "interval",
+                "radius", "height", "width", "depth", "onEnter", "onPulse", "onExit", "onExpire");
+        var shape = fields.get("shape");
+        if (shape != null && !List.of("sphere", "cylinder", "box").contains(shape.string()))
+            throw shape.error("expected sphere, cylinder or box");
+        var volume = areaShape(fields);
+        boolean atCaster = self(fields.get("at"), true);
+        int limit = fields.get("limit") == null ? 16 : fields.get("limit").integer(1, 64);
+        boolean sight = fields.get("sight") == null || fields.get("sight").bool();
+        int duration = ticks(fields.require("duration"), 1);
+        int interval = ticks(fields.require("interval"), 1);
+        var enter = zoneEffects(fields.get("onEnter"));
+        var pulse = zoneEffects(fields.get("onPulse"));
+        var exit = zoneEffects(fields.get("onExit"));
+        var expire = zoneEffects(fields.get("onExpire"));
+        if (enter.isEmpty() && pulse.isEmpty() && exit.isEmpty() && expire.isEmpty())
+            throw body.error("expected at least one of onEnter, onPulse, onExit or onExpire");
+        return new Action.Zone(new ZoneSpec(volume, atCaster, limit, sight, duration, interval,
+                enter, pulse, exit, expire));
+    }
+
+    private List<Action> zoneEffects(YamlValue effects) {
+        return effects == null ? List.of() : actions(effects, Scope.IMMEDIATE);
+    }
+
     private static AreaShape areaShape(YamlValue.Fields fields) {
         var shape = fields.get("shape");
         String name = shape == null ? "sphere" : shape.string();
         var unused = new LinkedHashMap<>(fields.values());
-        unused.keySet().removeAll(List.of("shape", "at", "target", "limit", "sight", "effects"));
+        unused.keySet().retainAll(List.of("radius", "height", "width", "depth", "length", "angle"));
         class Dimensions {
             double get(String key) {
                 unused.remove(key);

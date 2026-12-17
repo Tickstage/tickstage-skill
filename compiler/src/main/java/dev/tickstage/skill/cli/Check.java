@@ -133,6 +133,13 @@ public final class Check {
                         throw new IllegalArgumentException(file + " 未定义的资源 " + resource.id());
                 }
                 case Action.Damage hit -> validateActions(file, hit.onDamage(), definitions);
+                case Action.Zone zone -> {
+                    var spec = zone.spec();
+                    validateActions(file, spec.onEnter(), definitions);
+                    validateActions(file, spec.onExit(), definitions);
+                    validateActions(file, spec.onPulse(), definitions);
+                    validateActions(file, spec.onExpire(), definitions);
+                }
                 case Action.Area area -> validateActions(file, area.effects(), definitions);
                 case Action.Projectile projectile -> validateActions(file, projectile.onHit(), definitions);
                 case Action.Repeat repeat -> validateActions(file, repeat.effects(), definitions);

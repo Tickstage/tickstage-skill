@@ -43,6 +43,12 @@ public record Skill(String id, String name, double range, int windupTicks, boole
             steps += switch (action) {
                 case Action.Damage d -> 1 + steps(d.onDamage(), depth + 1);
                 case Action.Branch b -> 1 + Math.max(steps(b.thenActions(), depth + 1), steps(b.elseActions(), depth + 1));
+                case Action.Zone zone -> {
+                    var z = zone.spec();
+                    // Bound each wake-up, including an enter/pulse/expire coincidence.
+                    int edges = steps(z.onEnter(), depth + 1) + steps(z.onExit(), depth + 1);
+                    yield z.limit() * (edges + steps(z.onPulse(), depth + 1) + steps(z.onExpire(), depth + 1));
+                }
                 case Action.Area a -> a.limit() * steps(a.effects(), depth + 1);
                 case Action.Repeat r -> r.count() * steps(r.effects(), depth + 1);
                 case Action.Projectile p -> 1 + (1 + p.spec().pierce()) * steps(p.onHit(), depth + 1);
