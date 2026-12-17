@@ -172,6 +172,15 @@ class SkillEngineTest {
         idle();
     }
 
+    @Test void renderingFailureDoesNotSuppressDamageOrFurtherHops() {
+        world.failFx = true;
+        engine.cast(A, B, skill(0, 0, new Action.Chain(2, 4, 1, List.of(FLASH, HIT))));
+        engine.tick();
+        assertEquals(List.of("fx", "fx"), world.errors);
+        assertEquals(List.of(B, C), world.hits.stream().map(DamageRequest::target).toList());
+        idle();
+    }
+
     @Test void zeroDamageDoesNotFireWorldDamageCallback() {
         var damage = new Action.Damage(Formula.compile("0"), "magic");
         engine.cast(A, B, skill(0, 0, damage, FLASH));
@@ -229,6 +238,7 @@ class SkillEngineTest {
         final List<Set<UUID>> exclusions = new ArrayList<>();
         final List<String> errors = new ArrayList<>();
         double distance;
+        boolean failFx;
         Runnable afterHit = () -> {};
 
         public boolean active(UUID actor) { return !dead.contains(actor); }
@@ -249,6 +259,7 @@ class SkillEngineTest {
             fxTicks.add(engine.currentTick());
             origins.add(from);
             targets.add(target);
+            if (failFx) throw new IllegalStateException("fx");
         }
         public void onError(UUID caster, String skillId, RuntimeException error) {
             errors.add(error.getMessage());

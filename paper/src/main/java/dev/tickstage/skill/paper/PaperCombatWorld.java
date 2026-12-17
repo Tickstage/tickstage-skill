@@ -116,6 +116,7 @@ final class PaperCombatWorld implements CombatWorld {
         var caster = living(request.caster());
         var victim = living(request.target());
         if (!permitted(caster, victim)) return DamageResult.unknown();
+        if (request.amount() > Float.MAX_VALUE) throw new IllegalArgumentException("伤害超过游戏数值范围");
         double before = victim.getHealth();
         if (request.type().equals("magic")) {
             var source = DamageSource.builder(DamageType.MAGIC)
@@ -136,6 +137,11 @@ final class PaperCombatWorld implements CombatWorld {
         var victim = living(target);
         if (origin == null || victim == null || origin.getWorld() != victim.getWorld()) return;
         Location start = origin.getEyeLocation();
+        if (origin instanceof Player) {
+            // Start below and beside the camera, so close particles do not cover the crosshair.
+            double yaw = Math.toRadians(start.getYaw());
+            start.add(-Math.cos(yaw) * 0.36, -0.42, -Math.sin(yaw) * 0.36);
+        }
         Location end = victim.getLocation().add(0, victim.getHeight() * 0.6, 0);
         var world = origin.getWorld();
         var viewers = List.copyOf(world.getNearbyPlayers(start, 48));
@@ -145,7 +151,8 @@ final class PaperCombatWorld implements CombatWorld {
         double dy = (end.getY() - start.getY()) / steps;
         double dz = (end.getZ() - start.getZ()) / steps;
         var rng = ThreadLocalRandom.current();
-        for (int i = 0; i <= steps; i++) {
+        int first = origin instanceof Player ? Math.min(steps, 4) : 0;
+        for (int i = first; i <= steps; i++) {
             double jitter = (i == 0 || i == steps) ? 0 : 0.32;
             double x = start.getX() + i * dx + (rng.nextDouble() - 0.5) * jitter;
             double y = start.getY() + i * dy + (rng.nextDouble() - 0.5) * jitter;

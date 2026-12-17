@@ -126,11 +126,7 @@ public final class SkillEngine implements AutoCloseable {
             cast.execute();
             return CastResult.ACCEPTED;
         } catch (RuntimeException error) {
-            try {
-                world.onError(cast.caster, cast.skill.id(), error);
-            } catch (RuntimeException ignored) {
-                // A broken diagnostic callback must not stop other casters.
-            }
+            cast.report(error);
             return cast.released ? CastResult.ACCEPTED : CastResult.INVALID_TARGET;
         } finally {
             if (cast.due == 0) finish(cast);
@@ -160,6 +156,14 @@ public final class SkillEngine implements AutoCloseable {
 
         boolean alive(UUID actor) {
             return running() && world.active(actor) && running();
+        }
+
+        void report(RuntimeException error) {
+            try {
+                world.onError(caster, skill.id(), error);
+            } catch (RuntimeException ignored) {
+                // A broken diagnostic callback must not stop combat.
+            }
         }
 
         void scheduleAfter(int ticks) {
@@ -241,7 +245,14 @@ public final class SkillEngine implements AutoCloseable {
                         world.damage(new DamageRequest(caster, current, skill.id(), amount, damage.type()));
                     }
                 }
-                case Action.Fx fx -> world.fx(fx.id(), from, current);
+                case Action.Fx fx -> {
+                    try {
+                        world.fx(fx.id(), from, current);
+                    } catch (RuntimeException error) {
+                        // A visual failure must not suppress the following damage action.
+                        report(error);
+                    }
+                }
                 default -> throw new IllegalArgumentException("Unsupported effect: " + action);
             }
             return alive(caster) && alive(current);
