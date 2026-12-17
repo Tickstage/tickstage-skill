@@ -1,6 +1,9 @@
 package studio.fx.player.bukkit;
 
 import org.bukkit.NamespacedKey;
+import org.bukkit.Server;
+import org.bukkit.World;
+import org.bukkit.entity.Entity;
 import org.bukkit.plugin.Plugin;
 import studio.fx.player.format.Playback;
 import studio.fx.player.runtime.Anchor;
@@ -15,11 +18,13 @@ import java.util.LinkedHashSet;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.function.LongSupplier;
+import java.util.function.Supplier;
 import java.util.logging.Logger;
 
 /** Main-thread player driven by the host plugin. Only removes handles owned by its instances. */
 public final class EmbeddedFx implements AutoCloseable {
     private static final PlayOptions HOLD = PlayOptions.DEFAULT.withUntilStopped(true);
+    private final Server server;
     private final InstanceManager manager;
     private final Function<UUID, Anchor> anchors;
     private final LongSupplier clock;
@@ -33,7 +38,7 @@ public final class EmbeddedFx implements AutoCloseable {
     private boolean closed;
 
     public EmbeddedFx(Plugin plugin, int maxInstances, int maxPerAnchor, int maxDisplays) {
-        this(new BukkitBackend(new NamespacedKey(plugin, "fx_instance"), 2), plugin.getLogger(),
+        this(plugin.getServer(), new BukkitBackend(new NamespacedKey(plugin, "fx_instance"), 2), plugin.getLogger(),
                 plugin.getServer()::getCurrentTick, id -> {
                     var entity = plugin.getServer().getEntity(id);
                     return entity == null ? null : new EntityAnchor(entity);
@@ -42,6 +47,12 @@ public final class EmbeddedFx implements AutoCloseable {
 
     EmbeddedFx(FxBackend backend, Logger logger, LongSupplier clock, Function<UUID, Anchor> anchors,
                int maxInstances, int maxPerAnchor, int maxDisplays) {
+        this(null, backend, logger, clock, anchors, maxInstances, maxPerAnchor, maxDisplays);
+    }
+
+    EmbeddedFx(Server server, FxBackend backend, Logger logger, LongSupplier clock, Function<UUID, Anchor> anchors,
+               int maxInstances, int maxPerAnchor, int maxDisplays) {
+        this.server = server;
         if (maxInstances < 1 || maxPerAnchor < 1 || maxDisplays < 0)
             throw new IllegalArgumentException("Invalid effect budget");
         this.anchors = anchors;
@@ -62,6 +73,38 @@ public final class EmbeddedFx implements AutoCloseable {
 
     /** Return the accepted instance ID, even for immediate completion. Hold keeps the final state until stop or timeout. */
     public UUID start(Playback playback, UUID anchor, boolean hold) {
+        return start(playback, anchor, hold, null);
+    }
+
+    /** Play at a fixed point, retaining the owner's lifetime, detach key and budgets. */
+    public UUID startAt(Playback playback, UUID owner, UUID world, double x, double y, double z,
+                        float yaw, boolean hold) {
+        if (server == null) return skip();
+        if (!server.isPrimaryThread()) throw new IllegalStateException("FX playback requires the primary server thread");
+        if (world == null || !Double.isFinite(x) || !Double.isFinite(y)
+                || !Double.isFinite(z) || !Float.isFinite(yaw)) return skip();
+        return start(playback, owner, hold, () -> {
+            World level = server.getWorld(world);
+            if (level == null) return null;
+            var entity = server.getEntity(owner);
+            if (entity == null) return null;
+            return new PointAnchor(server, entity, level, new AnchorPose(level.getName(), x, y, z, yaw));
+        });
+    }
+
+    private record PointAnchor(Server server, Entity owner, World world, AnchorPose point) implements Anchor {
+        @Override public boolean moves() { return false; }
+        @Override public String key() { return owner.getUniqueId().toString(); }
+        @Override public AnchorPose pose() {
+            if (!owner.isValid() || owner.isDead() || owner.getWorld() != world
+                    || server.getWorld(world.getUID()) != world) return null;
+            int cx = (int) Math.floor(point.x()) >> 4;
+            int cz = (int) Math.floor(point.z()) >> 4;
+            return world.isChunkLoaded(cx, cz) ? point : null;
+        }
+    }
+
+    private UUID start(Playback playback, UUID anchor, boolean hold, Supplier<Anchor> point) {
         if (closed || busy || anchor == null || playback == null) return skip();
         int count = playback.entities().size();
         if (count > maxDisplays - reserved) return skip();
@@ -70,9 +113,10 @@ public final class EmbeddedFx implements AutoCloseable {
         EffectInstance instance = null;
         try {
             currentTick = clock.getAsLong();
-            Anchor source = anchors.apply(anchor);
+            Anchor source = point == null ? anchors.apply(anchor) : point.get();
             if (source == null) return skip();
-            if (playback.anchorFixed()) source = Anchor.fixed(source.pose());
+            // A point never moves but must still check its owner and chunk on every tick.
+            if (point == null && playback.anchorFixed()) source = Anchor.fixed(source.pose());
             var bound = new BoundAnchor(anchor.toString(), source);
             instance = manager.play(playback, bound, hold ? HOLD : PlayOptions.DEFAULT);
             bound.instanceId = instance.id();

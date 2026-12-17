@@ -1,6 +1,9 @@
 package studio.fx.player.bukkit;
 
 import com.google.gson.JsonParser;
+import org.bukkit.Server;
+import org.bukkit.World;
+import org.bukkit.entity.Entity;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import studio.fx.player.PlaybackFixtures;
@@ -14,6 +17,8 @@ import studio.fx.player.runtime.EffectInstance;
 import studio.fx.player.runtime.FxBackend;
 import studio.fx.player.runtime.EndReason;
 
+import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.Proxy;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
@@ -53,6 +58,123 @@ class EmbeddedFxTest {
         assertEquals(count, fx.size());
         assertEquals(count, fx.reservedDisplays());
         assertEquals(count, backend.live.size());
+    }
+
+    private static <T> T proxy(Class<T> type, InvocationHandler handler) {
+        return type.cast(Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[]{type}, handler));
+    }
+
+    private final class PointWorld {
+        final UUID id = UUID.randomUUID();
+        boolean loaded = true, valid = true, dead, primary = true, online = true;
+        final World world = proxy(World.class, (p, method, args) -> switch (method.getName()) {
+            case "getName" -> "overworld";
+            case "getUID" -> id;
+            case "isChunkLoaded" -> {
+                assertEquals(-2, args[0]);
+                assertEquals(1, args[1]);
+                yield loaded;
+            }
+            default -> throw new AssertionError(method);
+        });
+        World current = world;
+        final Entity owner = proxy(Entity.class, (p, method, args) -> switch (method.getName()) {
+            case "isValid" -> valid;
+            case "isDead" -> dead;
+            case "getWorld" -> current;
+            case "getUniqueId" -> first;
+            default -> throw new AssertionError(method);
+        });
+        final Server server = proxy(Server.class, (p, method, args) -> switch (method.getName()) {
+            case "getEntity" -> first.equals(args[0]) ? owner : null;
+            case "getWorld" -> online && id.equals(args[0]) ? world : null;
+            case "isPrimaryThread" -> primary;
+            default -> throw new AssertionError(method);
+        });
+
+        PointWorld() {
+            var logger = Logger.getAnonymousLogger();
+            logger.setUseParentHandlers(false);
+            fx = new EmbeddedFx(server, backend, logger, () -> tick, key -> source, 3, 1, 2);
+        }
+
+        UUID play(Playback file) {
+            return fx.startAt(file, first, id, -16.25, 70.5, 16, 35, true);
+        }
+    }
+
+    @Test void pointOverridesFileAnchorAndSharesOwnerAndDisplayBudgets() {
+        var point = new PointWorld();
+        var id = point.play(moving);
+        assertNotNull(id);
+        var expected = new AnchorPose("overworld", -16.25, 70.5, 16, 35);
+        assertEquals(expected, backend.lastSpawn);
+        var instance = backend.spawning;
+        assertFalse(fx.play(moving, first));
+        assertTrue(fx.play(fixed, second));
+        assertFalse(fx.play(moving, UUID.randomUUID()));
+        assertLive(2);
+        source.pose = new AnchorPose("world", 32, 11, 18, -90);
+        step();
+        assertEquals(0, backend.moves);
+        assertEquals(expected, instance.anchor().pose());
+        fx.detach(first);
+        assertFalse(fx.active(id));
+        assertLive(1);
+        fx.close();
+        assertLive(0);
+    }
+
+    @Test void pointChecksWorldChunkAndOwnerEvenForFixedFilesAndHeldFrames() {
+        var point = new PointWorld();
+        var id = point.play(fixed);
+        assertNotNull(id);
+        for (int i = 0; i <= fixed.durationTicks(); i++) step();
+        assertTrue(fx.active(id));
+        point.loaded = false;
+        step();
+        assertLive(0);
+        assertNull(point.play(moving));
+        point.loaded = true;
+        assertNotNull(point.play(moving));
+        point.current = proxy(World.class, (p, m, a) -> { throw new AssertionError(m); });
+        step();
+        assertLive(0);
+        assertNull(point.play(fixed));
+        point.current = point.world;
+        assertNotNull(point.play(fixed));
+        point.online = false;
+        step();
+        assertLive(0);
+        assertNull(point.play(fixed));
+        point.online = true;
+        assertNotNull(point.play(fixed));
+        point.valid = false;
+        step();
+        assertLive(0);
+        point.valid = true;
+        point.dead = true;
+        assertNull(point.play(fixed));
+        assertLive(0);
+    }
+
+    @Test void invalidPointsAreRejectedBeforeSpawnAndReentrantDetachReclaimsHandles() {
+        var point = new PointWorld();
+        point.primary = false;
+        assertThrows(IllegalStateException.class, () -> point.play(moving));
+        point.primary = true;
+        assertNull(fx.startAt(fixed, second, point.id, 0, 0, 0, 0, false));
+        assertNull(fx.startAt(fixed, first, second, 0, 0, 0, 0, false));
+        assertNull(fx.startAt(fixed, first, point.id, Double.NaN, 0, 0, 0, false));
+        assertNull(fx.startAt(fixed, first, point.id, 0, Double.POSITIVE_INFINITY, 0, 0, false));
+        assertNull(fx.startAt(fixed, first, point.id, 0, 0, Double.NEGATIVE_INFINITY, 0, false));
+        assertNull(fx.startAt(fixed, first, point.id, 0, 0, 0, Float.NaN, false));
+        assertLive(0);
+        assertEquals(6, fx.skipped());
+        backend.onSpawn = () -> fx.detach(first);
+        assertNull(point.play(moving));
+        assertEquals(1, backend.removals);
+        assertLive(0);
     }
 
     @Test
@@ -320,6 +442,7 @@ class EmbeddedFxTest {
         final Set<Handle> live = new HashSet<>();
         int moves, removals;
         EffectInstance spawning;
+        AnchorPose lastSpawn;
         Runnable onSpawn = () -> {}, onRemove = () -> {}, onSound = () -> {}, onMove = () -> {};
 
         public Handle spawn(EffectInstance owner, Playback.EntitySpec spec, String model, Transform initial,
@@ -327,6 +450,7 @@ class EmbeddedFxTest {
             var handle = new Handle() {};
             live.add(handle);
             spawning = owner;
+            lastSpawn = pose;
             onSpawn.run();
             return handle;
         }

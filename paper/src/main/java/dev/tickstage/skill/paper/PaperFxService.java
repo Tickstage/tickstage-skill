@@ -29,7 +29,21 @@ final class PaperFxService implements TickstageFxApi {
         var effect = effectId == null ? null : catalog.get().get(effectId);
         if (effect == null) return new Start(Result.UNKNOWN_EFFECT, null);
         if (anchor == null) return new Start(Result.UNAVAILABLE, null);
-        UUID instanceId = playback.start(effect, anchor, hold);
+        return started(playback.start(effect, anchor, hold));
+    }
+
+    @Override
+    public Start startAt(UUID owner, String effectId, UUID world, double x, double y, double z,
+                         float yaw, boolean hold) {
+        checkThread();
+        if (playback == null) return new Start(Result.CLOSED, null);
+        var effect = effectId == null ? null : catalog.get().get(effectId);
+        if (effect == null) return new Start(Result.UNKNOWN_EFFECT, null);
+        if (owner == null || world == null) return new Start(Result.UNAVAILABLE, null);
+        return started(playback.startAt(effect, owner, world, x, y, z, yaw, hold));
+    }
+
+    private Start started(UUID instanceId) {
         // A spawn callback can disable the plugin before synchronous playback returns.
         if (playback == null) return new Start(Result.CLOSED, null);
         return new Start(instanceId == null ? Result.UNAVAILABLE : Result.ACCEPTED, instanceId);

@@ -5,6 +5,10 @@ import dev.tickstage.skill.core.Action;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import org.bukkit.Server;
+import org.bukkit.World;
+import org.bukkit.entity.Entity;
+import org.bukkit.plugin.Plugin;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -14,6 +18,8 @@ import studio.fx.player.format.Playback;
 import studio.fx.player.runtime.Anchor;
 import studio.fx.player.runtime.AnchorPose;
 
+import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.Proxy;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -181,9 +187,62 @@ class PaperFxServiceTest {
         assertEquals(2, player.size());
     }
 
+    private static <T> T proxy(Class<T> type, InvocationHandler handler) {
+        return type.cast(Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[]{type}, handler));
+    }
+
+    @Test void fixedPointUsesTheLiveCatalogAndCanBeStoppedThroughTheSameService() {
+        var world = proxy(World.class, (p, method, args) -> switch (method.getName()) {
+            case "getUID" -> second;
+            case "getName" -> "test";
+            case "isChunkLoaded" -> args[0].equals(1) && args[1].equals(-1);
+            default -> throw new AssertionError(method);
+        });
+        var owner = proxy(Entity.class, (p, method, args) -> switch (method.getName()) {
+            case "isValid" -> true;
+            case "isDead" -> false;
+            case "getWorld" -> world;
+            default -> throw new AssertionError(method);
+        });
+        var server = proxy(Server.class, (p, method, args) -> switch (method.getName()) {
+            case "getCurrentTick" -> 0;
+            case "isPrimaryThread" -> primary;
+            case "getWorld" -> second.equals(args[0]) ? world : null;
+            case "getEntity" -> first.equals(args[0]) ? owner : null;
+            default -> throw new AssertionError(method);
+        });
+        var plugin = proxy(Plugin.class, (p, method, args) -> switch (method.getName()) {
+            case "getServer" -> server;
+            case "getLogger" -> java.util.logging.Logger.getAnonymousLogger();
+            case "namespace" -> "testplugin";
+            default -> throw new AssertionError(method);
+        });
+        try (var live = new EmbeddedFx(plugin, 2, 1, 0)) {
+            TickstageFxApi service = new PaperFxService(live, () -> catalog, () -> primary);
+            catalog = Map.of("flash", playback("flash", 0));
+            assertEquals(UNAVAILABLE, service.startAt(first, "flash", second, 16, 0, 0, 0, true).result());
+            var held = service.startAt(first, "flash", second, 16, 0, -1, 90, true);
+            assertEquals(ACCEPTED, held.result());
+            assertTrue(service.active(held.instanceId()));
+            catalog = Map.of();
+            assertEquals(UNKNOWN_EFFECT, service.startAt(first, "flash", second, 16, 0, -1, 90, true).result());
+            assertTrue(service.stop(held.instanceId()));
+            assertEquals(0, service.activeInstances());
+        }
+    }
+
+    @Test void fixedPointFailuresPreserveTheApiResultContract() {
+        assertEquals(UNKNOWN_EFFECT, api.startAt(first, "missing", second, 0, 0, 0, 0, false).result());
+        assertEquals(UNAVAILABLE, api.startAt(null, "spark", second, 0, 0, 0, 0, false).result());
+        assertEquals(UNAVAILABLE, api.startAt(first, "spark", null, 0, 0, 0, 0, false).result());
+        assertEquals(UNAVAILABLE, api.startAt(first, "spark", second, 0, 0, 0, 0, false).result());
+        assertEquals(0, api.activeInstances());
+    }
+
     @Test void threadGuardAndDisableProtectStaleReferences() {
         primary = false;
         assertThrows(IllegalStateException.class, () -> api.play(first, "spark"));
+        assertThrows(IllegalStateException.class, () -> api.startAt(first, "spark", second, 0, 0, 0, 0, true));
         assertThrows(IllegalStateException.class, () -> api.start(first, "spark", true));
         assertThrows(IllegalStateException.class, () -> api.active(first));
         assertThrows(IllegalStateException.class, () -> api.stop(first));
@@ -194,6 +253,7 @@ class PaperFxServiceTest {
         service.close();
         service.close();
         assertEquals(CLOSED, api.play(first, "spark"));
+        assertEquals(CLOSED, api.startAt(first, "spark", second, 0, 0, 0, 0, false).result());
         assertEquals(new TickstageFxApi.Start(CLOSED, null), api.start(first, "spark", false));
         assertThrows(IllegalStateException.class, () -> api.active(first));
         assertThrows(IllegalStateException.class, () -> api.stop(first));
@@ -212,6 +272,7 @@ class PaperFxServiceTest {
         };
         assertEquals(new TickstageFxApi.Start(CLOSED, null), api.start(first, "spark", true));
         assertEquals(CLOSED, api.play(first, "spark"));
+        assertEquals(CLOSED, api.startAt(first, "spark", second, 0, 0, 0, 0, false).result());
         assertEquals(0, player.size());
     }
 }

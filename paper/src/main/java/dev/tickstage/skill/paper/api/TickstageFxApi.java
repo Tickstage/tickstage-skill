@@ -7,7 +7,7 @@ import java.util.UUID;
 /**
  * Playback of imported effects for trusted plugins. Obtain with
  * {@code server.getServicesManager().load(TickstageFxApi.class)} on the primary server thread.
- * All calls require this thread. After disable, play and start report CLOSED.
+ * All calls require this thread. After disable, playback requests report CLOSED.
  * Queries and stop throw IllegalStateException. Acquire a fresh service after re-enable.
  */
 public interface TickstageFxApi {
@@ -42,6 +42,16 @@ public interface TickstageFxApi {
      * one-shot can already be complete when this method returns.
      */
     Start start(UUID anchor, String effectId, boolean hold);
+
+    /**
+     * Start at a fixed world position. Yaw is in Minecraft degrees and applies when the file follows yaw.
+     * The owner shares its normal playback limits and must remain valid in that world.
+     * The point's chunk must stay loaded. Older implementations may report UNAVAILABLE.
+     */
+    default Start startAt(UUID owner, String effectId, UUID world, double x, double y, double z,
+                          float yaw, boolean hold) {
+        return new Start(Result.UNAVAILABLE, null);
+    }
 
     /** True while this instance is playing or holding. Null and unknown IDs return false. */
     boolean active(UUID instanceId);
