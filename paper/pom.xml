@@ -15,6 +15,11 @@
   <dependencies>
     <dependency>
       <groupId>dev.tickstage.skill</groupId>
+      <artifactId>skill-fx-runtime</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>dev.tickstage.skill</groupId>
       <artifactId>skill-compiler</artifactId>
       <version>${project.version}</version>
     </dependency>
@@ -55,6 +60,9 @@
                 </unzip>
                 <unzip src="${dev.tickstage.skill:skill-compiler:jar}" dest="${project.build.directory}/bundled">
                   <patternset includes="dev/**"/>
+                </unzip>
+                <unzip src="${dev.tickstage.skill:skill-fx-runtime:jar}" dest="${project.build.directory}/bundled">
+                  <patternset includes="studio/fx/player/**,META-INF/LICENSE-TickstageFX.txt"/>
                 </unzip>
                 <copy todir="${project.build.directory}/bundled">
                   <fileset dir="${project.build.outputDirectory}"/>

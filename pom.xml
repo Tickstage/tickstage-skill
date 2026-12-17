@@ -9,6 +9,7 @@
     <module>core</module>
     <module>compiler</module>
     <module>simulation</module>
+    <module>fx-runtime</module>
     <module>paper</module>
   </modules>
   <properties>
