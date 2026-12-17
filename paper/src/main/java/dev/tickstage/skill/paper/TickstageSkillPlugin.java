@@ -6,6 +6,8 @@ import dev.tickstage.skill.core.resource.ResourcePool;
 import dev.tickstage.skill.core.CastResult;
 import dev.tickstage.skill.core.Skill;
 import dev.tickstage.skill.core.SkillEngine;
+import dev.tickstage.skill.paper.api.TickstageSkillApi;
+import org.bukkit.plugin.ServicePriority;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Entity;
@@ -36,6 +38,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
     private Catalog catalog = Catalog.EMPTY;
     private Set<String> items;
     private SkillEngine engine;
+    private PaperSkillService service;
     private BukkitTask ticker;
     private Path directory;
     private Map<String, ResourceDefinition> resources;
@@ -89,6 +92,8 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
             default -> throw new IllegalArgumentException("damage-mode 应为 vanilla 或 internal");
         };
         engine = new SkillEngine(new PaperCombatWorld(getServer(), getLogger(), builtin), new ResourcePool(resources));
+        service = new PaperSkillService(engine, () -> catalog.skills(), getServer()::isPrimaryThread);
+        getServer().getServicesManager().register(TickstageSkillApi.class, service, this, ServicePriority.Normal);
         getServer().getPluginManager().registerEvents(this, this);
         getServer().getPluginManager().registerEvents(new SkillInputListener(
                 () -> catalog.bindings(), (player, id) -> cast(player, player, id, null)), this);
@@ -97,6 +102,11 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
 
     @Override
     public void onDisable() {
+        if (service != null) {
+            service.close();
+            getServer().getServicesManager().unregister(TickstageSkillApi.class, service);
+            service = null;
+        }
         if (ticker != null) ticker.cancel();
         if (engine != null) engine.close();
         catalog = Catalog.EMPTY;

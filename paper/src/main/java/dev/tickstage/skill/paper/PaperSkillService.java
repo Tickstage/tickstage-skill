@@ -1,0 +1,90 @@
+package dev.tickstage.skill.paper;
+
+import dev.tickstage.skill.core.Skill;
+import dev.tickstage.skill.core.SkillEngine;
+import dev.tickstage.skill.paper.api.TickstageSkillApi;
+
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
+import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
+
+final class PaperSkillService implements TickstageSkillApi {
+    private final BooleanSupplier primaryThread;
+    private SkillEngine engine;
+    private Supplier<Map<String, Skill>> catalog;
+
+    PaperSkillService(SkillEngine engine, Supplier<Map<String, Skill>> catalog, BooleanSupplier primaryThread) {
+        this.engine = Objects.requireNonNull(engine);
+        this.catalog = Objects.requireNonNull(catalog);
+        this.primaryThread = Objects.requireNonNull(primaryThread);
+    }
+
+    private void checkThread() {
+        if (!primaryThread.getAsBoolean()) throw new IllegalStateException("Skill API requires the primary server thread");
+    }
+
+    private void checkOpen() {
+        checkThread();
+        if (engine == null) throw new IllegalStateException("Skill service closed");
+    }
+
+    @Override
+    public Result cast(UUID caster, UUID target, String skillId) {
+        checkThread();
+        if (engine == null) return Result.CLOSED;
+        Skill skill = skillId == null ? null : catalog.get().get(skillId);
+        if (skill == null) return Result.UNKNOWN_SKILL;
+        return switch (engine.cast(caster, target, skill)) {
+            case ACCEPTED -> Result.ACCEPTED;
+            case BUSY -> Result.BUSY;
+            case COOLDOWN -> Result.COOLDOWN;
+            case INSUFFICIENT_RESOURCE -> Result.INSUFFICIENT_RESOURCE;
+            case RESOURCE_ERROR -> Result.RESOURCE_ERROR;
+            case INVALID_CASTER -> Result.INVALID_CASTER;
+            case INVALID_TARGET -> Result.INVALID_TARGET;
+            case CLOSED -> Result.CLOSED;
+        };
+    }
+
+    @Override
+    public boolean interrupt(UUID caster) {
+        checkOpen();
+        return engine.interrupt(Objects.requireNonNull(caster));
+    }
+
+    @Override
+    public long cooldownRemaining(UUID caster, String skillId) {
+        checkOpen();
+        if (skillId == null || !catalog.get().containsKey(skillId))
+            throw new IllegalArgumentException("Unknown skill: " + skillId);
+        return engine.cooldownRemaining(Objects.requireNonNull(caster), skillId);
+    }
+
+    @Override
+    public double balance(UUID actor, String resourceId) {
+        checkOpen();
+        return engine.balance(Objects.requireNonNull(actor), Objects.requireNonNull(resourceId));
+    }
+
+    @Override
+    public int stacks(UUID source, UUID target, String statusId) {
+        checkOpen();
+        return engine.stacks(Objects.requireNonNull(source), Objects.requireNonNull(target), Objects.requireNonNull(statusId));
+    }
+
+    @Override
+    public Set<String> skillIds() {
+        checkOpen();
+        return Set.copyOf(catalog.get().keySet());
+    }
+
+    void close() {
+        checkThread();
+        // The plugin owns the engine. Drop both links so stale references cannot reach a later catalog.
+        engine = null;
+        catalog = null;
+    }
+}

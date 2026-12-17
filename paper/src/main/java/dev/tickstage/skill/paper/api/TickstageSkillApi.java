@@ -1,0 +1,48 @@
+package dev.tickstage.skill.paper.api;
+
+import java.util.Set;
+import java.util.UUID;
+
+/**
+ * Server-side service for trusted plugins. Obtain with
+ * {@code server.getServicesManager().load(TickstageSkillApi.class)}.
+ * Depend on TickstageSkill and use its API at runtime without shading a second copy.
+ * Authorize player requests in the calling plugin. Casts still use the shared engine's
+ * targeting, cost, cooldown and damage rules.
+ *
+ * <p>All operations require the primary server thread. Off-thread calls throw
+ * {@link IllegalStateException}. After disable, casts return {@link Result#CLOSED}
+ * and other operations throw {@link IllegalStateException}. Acquire a fresh service
+ * when TickstageSkill is re-enabled.
+ */
+public interface TickstageSkillApi {
+    enum Result {
+        ACCEPTED, UNKNOWN_SKILL, BUSY, COOLDOWN, INSUFFICIENT_RESOURCE, RESOURCE_ERROR,
+        INVALID_CASTER, INVALID_TARGET, CLOSED
+    }
+
+    /**
+     * A null target is allowed for self-targeted skills. ACCEPTED may begin a windup
+     * and does not guarantee a hit. Never retry an uncertain resource transaction.
+     */
+    Result cast(UUID caster, UUID target, String skillId);
+
+    default Result cast(UUID caster, String skillId) {
+        return cast(caster, null, skillId);
+    }
+
+    /** True if an interruptible cast was stopped. */
+    boolean interrupt(UUID caster);
+
+    /** Remaining server ticks. Unknown skill IDs throw IllegalArgumentException. */
+    long cooldownRemaining(UUID caster, String skillId);
+
+    /** Current balance, including regeneration. Unknown resource IDs throw IllegalArgumentException. */
+    double balance(UUID actor, String resourceId);
+
+    /** Active stacks contributed by this source to this target, or zero if absent. */
+    int stacks(UUID source, UUID target, String statusId);
+
+    /** Immutable snapshot of the current registry. A reload does not mutate earlier snapshots. */
+    Set<String> skillIds();
+}

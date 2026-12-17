@@ -1,0 +1,126 @@
+package dev.tickstage.skill.paper;
+
+import dev.tickstage.skill.core.Action;
+import dev.tickstage.skill.core.CombatWorld;
+import dev.tickstage.skill.core.DamageRequest;
+import dev.tickstage.skill.core.DamageResult;
+import dev.tickstage.skill.core.Formula;
+import dev.tickstage.skill.core.Skill;
+import dev.tickstage.skill.core.SkillEngine;
+import dev.tickstage.skill.core.resource.ResourceDefinition;
+import dev.tickstage.skill.core.resource.ResourcePool;
+import dev.tickstage.skill.core.status.StatusDefinition;
+import dev.tickstage.skill.paper.api.TickstageSkillApi;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+
+import static dev.tickstage.skill.paper.api.TickstageSkillApi.Result.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+class PaperSkillServiceTest {
+    private final UUID caster = UUID.randomUUID();
+    private final UUID target = UUID.randomUUID();
+    private final Map<String, Skill> catalog = new HashMap<>();
+    private boolean primary = true;
+    private int submissions;
+    private final CombatWorld world = new CombatWorld() {
+        @Override public boolean active(UUID actor) { return actor.equals(caster) || actor.equals(target); }
+        @Override public boolean canTarget(UUID source, UUID from, UUID victim, double range) {
+            return source.equals(caster) && victim.equals(target);
+        }
+        @Override public Optional<UUID> nearestEnemy(UUID source, UUID from, double radius, Set<UUID> excluded) {
+            return Optional.empty();
+        }
+        @Override public double attribute(UUID actor, String key) { return fail(); }
+        @Override public DamageResult damage(DamageRequest hit) {
+            assertEquals(target, hit.target());
+            submissions++;
+            return new DamageResult(DamageResult.Outcome.CANCELLED, 0);
+        }
+        @Override public void fx(String id, UUID from, UUID to) {}
+    };
+    private final SkillEngine engine = new SkillEngine(world,
+            new ResourcePool(Map.of("mana", new ResourceDefinition(10, 10, 0))));
+    private final PaperSkillService service = new PaperSkillService(engine, () -> catalog, () -> primary);
+    private final TickstageSkillApi api = service;
+
+    @AfterEach void close() { engine.close(); }
+
+    @Test void delegatesPolicyPaymentDamageCooldownAndSourceScopedStacks() {
+        var mark = new StatusDefinition("mark", 4, 3, StatusDefinition.Refresh.RESET, List.of(), 0, null, null);
+        catalog.put("strike", new Skill("strike", "Strike", 8, 0, true, 3, List.of(
+                new Action.Damage(Formula.compile("5"), "physical"), new Action.Status(mark, 2, false)),
+                Map.of("mana", 6d)));
+        assertEquals(INVALID_CASTER, api.cast(UUID.randomUUID(), target, "strike"));
+        assertEquals(INVALID_TARGET, api.cast(caster, caster, "strike"));
+        assertEquals(INVALID_TARGET, api.cast(caster, "strike"));
+        assertEquals(10, api.balance(caster, "mana"));
+        assertEquals(ACCEPTED, api.cast(caster, target, "strike"));
+        assertEquals(COOLDOWN, api.cast(caster, target, "strike"));
+        assertEquals(3, api.cooldownRemaining(caster, "strike"));
+        assertEquals(4, api.balance(caster, "mana"));
+        assertEquals(2, api.stacks(caster, target, "mark"));
+        assertEquals(0, api.stacks(target, caster, "mark"));
+        for (int i = 0; i < 4; i++) engine.tick();
+        assertEquals(0, api.stacks(caster, target, "mark"));
+        assertEquals(INSUFFICIENT_RESOURCE, api.cast(caster, target, "strike"));
+        assertEquals(1, submissions);
+    }
+
+    @Test void selfTargetResolutionWindupAndInterruptionStayInEngine() {
+        catalog.put("aura", new Skill("aura", "Aura", 8, 5, true, 3,
+                List.of(new Action.Fx("light")), Map.of(), true));
+        assertEquals(INVALID_TARGET, api.cast(caster, target, "aura"));
+        assertEquals(ACCEPTED, api.cast(caster, "aura"));
+        assertEquals(BUSY, api.cast(caster, "aura"));
+        assertTrue(api.interrupt(caster));
+        assertFalse(api.interrupt(caster));
+        assertEquals(0, engine.activeCasts());
+    }
+
+    @Test void resolvesLatestCatalogAndReturnsDetachedReadOnlySnapshots() {
+        var skill = new Skill("flash", "Flash", 8, 0, true, 0, List.of(new Action.Fx("light")));
+        assertEquals(UNKNOWN_SKILL, api.cast(caster, target, "flash"));
+        assertThrows(IllegalArgumentException.class, () -> api.cooldownRemaining(caster, "flash"));
+        assertThrows(IllegalArgumentException.class, () -> api.balance(caster, "invalid"));
+        catalog.put("flash", skill);
+        var snapshot = api.skillIds();
+        assertEquals(ACCEPTED, api.cast(caster, target, "flash"));
+        catalog.clear();
+        assertEquals(UNKNOWN_SKILL, api.cast(caster, target, "flash"));
+        assertTrue(api.skillIds().isEmpty());
+        assertEquals(Set.of("flash"), snapshot);
+        assertThrows(UnsupportedOperationException.class, snapshot::clear);
+    }
+
+    @Test void threadGuardAndDisablePreventStaleAccessWithoutClosingSharedEngine() {
+        primary = false;
+        assertThrows(IllegalStateException.class, () -> api.cast(caster, target, "flash"));
+        assertQueriesBlocked();
+        assertThrows(IllegalStateException.class, service::close);
+        primary = true;
+        service.close();
+        service.close();
+        catalog.put("flash", new Skill("flash", "Flash", 8, 0, true, 0, List.of(new Action.Fx("light"))));
+        assertEquals(CLOSED, api.cast(caster, target, "flash"));
+        assertQueriesBlocked();
+        var replacement = new PaperSkillService(engine, () -> catalog, () -> primary);
+        assertEquals(ACCEPTED, replacement.cast(caster, target, "flash"));
+        assertEquals(CLOSED, api.cast(caster, target, "flash"));
+    }
+
+    private void assertQueriesBlocked() {
+        assertThrows(IllegalStateException.class, api::skillIds);
+        assertThrows(IllegalStateException.class, () -> api.interrupt(caster));
+        assertThrows(IllegalStateException.class, () -> api.balance(caster, "mana"));
+        assertThrows(IllegalStateException.class, () -> api.stacks(caster, target, "mark"));
+        assertThrows(IllegalStateException.class, () -> api.cooldownRemaining(caster, "flash"));
+    }
+}
