@@ -1,6 +1,9 @@
 package dev.tickstage.skill.simulation;
 
 import dev.tickstage.skill.compiler.ResourceCompiler;
+import dev.tickstage.skill.compiler.ComboCompiler;
+import dev.tickstage.skill.core.combo.ComboEngine;
+import java.util.function.Predicate;
 import dev.tickstage.skill.compiler.SkillCompiler;
 import dev.tickstage.skill.compiler.StatusCompiler;
 import dev.tickstage.skill.core.CastResult;
@@ -60,6 +63,44 @@ class BundledSkillsTest {
             assertEquals(0, sim.engine().activeProjectiles());
             assertEquals(0, sim.engine().activeZones());
             assertEquals(0, sim.engine().pendingTasks());
+        }
+    }
+
+    @Test void thunderStyleRespectsRecoveryAndRetriesTheSameStep() throws Exception {
+        var registry = new HashMap<String, Skill>();
+        skills().forEach(skill -> registry.put(skill.id(), skill));
+        var combo = new ComboCompiler().compile("thunder_style",
+                Files.readString(resource("combos/thunder_style.yml")), registry.keySet());
+        var combos = new ComboEngine();
+        var resources = new ResourceCompiler().compile("resources.yml", Files.readString(resource("resources.yml")));
+        try (var sim = new SkillSimulation(resources)) {
+            var player = sim.spawn("blue", 20, 0, 0, 0);
+            var target = sim.spawn("red", 100, 5, 0, 0);
+            sim.setAttribute(player, "attack", 2);
+            Predicate<String> cast = id -> {
+                Skill skill = registry.get(id);
+                return sim.engine().cast(player, skill.selfTarget() ? null : target, skill) == CastResult.ACCEPTED;
+            };
+            assertTrue(combos.trigger(player, combo, cast));
+            assertEquals("flash_cut", combos.next(player, combo));
+            combos.tick();
+            sim.advance(1);
+            assertTrue(combos.trigger(player, combo, cast));
+            for (int i = 0; i < 6; i++) {
+                combos.tick();
+                sim.advance(1);
+            }
+            assertFalse(combos.trigger(player, combo, cast));
+            assertEquals("storm_field", combos.next(player, combo));
+            for (int i = 0; i < 4; i++) {
+                combos.tick();
+                sim.advance(1);
+            }
+            assertTrue(combos.trigger(player, combo, cast));
+            assertEquals(0, combos.size());
+            assertEquals(1, sim.engine().activeZones());
+            assertEquals("sweeping_arc", combos.next(player, combo));
+            assertTrue(sim.errors().isEmpty());
         }
     }
 

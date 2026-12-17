@@ -6,6 +6,9 @@ import dev.tickstage.skill.core.resource.ResourcePool;
 import dev.tickstage.skill.core.CastResult;
 import dev.tickstage.skill.core.CombatLimits;
 import dev.tickstage.skill.core.Skill;
+import dev.tickstage.skill.compiler.BindingCompiler.Binding;
+import dev.tickstage.skill.core.combo.Combo;
+import dev.tickstage.skill.core.combo.ComboEngine;
 import dev.tickstage.skill.core.SkillEngine;
 import dev.tickstage.skill.paper.api.TickstageSkillApi;
 import org.bukkit.plugin.ServicePriority;
@@ -42,6 +45,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
     private Catalog catalog = Catalog.EMPTY;
     private Set<String> items;
     private SkillEngine engine;
+    private final ComboEngine combos = new ComboEngine();
     private PaperSkillService service;
     private CombatBridge bridge;
     private PaperEffects effects;
@@ -57,8 +61,9 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
     private record PendingReload(CommandSender sender, FutureTask<Catalog> task) {}
 
     // Publish skills and the inputs referring to them in a single main-thread swap.
-    record Catalog(Map<String, Skill> skills, InputBindings bindings, Map<String, Playback> effects) {
-        static final Catalog EMPTY = new Catalog(Map.of(), InputBindings.EMPTY, Map.of());
+    record Catalog(Map<String, Skill> skills, InputBindings bindings, Map<String, Playback> effects,
+                   Map<String, Combo> combos) {
+        static final Catalog EMPTY = new Catalog(Map.of(), InputBindings.EMPTY, Map.of(), Map.of());
 
         static Catalog load(Path folder, Map<String, ResourceDefinition> resources, Set<String> items) throws IOException {
             return load(folder, resources, items, Set.of(), null);
@@ -68,8 +73,9 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
                             Set<String> mapped, PlaybackLibrary library) throws IOException {
             Map<String, Playback> effects = library == null ? Map.of() : library.load(folder.resolveSibling("effects"));
             var skills = SkillFiles.load(folder, folder.resolveSibling("statuses"), resources, mapped, effects.keySet());
-            var bindings = InputBindings.load(folder.resolveSibling("bindings.yml"), skills.keySet(), items);
-            return new Catalog(skills, bindings, effects);
+            var combos = SkillFiles.combos(folder.resolveSibling("combos"), skills.keySet());
+            var bindings = InputBindings.load(folder.resolveSibling("bindings.yml"), skills.keySet(), items, combos.keySet());
+            return new Catalog(skills, bindings, effects, combos);
         }
     }
 
@@ -85,6 +91,8 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
             saveResource("skills/storm_field.yml", false);
             saveResource("skills/charged_lance.yml", false);
             saveResource("skills/flash_cut.yml", false);
+            if (Files.notExists(directory.resolveSibling("combos/thunder_style.yml")))
+                saveResource("combos/thunder_style.yml", false);
             if (Files.notExists(directory.resolveSibling("statuses/ember.yml")))
                 saveResource("statuses/ember.yml", false);
         }
@@ -133,7 +141,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         getServer().getServicesManager().register(TickstageSkillApi.class, service, this, ServicePriority.Normal);
         getServer().getPluginManager().registerEvents(this, this);
         getServer().getPluginManager().registerEvents(new SkillInputListener(
-                () -> catalog.bindings(), (player, id) -> cast(player, player, id, null)), this);
+                () -> catalog.bindings(), this::activate), this);
         ticker = getServer().getScheduler().runTaskTimer(this, this::tick, 1, 1);
     }
 
@@ -148,6 +156,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         if (engine != null) engine.close();
         if (playback != null) playback.close();
         if (bridge != null) bridge.close();
+        combos.clear();
         catalog = Catalog.EMPTY;
         if (reload != null) reload.task().cancel(false);
         reload = null;
@@ -156,12 +165,14 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
     @EventHandler
     public void quit(PlayerQuitEvent event) {
         engine.detach(event.getPlayer().getUniqueId());
+        combos.forget(event.getPlayer().getUniqueId());
         playback.detach(event.getPlayer().getUniqueId());
     }
 
     @EventHandler
     public void changedWorld(PlayerChangedWorldEvent event) {
         engine.detach(event.getPlayer().getUniqueId());
+        combos.forget(event.getPlayer().getUniqueId());
         playback.detach(event.getPlayer().getUniqueId());
     }
 
@@ -169,6 +180,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
     public void death(EntityDeathEvent event) {
         if (event.getEntity() instanceof Player) engine.detach(event.getEntity().getUniqueId());
         else engine.forget(event.getEntity().getUniqueId());
+        combos.forget(event.getEntity().getUniqueId());
         playback.detach(event.getEntity().getUniqueId());
     }
 
@@ -213,6 +225,10 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
                 if (!(sender instanceof Player player)) sender.sendMessage("仅玩家可打断自己的施法");
                 else sender.sendMessage(engine.interrupt(player.getUniqueId()) ? "已打断" : "没有可打断的施法");
             }
+            case "combo" -> {
+                if (!(sender instanceof Player player) || args.length != 2) return false;
+                combo(player, args[1]);
+            }
             case "cast" -> {
                 if (args.length < 2 || args.length > 3) return false;
                 if (sender instanceof Player player) cast(sender, player, args[1], args.length == 3 ? args[2] : null);
@@ -225,6 +241,20 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
             default -> { return false; }
         }
         return true;
+    }
+
+    private boolean activate(Player player, Binding input) {
+        if (input.combo()) return combo(player, input.skill());
+        return cast(player, player, input.skill(), null);
+    }
+
+    private boolean combo(Player player, String id) {
+        var combo = catalog.combos().get(id);
+        if (combo == null) {
+            player.sendMessage("未知连招 " + id);
+            return false;
+        }
+        return combos.trigger(player.getUniqueId(), combo, skill -> cast(player, player, skill, null));
     }
 
     private boolean cast(CommandSender sender, LivingEntity caster, String id, String targetName) {
@@ -302,12 +332,14 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
             reload = null;
             if (ready.task().state() == FutureTask.State.SUCCESS) {
                 catalog = ready.task().resultNow();
+                combos.clear();
                 ready.sender().sendMessage("已重载技能 " + catalog.skills().keySet());
             } else {
                 ready.sender().sendMessage("重载失败，保留原技能。 " + ready.task().exceptionNow().getMessage());
             }
         }
         long started = System.nanoTime();
+        combos.tick();
         engine.tick();
         playback.tick();
         samples.record(System.nanoTime() - started);
@@ -318,9 +350,13 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         boolean admin = sender.hasPermission(ADMIN);
         if (!sender.hasPermission(USE)) return List.of();
         var choices = switch (args.length) {
-            case 1 -> admin ? List.of("list", "effects", "cast", "release", "interrupt", "resources", "reload", "castas", "performance")
-                            : List.of("list", "effects", "cast", "release", "interrupt", "resources");
-            case 2 -> args[0].equalsIgnoreCase("cast") ? catalog.skills().keySet() : List.<String>of();
+            case 1 -> admin ? List.of("list", "effects", "combo", "cast", "release", "interrupt", "resources", "reload", "castas", "performance")
+                            : List.of("list", "effects", "combo", "cast", "release", "interrupt", "resources");
+            case 2 -> switch (args[0].toLowerCase(Locale.ROOT)) {
+                case "combo" -> catalog.combos().keySet();
+                case "cast" -> catalog.skills().keySet();
+                default -> List.<String>of();
+            };
             case 3 -> admin && args[0].equalsIgnoreCase("castas") ? catalog.skills().keySet() : List.<String>of();
             default -> List.<String>of();
         };

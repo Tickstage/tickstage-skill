@@ -21,14 +21,14 @@ import java.util.function.Supplier;
 
 final class SkillInputListener implements Listener {
     private final Supplier<InputBindings> bindings;
-    private final BiPredicate<Player, String> cast;
+    private final BiPredicate<Player, Binding> cast;
     private final Map<Attempt, Outcome> attempts = new HashMap<>();
     private int lastTick;
 
     private record Attempt(UUID player, Trigger trigger) {}
     private record Outcome(Binding binding, boolean cancelled) {}
 
-    SkillInputListener(Supplier<InputBindings> bindings, BiPredicate<Player, String> cast) {
+    SkillInputListener(Supplier<InputBindings> bindings, BiPredicate<Player, Binding> cast) {
         this.bindings = bindings;
         this.cast = cast;
     }
@@ -66,7 +66,7 @@ final class SkillInputListener implements Listener {
         Binding binding = bindings.get().lookup(trigger, material);
         if (binding == null || !player.hasPermission("tickstage.skill.use")) return false;
         return attempt(player.getUniqueId(), trigger, binding, player.getServer().getCurrentTick(),
-                () -> cast.test(player, binding.skill()));
+                () -> cast.test(player, binding));
     }
 
     boolean attempt(UUID player, Trigger trigger, Binding binding, int tick, BooleanSupplier release) {

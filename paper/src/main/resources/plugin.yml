@@ -5,7 +5,7 @@ api-version: '1.21.11'
 commands:
   tskill:
     description: 查看和施放 Tickstage 技能
-    usage: /tskill list | effects | performance | release | resources | cast <技能ID> [实体UUID或玩家名] | interrupt | reload | castas <施法者> <技能ID> [目标]
+    usage: /tskill list | effects | combo <连招ID> | performance | release | resources | cast <技能ID> [实体UUID或玩家名] | interrupt | reload | castas <施法者> <技能ID> [目标]
 permissions:
   tickstage.skill.use:
     description: 查看、施放和打断自己的技能

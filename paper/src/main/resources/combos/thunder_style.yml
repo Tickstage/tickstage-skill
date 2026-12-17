@@ -1,0 +1,7 @@
+# 连续执行 /tskill combo thunder_style，或在 bindings.yml 中绑定同一个输入。
+# 每步受理后，下一步可在指定窗口内触发（含最后一刻）。冷却、距离等校验失败不跳步。
+id: thunder_style
+steps:
+  - {skill: sweeping_arc, window: 30t}
+  - {skill: flash_cut, window: 40t}
+  - {skill: storm_field, window: 20t}

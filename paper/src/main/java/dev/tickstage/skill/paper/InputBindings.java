@@ -31,8 +31,12 @@ final class InputBindings {
     }
 
     static InputBindings load(Path file, Set<String> skillIds, Set<String> items) throws IOException {
+        return load(file, skillIds, items, Set.of());
+    }
+
+    static InputBindings load(Path file, Set<String> skillIds, Set<String> items, Set<String> combos) throws IOException {
         if (Files.size(file) > 4L * 65_536) throw new IllegalArgumentException(file + " 文件过大");
-        return new InputBindings(new BindingCompiler().compile(file.toString(), Files.readString(file), skillIds, items));
+        return new InputBindings(new BindingCompiler().compile(file.toString(), Files.readString(file), skillIds, items, combos));
     }
 
     int size() { return bindings.size(); }

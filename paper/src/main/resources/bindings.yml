@@ -3,4 +3,5 @@
 # trigger 可选 right_click、left_click、sneak_right_click、sneak_left_click、swap_hand。
 # 需要 tickstage.skill.use 权限。仅在技能被接受且 cancel 为 true 时取消原操作。
 # - {trigger: right_click, material: BLAZE_ROD, skill: chain_lightning, cancel: false}
+# - {trigger: sneak_right_click, material: IRON_SWORD, combo: thunder_style, cancel: true}
 []

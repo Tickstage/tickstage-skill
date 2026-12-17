@@ -57,4 +57,32 @@ class BindingCompilerTest {
         assertThrows(IllegalArgumentException.class, () -> compile("{}"));
         assertThrows(IllegalArgumentException.class, () -> compile((valid + "\n").repeat(257)));
     }
+
+    private Map<Input, Binding> compileBoth(String yaml) {
+        return new BindingCompiler().compile("inputs.yml", yaml, Set.of("arc"), Set.of("STICK"), Set.of("storm:pair"));
+    }
+
+    @Test void comboUsesItsOwnRegistryAndSharesInputUniquenessWithSkills() {
+        String combo = "- {trigger: right_click, material: stick, combo: storm:pair, cancel: true}";
+        assertEquals(new Binding("storm:pair", true, true), compileBoth(combo).get(new Input(Trigger.RIGHT_CLICK, "STICK")));
+        assertFalse(new Binding("arc", false).combo());
+        var error = assertThrows(IllegalArgumentException.class, () ->
+                compileBoth(combo + "\n- {trigger: right_click, material: STICK, skill: arc}"));
+        assertTrue(error.getMessage().contains("$[1]: duplicate binding"));
+        assertThrows(IllegalArgumentException.class, () -> compile(combo));
+    }
+
+    @Test void referencesAreExclusiveAndTyped() {
+        String head = "- {trigger: swap_hand, material: STICK, ";
+        Map.of("cancel: false", "$[0]: expected exactly one of skill or combo",
+                "skill: arc, combo: storm:pair", "$[0]: expected exactly one of skill or combo",
+                "combo: arc", "$[0].combo: unknown combo: arc",
+                "skill: storm:pair", "$[0].skill: unknown skill: storm:pair",
+                "combo: false", "$[0].combo: expected string",
+                "combo: storm:pair, combo: storm:pair", "$[0].combo: duplicate field")
+                .forEach((fields, reason) -> {
+                    var error = assertThrows(IllegalArgumentException.class, () -> compileBoth(head + fields + "}"));
+                    assertTrue(error.getMessage().contains(reason), error.getMessage());
+                });
+    }
 }

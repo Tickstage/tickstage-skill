@@ -1,6 +1,8 @@
 package dev.tickstage.skill.paper;
 
 import dev.tickstage.skill.compiler.SkillCompiler;
+import dev.tickstage.skill.compiler.ComboCompiler;
+import dev.tickstage.skill.core.combo.Combo;
 import dev.tickstage.skill.compiler.StatusCompiler;
 import dev.tickstage.skill.core.status.StatusDefinition;
 import dev.tickstage.skill.compiler.SkillValidation;
@@ -64,6 +66,21 @@ final class SkillFiles {
             }
         }
         return definitions;
+    }
+
+    static Map<String, Combo> combos(Path directory, Set<String> skills) throws IOException {
+        if (Files.notExists(directory)) return Map.of();
+        var compiler = new ComboCompiler();
+        var definitions = new LinkedHashMap<String, Combo>();
+        try (var entries = Files.list(directory)) {
+            for (var path : entries.filter(SkillFiles::isYaml).sorted().toList()) {
+                if (Files.size(path) > 4L * 65_536) throw new IllegalArgumentException(path + " 文件过大");
+                var combo = compiler.compile(path.getFileName().toString(), Files.readString(path), skills);
+                if (definitions.putIfAbsent(combo.id(), combo) != null)
+                    throw new IllegalArgumentException(path + " 重复的连招 ID " + combo.id());
+            }
+        }
+        return Collections.unmodifiableMap(definitions);
     }
 
     private static boolean isYaml(Path path) {
