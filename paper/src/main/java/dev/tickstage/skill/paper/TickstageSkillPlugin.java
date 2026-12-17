@@ -63,6 +63,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
             saveResource("skills/storm_lance.yml", false);
             saveResource("skills/sweeping_arc.yml", false);
             saveResource("skills/thunder_echo.yml", false);
+            saveResource("skills/storm_field.yml", false);
             if (Files.notExists(directory.resolveSibling("statuses/ember.yml")))
                 saveResource("statuses/ember.yml", false);
         }
@@ -148,8 +149,8 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
                 else sender.sendMessage("控制台请使用 /tskill castas <施法者> <技能ID> <目标>");
             }
             case "castas" -> {
-                if (args.length != 4) return false;
-                cast(sender, resolve(args[1]), args[2], args[3]);
+                if (args.length < 3 || args.length > 4) return false;
+                cast(sender, resolve(args[1]), args[2], args.length == 4 ? args[3] : null);
             }
             default -> { return false; }
         }
@@ -166,8 +167,9 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
             sender.sendMessage("找不到施法者");
             return false;
         }
-        LivingEntity target = targetName == null ? PaperCombatWorld.aim(caster, skill.range()) : resolve(targetName);
-        if (target == null || (target instanceof Player && !sender.hasPermission(ADMIN))) {
+        LivingEntity target = targetName != null ? resolve(targetName)
+                : skill.selfTarget() ? caster : PaperCombatWorld.aim(caster, skill.range());
+        if (target == null || (target instanceof Player && !skill.selfTarget() && !sender.hasPermission(ADMIN))) {
             sender.sendMessage("没有可选目标，请瞄准怪物");
             return false;
         }

@@ -42,7 +42,7 @@ test("the Java compiler accepts generated skills and rejects an invalid mark", t
     ],
   });
   const ward = defineSkill({
-    id: "ward",
+    id: "ward", target: "self",
     release: [zone({
       shape: "cylinder", radius: 4, height: 2, duration: "6s", interval: "1s",
       onEnter: [status("ember")], onPulse: [damage(1)], onExit: [removeStatus("ember")], onExpire: [heal(2)],

@@ -38,9 +38,16 @@ public final class SkillCompiler {
         if (name.length() > 128) throw root.get("name").error("name exceeds 128 characters");
 
         double range = 16;
-        if (root.get("target") != null) {
-            var target = root.get("target").fields("range");
-            if (target.get("range") != null) range = distance(target.get("range"));
+        boolean selfTarget = false;
+        var selection = root.get("target");
+        if (selection != null) {
+            if (selection.isString()) {
+                if (!selection.string().equals("self")) throw selection.error("expected self or a range mapping");
+                selfTarget = true;
+            } else {
+                var target = selection.fields("range");
+                if (target.get("range") != null) range = distance(target.get("range"));
+            }
         }
         int windup = 0;
         boolean interruptible = true;
@@ -59,7 +66,7 @@ public final class SkillCompiler {
         YamlValue release = root.require("release");
         List<Action> actions = actions(release, Scope.RELEASE, TimelineCompiler.marks(root.get("marks")));
         try {
-            return new Skill(id, name, range, windup, interruptible, cooldown, actions, cost);
+            return new Skill(id, name, range, windup, interruptible, cooldown, actions, cost, selfTarget);
         } catch (IllegalArgumentException e) {
             throw release.error(e.getMessage());
         }

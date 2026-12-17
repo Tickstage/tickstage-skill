@@ -79,7 +79,7 @@ export type Action =
 export interface Skill {
   id: string;
   name?: string;
-  target?: { range?: number };
+  target?: "self" | { range?: number };
   cast?: { duration?: Duration; interruptible?: boolean };
   cooldown?: Duration;
   cost?: Readonly<Record<string, number>>;

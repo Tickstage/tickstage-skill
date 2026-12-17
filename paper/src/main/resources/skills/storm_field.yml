@@ -1,0 +1,18 @@
+id: storm_field
+name: 霆光领域
+target: self
+cooldown: 8s
+cost: {mana: 25}
+release:
+  - zone:
+      shape: cylinder
+      radius: 5
+      height: 4
+      limit: 8
+      duration: 4s
+      interval: 1s
+      onEnter:
+        - fx: lightning_arc
+      onPulse:
+        - fx: lightning_arc
+        - damage: {type: magic, amount: 3, lifeSteal: 0.1}

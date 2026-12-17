@@ -81,6 +81,10 @@ public final class SkillEngine implements AutoCloseable {
         if (dispatching || active.containsKey(caster)) return CastResult.BUSY;
         Objects.requireNonNull(skill);
         if (caster == null) return CastResult.INVALID_CASTER;
+        if (skill.selfTarget()) {
+            if (target != null && !caster.equals(target)) return CastResult.INVALID_TARGET;
+            target = caster;
+        }
         if (target == null) return CastResult.INVALID_TARGET;
         if (cooldownRemaining(caster, skill.id()) > 0) return CastResult.COOLDOWN;
         Cast cast = new Cast(caster, target, skill);
@@ -178,7 +182,7 @@ public final class SkillEngine implements AutoCloseable {
             if (!cast.released) {
                 if (!cast.alive(cast.caster)) return CastResult.INVALID_CASTER;
                 if (!cast.alive(cast.target)
-                        || !world.canTarget(cast.caster, cast.caster, cast.target, cast.skill.range())
+                        || (!cast.skill.selfTarget() && !world.canTarget(cast.caster, cast.caster, cast.target, cast.skill.range()))
                         || !cast.running()) return CastResult.INVALID_TARGET;
                 boolean preparing = initial && cast.skill.windupTicks() > 0;
                 if (!cast.skill.cost().isEmpty()) {

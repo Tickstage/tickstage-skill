@@ -1,12 +1,18 @@
 package dev.tickstage.skill.core;
 
+import dev.tickstage.skill.core.geometry.AreaShape;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
 
 /** Immutable and shareable by casts, even across a registry reload. */
 public record Skill(String id, String name, double range, int windupTicks, boolean interruptible,
-                    int cooldownTicks, List<Action> release, Map<String, Double> cost) {
+                    int cooldownTicks, List<Action> release, Map<String, Double> cost, boolean selfTarget) {
+    public Skill(String id, String name, double range, int windupTicks, boolean interruptible,
+                 int cooldownTicks, List<Action> release, Map<String, Double> cost) {
+        this(id, name, range, windupTicks, interruptible, cooldownTicks, release, cost, false);
+    }
+
     public Skill(String id, String name, double range, int windupTicks, boolean interruptible,
                  int cooldownTicks, List<Action> release) {
         this(id, name, range, windupTicks, interruptible, cooldownTicks, release, Map.of());
@@ -28,7 +34,31 @@ public record Skill(String id, String name, double range, int windupTicks, boole
         });
         release = List.copyOf(release);
         if (release.isEmpty() || release.size() > 64) throw new IllegalArgumentException("Expected 1..64 actions");
+        if (selfTarget) checkSelf(release);
         if (steps(release) > 1024) throw new IllegalArgumentException("Expanded action count exceeds 1024");
+    }
+
+    private static void checkSelf(List<Action> actions) {
+        for (var action : actions) {
+            switch (action) {
+                case Action.Damage ignored -> throw new IllegalArgumentException("Self cast cannot damage itself");
+                case Action.Chain ignored -> throw new IllegalArgumentException("Chain needs an enemy target");
+                case Action.Projectile ignored -> throw new IllegalArgumentException("Projectile needs an aim target");
+                case Action.Repeat repeat -> checkSelf(repeat.effects());
+                case Action.Branch branch -> {
+                    checkSelf(branch.thenActions());
+                    checkSelf(branch.elseActions());
+                }
+                case Action.Area area -> {
+                    var shape = area.shape();
+                    if (shape instanceof AreaShape.Cone
+                            || shape instanceof AreaShape.Capsule
+                            || shape instanceof AreaShape.Sector)
+                        throw new IllegalArgumentException("Directional area needs an aim target");
+                }
+                default -> {}
+            }
+        }
     }
 
     private static int steps(List<Action> release) {
