@@ -5,6 +5,7 @@ import dev.tickstage.skill.core.Charge;
 import dev.tickstage.skill.core.Condition;
 import dev.tickstage.skill.core.Formula;
 import dev.tickstage.skill.core.Skill;
+import dev.tickstage.skill.core.geometry.AreaAnchor;
 import dev.tickstage.skill.core.geometry.AreaShape;
 import dev.tickstage.skill.core.geometry.AreaTarget;
 import dev.tickstage.skill.core.motion.MotionSpec;
@@ -80,7 +81,8 @@ public final class SkillCompiler {
                 target = switch (selection.string()) {
                     case "self" -> Skill.Target.SELF;
                     case "aim" -> Skill.Target.AIM;
-                    default -> throw selection.error("expected self, aim or a target mapping");
+                    case "point" -> Skill.Target.POINT;
+                    default -> throw selection.error("expected self, aim, point or a target mapping");
                 };
             } else {
                 var fields = selection.fields("type", "range");
@@ -89,7 +91,8 @@ public final class SkillCompiler {
                     target = switch (type.string()) {
                         case "enemy" -> Skill.Target.ENEMY;
                         case "ally" -> Skill.Target.ALLY;
-                        default -> throw type.error("expected enemy or ally");
+                        case "point" -> Skill.Target.POINT;
+                        default -> throw type.error("expected enemy, ally or point");
                     };
                 }
                 if (fields.get("range") != null) range = distance(fields.get("range"));
@@ -110,6 +113,10 @@ public final class SkillCompiler {
         var castFx = visual == null ? null : fx(visual, Action.Fx.Anchor.CASTER);
         if (target == Skill.Target.AIM && castFx != null && castFx.at() == Action.Fx.Anchor.TARGET)
             throw visual.error("Aimed preparation FX requires caster or origin");
+        if (castFx != null && castFx.at() == Action.Fx.Anchor.POINT && target != Skill.Target.POINT)
+            throw visual.error("Point preparation FX requires target: point");
+        if (target == Skill.Target.POINT && castFx != null && castFx.at() == Action.Fx.Anchor.TARGET)
+            throw visual.error("Point preparation FX requires point, caster or origin");
         var preparation = new Skill.Preparation(windup, interruptible, charge, castFx);
         int recovery = root.get("recovery") == null ? 0
                 : ticks(root.get("recovery").fields("duration").require("duration"), 0);
@@ -147,6 +154,11 @@ public final class SkillCompiler {
 
         void validateAction(YamlValue key) {
             if (!allows(key.string())) throw key.error("unknown field");
+        }
+
+        void validateFx(Action.Fx fx, YamlValue reference) {
+            if ((this == IMMEDIATE || this == REPEAT) && fx.at() == Action.Fx.Anchor.POINT)
+                throw reference.error("Point FX cannot be nested");
         }
 
         boolean allows(String key) {
@@ -220,6 +232,10 @@ public final class SkillCompiler {
             for (var key : fragment.topLevelKeys()) {
                 if (!scope.allows(key)) throw reference.error("shared fragment " + id + " cannot use " + key + " here");
             }
+            if (fragment.topLevelKeys().contains("fx")) {
+                for (Action action : fragment.actions())
+                    if (action instanceof Action.Fx effect) scope.validateFx(effect, reference);
+            }
             // Count each use even when the compiled actions are shared by many callers.
             int path = (loader == null ? active.size() : 1) + fragment.depth();
             if (path > 16) throw reference.error("fragment call depth exceeds 16");
@@ -284,7 +300,11 @@ public final class SkillCompiler {
                     case "extension" -> extension(body);
                     case "status" -> status(body, false);
                     case "removeStatus" -> status(body, true);
-                    case "fx" -> fx(body, Action.Fx.Anchor.TARGET);
+                    case "fx" -> {
+                        var effect = fx(body, Action.Fx.Anchor.TARGET);
+                        scope.validateFx(effect, body);
+                        yield effect;
+                    }
                     case "area" -> area(body);
                     case "zone" -> zone(body);
                     case "endZone" -> endZone(body);
@@ -311,23 +331,20 @@ public final class SkillCompiler {
         private Action.Area area(YamlValue body) {
             var fields = body.fields("shape", "at", "target", "limit", "sight", "effects",
                     "radius", "height", "angle", "width", "depth", "length");
-            var shape = areaShape(fields);
-            boolean atCaster = self(fields.get("at"), false);
+            var anchor = areaAnchor(fields.get("at"), AreaAnchor.TARGET);
+            var shape = areaShape(fields, anchor == AreaAnchor.POINT);
             var target = areaTarget(fields.get("target"));
             int limit = fields.get("limit") == null ? 16 : fields.get("limit").integer(1, 64);
             boolean sight = fields.get("sight") == null || fields.get("sight").bool();
-            return new Action.Area(shape, atCaster, limit, sight, areaEffects(fields.require("effects"), target), target);
+            return new Action.Area(shape, anchor, limit, sight, areaEffects(fields.require("effects"), target), target);
         }
 
         private Action.Zone zone(YamlValue body) {
             var fields = body.fields("key", "shape", "at", "target", "limit", "sight", "duration", "interval",
                     "radius", "height", "width", "depth", "onEnter", "onPulse", "onExit", "onExpire");
             String key = fields.get("key") == null ? null : identifier(fields.get("key"));
-            var shape = fields.get("shape");
-            if (shape != null && !List.of("sphere", "cylinder", "box").contains(shape.string()))
-                throw shape.error("expected sphere, cylinder or box");
-            var volume = areaShape(fields);
-            boolean atCaster = self(fields.get("at"), true);
+            var volume = areaShape(fields, true);
+            var anchor = areaAnchor(fields.get("at"), AreaAnchor.CASTER);
             var target = areaTarget(fields.get("target"));
             int limit = fields.get("limit") == null ? 16 : fields.get("limit").integer(1, 64);
             boolean sight = fields.get("sight") == null || fields.get("sight").bool();
@@ -339,8 +356,18 @@ public final class SkillCompiler {
             var expire = areaEffects(fields.get("onExpire"), target);
             if (enter.isEmpty() && pulse.isEmpty() && exit.isEmpty() && expire.isEmpty())
                 throw body.error("expected at least one of onEnter, onPulse, onExit or onExpire");
-            return new Action.Zone(new ZoneSpec(volume, atCaster, limit, sight, duration, interval,
+            return new Action.Zone(new ZoneSpec(volume, anchor, limit, sight, duration, interval,
                     enter, pulse, exit, expire, key, target));
+        }
+
+        private static AreaAnchor areaAnchor(YamlValue value, AreaAnchor fallback) {
+            if (value == null) return fallback;
+            return switch (value.string()) {
+                case "caster" -> AreaAnchor.CASTER;
+                case "target" -> AreaAnchor.TARGET;
+                case "point" -> AreaAnchor.POINT;
+                default -> throw value.error("expected caster, target or point");
+            };
         }
 
         private static AreaTarget areaTarget(YamlValue value) {
@@ -402,7 +429,8 @@ public final class SkillCompiler {
             case "caster" -> Action.Fx.Anchor.CASTER;
             case "target" -> Action.Fx.Anchor.TARGET;
             case "origin" -> Action.Fx.Anchor.ORIGIN;
-            default -> throw at.error("expected caster, target or origin");
+            case "point" -> Action.Fx.Anchor.POINT;
+            default -> throw at.error("expected caster, target, origin or point");
         };
         String id = identifier(fields.require("id"));
         return new Action.Fx(id, anchor, assets.apply(id));
@@ -441,9 +469,11 @@ public final class SkillCompiler {
         return new Action.Motion(new MotionSpec(kind, bounded(distance, 32, false), duration, easing));
     }
 
-    private static AreaShape areaShape(YamlValue.Fields fields) {
+    private static AreaShape areaShape(YamlValue.Fields fields, boolean volumeOnly) {
         var shape = fields.get("shape");
         String name = shape == null ? "sphere" : shape.string();
+        if (volumeOnly && !List.of("sphere", "cylinder", "box").contains(name))
+            throw shape.error("expected sphere, cylinder or box");
         var unused = new LinkedHashMap<>(fields.values());
         unused.keySet().retainAll(List.of("radius", "height", "width", "depth", "length", "angle"));
         class Dimensions {

@@ -16,11 +16,11 @@ export type * from "./types.ts";
 
 export function defineSkill(skill: Skill): Skill {
   const { maxLevel = 1, target } = skill;
-  if (target !== undefined && target !== "self" && target !== "aim") {
+  if (target !== undefined && target !== "self" && target !== "aim" && target !== "point") {
     if (typeof target !== "object" || target === null || Array.isArray(target) ||
         Object.keys(target).some(key => key !== "type" && key !== "range") ||
-        (target.type !== undefined && target.type !== "enemy" && target.type !== "ally")) {
-      throw new TypeError("Expected skill target self, aim or a mapping with type enemy or ally and optional range");
+        (target.type !== undefined && target.type !== "enemy" && target.type !== "ally" && target.type !== "point")) {
+      throw new TypeError("Expected skill target self, aim, point or a mapping with type enemy, ally or point and optional range");
     }
     if (target.range !== undefined && (!Number.isFinite(target.range) || target.range <= 0 || target.range > 64)) {
       throw new RangeError("Expected skill target range in (0, 64]");
@@ -130,9 +130,12 @@ function checkActions(actions: readonly Action[]) {
       checkActions(action.projectile.onHit);
     } else if ("repeat" in action) checkActions(action.repeat.effects);
     else if ("timeline" in action) for (const cue of action.timeline) checkActions(cue.effects);
-    else if ("area" in action) checkActions(action.area.effects);
-    else if ("chain" in action) checkActions(action.chain.effects);
+    else if ("area" in action) {
+      checkPointShape(action.area);
+      checkActions(action.area.effects);
+    } else if ("chain" in action) checkActions(action.chain.effects);
     else if ("zone" in action) {
+      checkPointShape(action.zone);
       const { onEnter, onPulse, onExit, onExpire } = action.zone;
       for (const group of [onEnter, onPulse, onExit, onExpire]) if (group) checkActions(group);
     } else if ("if" in action) {
@@ -149,6 +152,12 @@ export function projectile(spec: Projectile) {
   return { projectile: spec };
 }
 
+function checkPointShape({ at, shape }: Area | Zone) {
+  if (at === "point" && shape !== undefined && shape !== "sphere" && shape !== "cylinder" && shape !== "box") {
+    throw new RangeError("Expected sphere, cylinder or box at a point");
+  }
+}
+
 function checkAreaTarget(target?: AreaTarget) {
   if (target !== undefined && target !== "enemies" && target !== "allies" && target !== "party") {
     throw new RangeError("Expected area target enemies, allies or party");
@@ -157,11 +166,13 @@ function checkAreaTarget(target?: AreaTarget) {
 
 export function area(spec: Area) {
   checkAreaTarget(spec.target);
+  checkPointShape(spec);
   return { area: spec };
 }
 
 export function zone(spec: Zone) {
   checkAreaTarget(spec.target);
+  checkPointShape(spec);
   if (spec.key !== undefined) identifier(spec.key);
   const groups = [spec.onEnter, spec.onPulse, spec.onExit, spec.onExpire];
   if (!groups.some(Boolean) || groups.some(group => group && (group.length === 0 || group.length > 16))) {

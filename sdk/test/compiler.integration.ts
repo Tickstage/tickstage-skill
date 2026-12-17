@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { chainLightning, galeStep, healingCircle, healingTouch, spreadShot, swordRain, windSlash } from "../examples/skills.ts";
+import { chainLightning, frostCircle, galeStep, healingCircle, healingTouch, spreadShot, swordRain, windSlash } from "../examples/skills.ts";
 import {
   area, at, balance, call, chain, comboStep, compare, damage, dash, defineBindings, defineCombo, defineFragment, definePassives,
   createExtensionFactory, defineResources,
@@ -35,6 +35,7 @@ test("the Java checker links generated skills, statuses, resources, passives, co
     onFull: { damage: 4 },
   });
   write("statuses/ember.yml", serializeStatus(ember));
+  write("statuses/frost_bind.yml", serializeStatus({ id: "frost_bind", duration: "8t", controls: ["root"] }));
   write("statuses/fire.yml", serializeStatus({ id: "fire:ember", duration: "1s" }));
   const pools = defineResources({
     mana: { max: 100, initial: 60, regenPerSecond: 2.5 }, rage: { max: 20 }, "core:rage": { max: 30 },
@@ -131,7 +132,7 @@ test("the Java checker links generated skills, statuses, resources, passives, co
     ],
   });
   const selfMark = defineSkill({ id: "self_mark", target: "self", release: [mark] });
-  const skills = [marked, selfMark, chainLightning, swordRain(), healingCircle, healingTouch, nearbySupport, explicitEnemy,
+  const skills = [marked, selfMark, chainLightning, frostCircle, swordRain(), healingCircle, healingTouch, nearbySupport, explicitEnemy,
     support, drain, ward, shot, move, ranked, lookup];
   const files = skills.map(skill => write(skill.id + ".yml", serialize(skill)));
   const passives = definePassives([
@@ -498,5 +499,56 @@ test("SDK factories and --actions agree on required names and empty signatures",
     const rejected = check(extension(spec));
     assert.equal(rejected.status, 1);
     assert.ok(rejected.stderr.includes(spec.id) && rejected.stderr.includes("参数不匹配"), rejected.stderr);
+  }
+});
+
+test("point skills require explicit centers and restrict point FX to the outer scope", t => {
+  const dir = mkdtempSync(join(tmpdir(), "skill-point-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  function check(skills: Skill[]) {
+    const files = skills.map(skill => {
+      const path = join(dir, skill.id + ".yml");
+      writeFileSync(path, serialize(skill));
+      return path;
+    });
+    const run = spawnSync("java", ["-jar", jar, ...files], { encoding: "utf8" });
+    if (run.error) throw run.error;
+    return run;
+  }
+  const hit = { radius: 2, effects: [fx("spark", "target"), damage(1)] };
+  const impact = area({ ...hit, at: "point" });
+  const field = { radius: 4, duration: "2s", interval: "1s", onPulse: [heal(2, "target")] } as const;
+  const preview = fx("lightning_arc", "point");
+  const valid = check([{
+    id: "point", target: "point", cast: { duration: "4t", fx: { id: "glow", at: "point" } },
+    release: [
+      fx("spark", "caster"), delay("2t"), preview, impact, fx("spark", "origin"),
+      area({ at: "point", shape: "box", width: 3, height: 2, depth: 4, target: "allies", effects: [heal(1, "target")] }),
+      zone({ ...field, at: "point", shape: "sphere", target: "party" }),
+    ],
+  }]);
+  assert.equal(valid.status, 0, valid.stderr);
+  assert.match(valid.stdout, /OK point /);
+
+  const invalid: Skill[] = [
+    { id: "no_point", target: "point", release: [fx("glow", "caster"), delay("1t")] },
+    { id: "direct", target: "point", release: [damage(1), impact] },
+    { id: "implicit", target: "point", release: [area(hit)] },
+    { id: "entity", target: "point", release: [area({ ...hit, at: "target" })] },
+    { id: "caster_zone", target: "point", release: [zone({ ...field, at: "caster" })] },
+    { id: "entity_fx", target: "point", release: [fx("spark", "target"), impact] },
+    { id: "entity_cast", target: "point", cast: { duration: "1t", fx: { id: "spark", at: "target" } }, release: [impact] },
+    { id: "nested_fx", target: "point", release: [area({ at: "point", radius: 2, effects: [preview] })] },
+    { id: "nested_zone", target: "point", release: [zone({ ...field, at: "point", onPulse: [preview] })] },
+    { id: "unsafe", target: "point", release: [area({ ...hit, at: "point", target: "party" })] },
+    { id: "repeat_point", target: "point", release: [repeat(2, "1t", [preview]), impact] },
+    { id: "wrong_center", target: "self", release: [impact] },
+    { id: "wrong_fx", release: [preview] },
+    { id: "wrong_cast", cast: { duration: "1t", fx: { id: "spark", at: "point" } }, release: [damage(1)] },
+  ];
+  const rejected = check(invalid);
+  assert.equal(rejected.status, 1);
+  for (const skill of invalid) {
+    assert.ok(rejected.stderr.includes(join(dir, skill.id + ".yml:")), rejected.stderr);
   }
 });

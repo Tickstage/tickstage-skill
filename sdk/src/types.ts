@@ -2,7 +2,7 @@ import type { Condition, Formula } from "./condition.ts";
 
 export type Duration = `${number}t` | `${number}s` | `${number}m`;
 export type Target = "caster" | "target";
-export type FxAnchor = Target | "origin";
+export type FxAnchor = Target | "origin" | "point";
 export type Fx = string | { id: string; at?: FxAnchor };
 export type StatusRef = { id: string; target?: Target };
 export type ResourceChange = StatusRef & (
@@ -65,24 +65,25 @@ export type ZoneShape =
   | { shape: "cylinder"; radius: number; height: number }
   | { shape: "box"; width: number; height: number; depth: number };
 
-export type Shape =
-  | ZoneShape
+type DirectionalShape =
   | { shape: "sector"; radius: number; height: number; angle: number }
   | { shape: "cone" | "capsule"; length: number; radius: number };
+
+export type Shape = ZoneShape | DirectionalShape;
 
 /** Default enemies. Allies exclude the caster, party includes the caster. */
 export type AreaTarget = "enemies" | "allies" | "party";
 
 interface AreaSelection {
   /** Position of the search center, independent of who receives the effects. */
-  at?: Target;
+  at?: Target | "point";
   target?: AreaTarget;
   limit?: number;
   sight?: boolean;
 }
 
-/** In an aim skill the area must explicitly set at to "caster". */
-export type Area = Shape & AreaSelection & {
+/** Aim requires at: "caster". Point requires at: "point" and a sphere, cylinder or box. */
+export type Area = (ZoneShape | (DirectionalShape & { at?: Target })) & AreaSelection & {
   effects: readonly Immediate[];
 };
 
@@ -121,8 +122,8 @@ export interface Skill {
   /** Integer from 1 to 1000. The compiler defaults omitted levels to 1. */
   maxLevel?: number;
   name?: string;
-  /** Defaults to enemy. Ally selects another teammate. Aim fires along the caster's view without a lock. */
-  target?: "self" | "aim" | { type?: "enemy" | "ally"; range?: number };
+  /** Defaults to enemy. Ally selects a teammate, aim uses the view direction, point selects a location. */
+  target?: "self" | "aim" | "point" | { type?: "enemy" | "ally" | "point"; range?: number };
   cast?: { duration?: Duration; interruptible?: boolean; fx?: Fx };
   charge?: { min?: Duration; max: Duration; maxScale?: number };
   recovery?: { duration: Duration };

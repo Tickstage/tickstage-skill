@@ -1,6 +1,6 @@
 import {
   and, area, at, chain, compare, damage, dash, defineSkill, delay, fx, heal, projectile, repeat,
-  sequence, timeline, when, zone,
+  sequence, status, timeline, when, zone,
 } from "../src/index.ts";
 import type { Skill } from "../src/index.ts";
 
@@ -83,4 +83,20 @@ export const galeStep = defineSkill({
   id: "gale_step", name: "疾风步", target: "aim",
   cooldown: "4s", cost: { mana: 8 }, recovery: { duration: "6t" },
   release: [dash({ distance: 5, duration: "4t", easing: "easeOut" })],
+});
+
+/** Preview the selected point during cast, then bind enemies entering the field. */
+export const frostCircle = defineSkill({
+  id: "frost_circle", name: "霜冻法阵", target: { type: "point", range: 16 },
+  cast: { duration: "6t", fx: { id: "tickstage:guard_ring", at: "point" } },
+  cooldown: "6s", cost: { mana: 15 },
+  release: [
+    fx("lightning_arc", "point"),
+    zone({
+      key: "frost_circle", at: "point", shape: "cylinder", radius: 3, height: 4, limit: 8,
+      duration: "3s", interval: "1s",
+      onEnter: [status("frost_bind")],
+      onPulse: [damage("2 + caster.attack * 0.5", "magic")],
+    }),
+  ],
 });
