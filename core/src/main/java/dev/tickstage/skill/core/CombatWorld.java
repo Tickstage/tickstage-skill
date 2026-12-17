@@ -5,6 +5,7 @@ import dev.tickstage.skill.core.combat.DamagePipeline;
 import dev.tickstage.skill.core.projectile.Aim;
 import dev.tickstage.skill.core.projectile.ProjectileWorld;
 import dev.tickstage.skill.core.geometry.AreaQuery;
+import dev.tickstage.skill.core.geometry.GroundPoint;
 import dev.tickstage.skill.core.motion.MotionWorld;
 import java.util.Optional;
 import java.util.Set;
@@ -47,6 +48,18 @@ public interface CombatWorld {
 
     /** Optional for test worlds that only implement instantaneous combat. */
     default ProjectileWorld projectileWorld() { return null; }
+
+    /** Select the first visible upper surface. Never load terrain to complete a cast. */
+    default Optional<GroundPoint> pickGround(UUID caster, double range) { return Optional.empty(); }
+
+    /** Before payment the original position must still be reachable, even after turning away. */
+    default boolean canReachGround(UUID caster, GroundPoint point, double range) { return false; }
+
+    /** After release, only world and terrain availability matter. */
+    default boolean pointActive(UUID caster, GroundPoint point) { return false; }
+
+    /** Return a stoppable instance for a held effect, or null for one-shot or unavailable visuals. */
+    default UUID pointFx(Action.Fx effect, UUID caster, GroundPoint point, boolean hold) { return null; }
 
     /** A host can support directed area attacks even without a flight simulator. */
     default Optional<Aim> aim(UUID caster) {

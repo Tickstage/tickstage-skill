@@ -3,12 +3,13 @@ package dev.tickstage.skill.core.zone;
 import dev.tickstage.skill.core.Action;
 import dev.tickstage.skill.core.Skill;
 import dev.tickstage.skill.core.geometry.AreaShape;
+import dev.tickstage.skill.core.geometry.AreaAnchor;
 import dev.tickstage.skill.core.geometry.AreaTarget;
 
 import java.util.List;
 
 /** Membership is sampled at creation, every interval, and at expiration. */
-public record ZoneSpec(AreaShape shape, boolean atCaster, int limit, boolean sight,
+public record ZoneSpec(AreaShape shape, AreaAnchor anchor, int limit, boolean sight,
                        int durationTicks, int intervalTicks, List<Action> onEnter, List<Action> onPulse,
                        List<Action> onExit, List<Action> onExpire, String key, AreaTarget target) {
     public ZoneSpec(AreaShape shape, boolean atCaster, int limit, boolean sight,
@@ -24,7 +25,17 @@ public record ZoneSpec(AreaShape shape, boolean atCaster, int limit, boolean sig
         this(shape, atCaster, limit, sight, durationTicks, intervalTicks, onEnter, onPulse, onExit, onExpire, null);
     }
 
+    public ZoneSpec(AreaShape shape, boolean atCaster, int limit, boolean sight,
+                    int durationTicks, int intervalTicks, List<Action> onEnter, List<Action> onPulse,
+                    List<Action> onExit, List<Action> onExpire, String key, AreaTarget target) {
+        this(shape, atCaster ? AreaAnchor.CASTER : AreaAnchor.TARGET, limit, sight, durationTicks, intervalTicks,
+                onEnter, onPulse, onExit, onExpire, key, target);
+    }
+
+    public boolean atCaster() { return anchor == AreaAnchor.CASTER; }
+
     public ZoneSpec {
+        java.util.Objects.requireNonNull(anchor);
         if (key != null) Skill.checkId(key);
         if (!(shape instanceof AreaShape.Sphere || shape instanceof AreaShape.Cylinder || shape instanceof AreaShape.Box))
             throw new IllegalArgumentException("Zones require a sphere, cylinder or axis-aligned box");

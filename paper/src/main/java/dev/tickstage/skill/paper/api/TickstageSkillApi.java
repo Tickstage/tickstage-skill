@@ -22,7 +22,7 @@ public interface TickstageSkillApi {
     }
 
     /**
-     * Cast at level 1. Use a null target for self-targeted or aimed skills. ACCEPTED may begin a windup
+     * Cast at level 1. Use a null target for self-targeted, aimed or ground-point skills. ACCEPTED may begin a windup
      * and does not guarantee a hit. Never retry an uncertain resource transaction.
      */
     default Result cast(UUID caster, UUID target, String skillId) {

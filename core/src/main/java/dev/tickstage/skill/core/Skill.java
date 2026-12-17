@@ -1,6 +1,7 @@
 package dev.tickstage.skill.core;
 
 import dev.tickstage.skill.core.geometry.AreaShape;
+import dev.tickstage.skill.core.geometry.AreaAnchor;
 import dev.tickstage.skill.core.geometry.AreaTarget;
 import dev.tickstage.skill.core.motion.MotionSpec;
 import java.util.List;
@@ -10,7 +11,10 @@ import java.util.regex.Pattern;
 /** Immutable and shareable by casts, even across a registry reload. */
 public record Skill(String id, String name, double range, Preparation preparation, int cooldownTicks,
                     List<Action> release, Map<String, Double> cost, Target target, int recoveryTicks, int maxLevel) {
-    public enum Target { SELF, ENEMY, ALLY, AIM }
+    public enum Target { SELF, ENEMY, ALLY, AIM, POINT }
+
+    public boolean pointTarget() { return target == Target.POINT; }
+    public boolean needsNoEntity() { return aimTarget() || pointTarget(); }
 
     public boolean aimTarget() { return target == Target.AIM; }
     public boolean selfTarget() { return target == Target.SELF; }
@@ -81,6 +85,7 @@ public record Skill(String id, String name, double range, Preparation preparatio
         });
         release = new ReleasePlan(release);
         java.util.Objects.requireNonNull(target);
+        checkPoint(target, preparation.fx(), release);
         if (target == Target.AIM) {
             if (preparation.fx() != null && preparation.fx().at() == Action.Fx.Anchor.TARGET)
                 throw new IllegalArgumentException("Aimed preparation FX requires caster or origin");
@@ -106,6 +111,28 @@ public record Skill(String id, String name, double range, Preparation preparatio
         var contracts = new java.util.LinkedHashMap<String, ExtensionSignature>();
         steps(release, 0, contracts);
         return List.copyOf(contracts.values());
+    }
+
+    private static void checkPoint(Target target, Action.Fx preparation, List<Action> actions) {
+        boolean point = target == Target.POINT;
+        if (preparation != null) {
+            if (!point && preparation.at() == Action.Fx.Anchor.POINT)
+                throw new IllegalArgumentException("Preparation FX at point requires target: point");
+            if (point && preparation.at() == Action.Fx.Anchor.TARGET)
+                throw new IllegalArgumentException("Point preparation FX requires point, caster or origin");
+        }
+        boolean used = false;
+        for (var action : actions) {
+            boolean anchored = action instanceof Action.Area area && area.anchor() == AreaAnchor.POINT
+                    || action instanceof Action.Zone zone && zone.spec().anchor() == AreaAnchor.POINT
+                    || action instanceof Action.Fx fx && fx.at() == Action.Fx.Anchor.POINT;
+            if (anchored && !point) throw new IllegalArgumentException("at: point requires target: point");
+            used |= anchored;
+            if (!point || anchored || action instanceof Action.Delay) continue;
+            if (action instanceof Action.Fx fx && fx.at() != Action.Fx.Anchor.TARGET) continue;
+            throw new IllegalArgumentException("Point skills require area or zone at: point, delay or non-entity-targeted FX");
+        }
+        if (point && !used) throw new IllegalArgumentException("Point skill requires a release action at: point");
     }
 
     private static void checkOffsets(List<Action> actions) {

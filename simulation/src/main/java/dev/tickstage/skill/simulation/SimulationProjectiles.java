@@ -29,6 +29,25 @@ public final class SimulationProjectiles implements ProjectileWorld {
     public void clearObstacles() { obstacles.clear(); }
     public List<Trail> trails() { return List.copyOf(trails); }
 
+    /** Only the nearest collision counts. Hitting a wall cannot select terrain behind it. */
+    Optional<Vec3> surface(Vec3 from, Vec3 to) {
+        if (to.y() >= from.y()) return Optional.empty();
+        double first = Double.POSITIVE_INFINITY;
+        Vec3 hit = null;
+        Vec3 delta = to.subtract(from);
+        for (var box : obstacles) {
+            var contact = box.intersect(from, to);
+            if (contact.isEmpty() || contact.getAsDouble() > first) continue;
+            double fraction = contact.getAsDouble();
+            Vec3 location = from.add(delta.multiply(fraction));
+            boolean top = fraction > 0 && Math.abs(location.y() - box.max().y()) < 1e-8;
+            if (!top) hit = null;
+            else if (fraction < first) hit = new Vec3(location.x(), box.max().y(), location.z());
+            first = fraction;
+        }
+        return Optional.ofNullable(hit);
+    }
+
     boolean hasObstacles() { return !obstacles.isEmpty(); }
 
     boolean clearLine(Vec3 from, Vec3 to) {

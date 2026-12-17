@@ -390,12 +390,12 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
             sender.sendMessage("找不到施法者");
             return false;
         }
-        if (skill.aimTarget() && targetName != null) {
+        if (skill.needsNoEntity() && targetName != null) {
             sender.sendMessage("此技能按视线方向施放，请省略目标");
             return false;
         }
         LivingEntity target = targetName != null ? resolve(targetName) : switch (skill.target()) {
-            case AIM -> null;
+            case AIM, POINT -> null;
             case SELF -> caster;
             case ALLY -> combat.aimAlly(caster, skill.range());
             case ENEMY -> PaperCombatWorld.aim(caster, skill.range(), enemyCastersTargetPlayers);
@@ -404,7 +404,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
             sender.sendMessage("请瞄准或指定范围内的另一名队友");
             return false;
         }
-        if ((!skill.aimTarget() && target == null) || (target instanceof Player && skill.target() == Skill.Target.ENEMY && !sender.hasPermission(ADMIN))) {
+        if ((!skill.needsNoEntity() && target == null) || (target instanceof Player && skill.target() == Skill.Target.ENEMY && !sender.hasPermission(ADMIN))) {
             sender.sendMessage(enemyCastersTargetPlayers && caster instanceof org.bukkit.entity.Enemy
                     ? "没有可选的玩家目标" : "没有可选目标，请瞄准怪物");
             return false;
@@ -420,7 +420,9 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
             return false;
         boolean displayed = sender == caster && caster instanceof Player && feedback.show(actor, skill, result);
         if (boundInput && displayed) return result == CastResult.ACCEPTED;
-        if (result == CastResult.INVALID_TARGET && skill.aimTarget()) {
+        if (result == CastResult.INVALID_TARGET && skill.pointTarget()) {
+            sender.sendMessage("请瞄准范围内无遮挡的地面");
+        } else if (result == CastResult.INVALID_TARGET && skill.aimTarget()) {
             sender.sendMessage("无法按当前朝向施放，请调整方向或检查移动状态");
         } else if (result == CastResult.INVALID_TARGET && skill.allyTarget()) {
             sender.sendMessage("目标不在同一队伍、被遮挡或超出范围");

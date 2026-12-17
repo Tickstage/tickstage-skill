@@ -20,6 +20,11 @@ public interface AreaQuery {
         throw new UnsupportedOperationException("Missing directed area queries");
     }
 
+    /** Fixed point anchors have no actor at their center and use direction-independent shapes. */
+    default List<UUID> atPoint(UUID caster, GroundPoint point, AreaShape shape, int limit, boolean sight, AreaTarget target) {
+        throw new UnsupportedOperationException("Missing ground area queries");
+    }
+
     /** Existing hosts have no implicit allies. A host supporting parties must also implement allied(). */
     default List<UUID> allies(UUID caster, UUID center, UUID aim, AreaShape shape, int limit, boolean sight,
                               boolean includeSelf) {

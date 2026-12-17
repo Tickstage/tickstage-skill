@@ -3,6 +3,7 @@ package dev.tickstage.skill.core;
 import dev.tickstage.skill.core.status.StatusDefinition;
 import dev.tickstage.skill.core.projectile.ProjectileSpec;
 import dev.tickstage.skill.core.geometry.AreaShape;
+import dev.tickstage.skill.core.geometry.AreaAnchor;
 import dev.tickstage.skill.core.geometry.AreaTarget;
 import dev.tickstage.skill.core.zone.ZoneSpec;
 import dev.tickstage.skill.core.motion.MotionSpec;
@@ -49,7 +50,7 @@ public sealed interface Action {
     record Fx(String id, Anchor at, Asset asset) implements Action {
         /** Immutable, platform-supplied data. Never retain a live entity, world or player here. */
         public interface Asset { String id(); }
-        public enum Anchor { CASTER, TARGET, ORIGIN }
+        public enum Anchor { CASTER, TARGET, ORIGIN, POINT }
         public Fx(String id, Anchor at) { this(id, at, null); }
         public Fx(String id) { this(id, Anchor.TARGET); }
         public Fx {
@@ -97,14 +98,24 @@ public sealed interface Action {
         public Zone { Objects.requireNonNull(spec); }
     }
 
-    record Area(AreaShape shape, boolean atCaster, int limit, boolean sight, List<Action> effects,
+    record Area(AreaShape shape, AreaAnchor anchor, int limit, boolean sight, List<Action> effects,
                 AreaTarget target) implements Action {
         public Area(AreaShape shape, boolean atCaster, int limit, boolean sight, List<Action> effects) {
             this(shape, atCaster, limit, sight, effects, AreaTarget.ENEMIES);
         }
 
+        public Area(AreaShape shape, boolean atCaster, int limit, boolean sight, List<Action> effects, AreaTarget target) {
+            this(shape, atCaster ? AreaAnchor.CASTER : AreaAnchor.TARGET, limit, sight, effects, target);
+        }
+
+        public boolean atCaster() { return anchor == AreaAnchor.CASTER; }
+
         public Area {
             Objects.requireNonNull(shape);
+            Objects.requireNonNull(anchor);
+            if (anchor == AreaAnchor.POINT && !(shape instanceof AreaShape.Sphere
+                    || shape instanceof AreaShape.Cylinder || shape instanceof AreaShape.Box))
+                throw new IllegalArgumentException("Point areas require sphere, cylinder or box");
             if (limit < 1 || limit > 64) throw new IllegalArgumentException("Expected 1..64 targets");
             effects = immediate(effects, false);
             target.validate(effects);
@@ -148,6 +159,8 @@ public sealed interface Action {
         var copy = List.copyOf(effects);
         if (copy.isEmpty() || copy.size() > 16) throw new IllegalArgumentException("Expected 1..16 effects");
         for (Action effect : copy) {
+            if (effect instanceof Fx fx && fx.at == Fx.Anchor.POINT)
+                throw new IllegalArgumentException("Point FX must be a top-level action");
             if (launches && effect instanceof Projectile) continue;
             if (effect instanceof Motion motion && motion.spec().kind() != MotionSpec.Kind.DASH) continue;
             if (!(effect instanceof Extension || effect instanceof Heal || effect instanceof Branch || effect instanceof Fx || effect instanceof Damage || effect instanceof Resource || effect instanceof Status || effect instanceof RemoveStatus))

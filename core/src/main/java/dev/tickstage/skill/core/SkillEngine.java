@@ -13,6 +13,7 @@ import dev.tickstage.skill.core.resource.ResourcePool;
 import dev.tickstage.skill.core.resource.ResourcePort;
 import dev.tickstage.skill.core.zone.ZoneEngine;
 import dev.tickstage.skill.core.geometry.AreaTarget;
+import dev.tickstage.skill.core.geometry.GroundPoint;
 import dev.tickstage.skill.core.motion.MotionEngine;
 import dev.tickstage.skill.core.motion.MotionSpec;
 import dev.tickstage.skill.core.control.Control;
@@ -80,7 +81,7 @@ public final class SkillEngine implements AutoCloseable {
         };
         damage = Objects.requireNonNull(world.damagePipeline(attributes));
         motions = new MotionEngine(world.motionWorld());
-        zones = new ZoneEngine(world, zoneEffects(Power.BASE, AreaTarget.ENEMIES));
+        zones = new ZoneEngine(world, zoneEffects(Power.BASE, AreaTarget.ENEMIES, null));
         space = world.projectileWorld();
         flights = space == null ? null : new ProjectileEngine(space, this::projectileContact);
     }
@@ -156,7 +157,7 @@ public final class SkillEngine implements AutoCloseable {
             if (target != null && !caster.equals(target)) return CastResult.INVALID_TARGET;
             target = caster;
         }
-        if (skill.aimTarget()) {
+        if (skill.needsNoEntity()) {
             if (target != null) return CastResult.INVALID_TARGET;
         } else if (target == null || skill.allyTarget() && caster.equals(target)) return CastResult.INVALID_TARGET;
         if (cooldownRemaining(caster, skill.id()) > 0) return CastResult.COOLDOWN;
@@ -309,7 +310,12 @@ public final class SkillEngine implements AutoCloseable {
                 // Stop before final validation and payment. Removal callbacks can cancel the cast.
                 if (!preparing) cast.stopFx();
                 if (!cast.alive(cast.caster)) return CastResult.INVALID_CASTER;
-                if (cast.skill.aimTarget()) {
+                if (cast.skill.pointTarget()) {
+                    if (initial) cast.point = world.pickGround(cast.caster, cast.skill.range()).orElse(null);
+                    if (cast.point == null || !cast.running()
+                            || !initial && !world.canReachGround(cast.caster, cast.point, cast.skill.range()))
+                        return CastResult.INVALID_TARGET;
+                } else if (cast.skill.aimTarget()) {
                     if (!cast.captureAim()) return CastResult.INVALID_TARGET;
                     if (cast.claim.needsDash) {
                         if (rooted(cast.caster)) return CastResult.CONTROLLED;
@@ -459,6 +465,7 @@ public final class SkillEngine implements AutoCloseable {
         UUID preparationFx;
         Power power;
         Aim aim;
+        GroundPoint point;
         int index;
         int iteration;
         Set<UUID> excluded;
@@ -476,7 +483,8 @@ public final class SkillEngine implements AutoCloseable {
             var fx = skill.preparation().fx();
             UUID anchor = fx.at() == Action.Fx.Anchor.TARGET ? target : caster;
             try {
-                preparationFx = world.startPreparationFx(fx, caster, anchor);
+                preparationFx = fx.at() == Action.Fx.Anchor.POINT
+                        ? world.pointFx(fx, caster, point, true) : world.startPreparationFx(fx, caster, anchor);
                 if (!running()) stopFx();
             } catch (RuntimeException failure) {
                 report(caster, skill.id(), failure);
@@ -523,7 +531,8 @@ public final class SkillEngine implements AutoCloseable {
         }
 
         void execute() {
-            while (index < skill.release().size() && alive(caster) && (skill.aimTarget() || alive(target))) {
+            while (index < skill.release().size() && alive(caster) && (skill.needsNoEntity() || alive(target))) {
+                if (point != null && (!world.pointActive(caster, point) || !running())) return;
                 if (skill.allyTarget() && !canAssist()) return;
                 switch (skill.release().get(index)) {
                     case Action.Delay delay -> {
@@ -535,21 +544,24 @@ public final class SkillEngine implements AutoCloseable {
                     case Action.Zone zone -> {
                         claim.createZone();
                         var spec = zone.spec();
-                        if (power == Power.BASE && spec.target() == AreaTarget.ENEMIES)
+                        if (point != null)
+                            zones.createAt(caster, point, skill.id(), spec, zoneEffects(power, spec.target(), point));
+                        else if (power == Power.BASE && spec.target() == AreaTarget.ENEMIES)
                             zones.create(caster, target, skill.id(), spec);
-                        else zones.create(caster, target, skill.id(), spec, zoneEffects(power, spec.target()));
+                        else zones.create(caster, target, skill.id(), spec, zoneEffects(power, spec.target(), null));
                     }
                     case Action.Area area -> {
-                        UUID center = area.atCaster() ? caster : target;
-                        var targets = aim == null
-                                ? area.target().select(world.areas(), caster, center, target,
-                                        area.shape(), area.limit(), area.sight())
-                                : world.areas().aimed(caster, aim, area.shape(), area.limit(), area.sight(), area.target());
+                        UUID center = point != null || area.atCaster() ? caster : target;
+                        var query = world.areas();
+                        List<UUID> targets;
+                        if (point != null) targets = query.atPoint(caster, point, area.shape(), area.limit(), area.sight(), area.target());
+                        else if (aim != null) targets = query.aimed(caster, aim, area.shape(), area.limit(), area.sight(), area.target());
+                        else targets = area.target().select(query, caster, center, target, area.shape(), area.limit(), area.sight());
                         for (var victim : targets) {
                             if (!alive(caster)) return;
                             if (!alive(victim)) continue;
                             for (var effect : area.effects()) {
-                                immediate(effect, caster, center, victim, skill.id(), this, power, area.target());
+                                immediate(effect, caster, center, victim, skill.id(), this, power, area.target(), point);
                                 if (!alive(victim) || !alive(caster)) break;
                             }
                         }
@@ -618,18 +630,18 @@ public final class SkillEngine implements AutoCloseable {
                 if (rooted(caster) || !motions.startDash(caster, aim.direction(), move.spec())) return false;
             } else {
                 immediate(action, caster, from, current, skill.id(), this, power,
-                        skill.allyTarget() ? AreaTarget.ALLIES : null);
+                        skill.allyTarget() ? AreaTarget.ALLIES : null, point);
             }
-            return alive(caster) && (skill.aimTarget() || alive(current));
+            return alive(caster) && (skill.needsNoEntity() || alive(current));
         }
     }
 
     // Capture release power without retaining a completed Cast or its scheduled actions.
-    private ZoneEngine.Listener zoneEffects(Power power, AreaTarget selection) {
+    private ZoneEngine.Listener zoneEffects(Power power, AreaTarget selection, GroundPoint point) {
         return (zoneId, caster, target, center, skillId, effects) -> {
             for (var effect : effects) {
                 if (!zones.current(zoneId) || !world.active(caster) || !world.active(target)) break;
-                immediate(effect, caster, center, target, skillId, null, power, selection);
+                immediate(effect, caster, center, target, skillId, null, power, selection, point);
             }
         };
     }
@@ -653,13 +665,13 @@ public final class SkillEngine implements AutoCloseable {
         flights.launch(owner, primary, origin, direction, shot.spec(), (source, victim) -> {
             for (var effect : shot.onHit()) {
                 if (closed || !world.active(source) || !world.active(victim)) break;
-                immediate(effect, source, source, victim, skillId, null, power, null);
+                immediate(effect, source, source, victim, skillId, null, power, null, null);
             }
         });
     }
 
     private void immediate(Action action, UUID caster, UUID from, UUID target, String id, Cast parent,
-                           Power power, AreaTarget selection) {
+                           Power power, AreaTarget selection, GroundPoint point) {
         boolean friendly = selection == AreaTarget.ALLIES || selection == AreaTarget.PARTY;
         if (friendly && !selection.permits(world.areas(), caster, target)) return;
         switch (action) {
@@ -668,7 +680,7 @@ public final class SkillEngine implements AutoCloseable {
                 for (Action effect : taken ? branch.thenActions() : branch.elseActions()) {
                     if (closed || !world.active(caster) || !world.active(target)) break;
                     if (parent != null && !parent.running()) break;
-                    immediate(effect, caster, from, target, id, parent, power, selection);
+                    immediate(effect, caster, from, target, id, parent, power, selection, point);
                 }
             }
             case Action.Damage hit -> {
@@ -682,7 +694,7 @@ public final class SkillEngine implements AutoCloseable {
                 for (var effect : hit.onDamage()) {
                     if (closed || !world.active(caster) || !world.active(target)) break;
                     if (parent != null && !parent.running()) break;
-                    immediate(effect, caster, from, target, id, parent, power, selection);
+                    immediate(effect, caster, from, target, id, parent, power, selection, point);
                 }
             }
             case Action.Extension actionExtension -> {
@@ -696,7 +708,7 @@ public final class SkillEngine implements AutoCloseable {
                     }
                     if (closed || !world.active(caster) || !world.active(target) || parent != null && !parent.running()) return;
                     world.extension(new ExtensionCall(signature, caster, from, target, id, now, power.level,
-                            power.scale, args, actionExtension.options()));
+                            power.scale, args, actionExtension.options(), point));
                 } catch (RuntimeException error) {
                     report(caster, id, error);
                 }
@@ -718,10 +730,16 @@ public final class SkillEngine implements AutoCloseable {
             case Action.RemoveStatus s -> statuses.remove(caster, s.self() ? caster : target, s.id());
             case Action.Fx fx -> {
                 try {
+                    if (point != null && (fx.at() == Action.Fx.Anchor.POINT
+                            || fx.at() == Action.Fx.Anchor.ORIGIN && target != null)) {
+                        world.pointFx(fx, caster, point, false);
+                        return;
+                    }
                     UUID anchor = switch (fx.at()) {
                         case CASTER -> caster;
                         case TARGET -> target;
                         case ORIGIN -> from;
+                        case POINT -> throw new IllegalStateException("Point FX requires a ground anchor");
                     };
                     world.fx(fx, from, anchor);
                 } catch (RuntimeException error) {

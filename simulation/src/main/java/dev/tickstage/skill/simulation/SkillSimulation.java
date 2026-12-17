@@ -1,6 +1,8 @@
 package dev.tickstage.skill.simulation;
 
 import dev.tickstage.skill.core.CombatWorld;
+import dev.tickstage.skill.core.Action;
+import dev.tickstage.skill.core.geometry.GroundPoint;
 import dev.tickstage.skill.core.DamageRequest;
 import dev.tickstage.skill.core.DamageResult;
 import dev.tickstage.skill.core.SkillEngine;
@@ -31,6 +33,7 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
     public record Hit(long tick, DamageRequest request, double healthLost) {}
     public record Heal(long tick, UUID source, UUID recipient, double requested, double restored) {}
     public record Fx(long tick, String id, UUID from, UUID target) {}
+    public record PointFx(long tick, String id, UUID caster, GroundPoint point, boolean hold) {}
     public record Failure(long tick, UUID caster, String skillId, RuntimeException cause) {}
 
     private static double distanceSquared(Vec3 a, Vec3 b) {
@@ -96,6 +99,9 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
     private final List<Hit> hits = new ArrayList<>();
     private final List<Heal> heals = new ArrayList<>();
     private final List<Fx> effects = new ArrayList<>();
+    private final List<PointFx> pointEffects = new ArrayList<>();
+    private static final UUID WORLD = new UUID(1, 0);
+    private boolean groundLoaded = true;
     private final List<Failure> errors = new ArrayList<>();
     private long nextId;
     private record Handler(ExtensionSignature signature, Consumer<ExtensionCall> callback) {}
@@ -216,6 +222,39 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
     public boolean active(UUID id) {
         Actor actor = actors.get(id);
         return actor != null && actor.health > 0;
+    }
+
+    /** In this single-world simulation the ground is made of the projectile obstacles. */
+    public void setGroundLoaded(boolean loaded) { groundLoaded = loaded; }
+
+    public List<PointFx> pointEffects() { return List.copyOf(pointEffects); }
+
+    @Override public Optional<GroundPoint> pickGround(UUID caster, double range) {
+        if (!groundLoaded || !active(caster)) return Optional.empty();
+        Vec3 origin = point(caster), direction = facing(caster);
+        float yaw = (float) Math.toDegrees(Math.atan2(-direction.x(), direction.z()));
+        return projectileWorld.surface(origin, origin.add(direction.multiply(range)))
+                .map(hit -> new GroundPoint(WORLD, hit, yaw));
+    }
+
+    @Override public boolean pointActive(UUID caster, GroundPoint point) {
+        return groundLoaded && WORLD.equals(point.world()) && active(caster);
+    }
+
+    @Override public boolean canReachGround(UUID caster, GroundPoint point, double range) {
+        if (!pointActive(caster, point)) return false;
+        var origin = point(caster);
+        var delta = point.position().subtract(origin);
+        double length = delta.length();
+        if (length <= 0 || length > range + 1e-8) return false;
+        return projectileWorld.surface(origin, origin.add(delta.multiply(1 + 1e-6 / length)))
+                .filter(hit -> hit.subtract(point.position()).length() < 1e-7).isPresent();
+    }
+
+    @Override public UUID pointFx(Action.Fx effect, UUID caster, GroundPoint point, boolean hold) {
+        if (pointActive(caster, point))
+            pointEffects.add(new PointFx(engine.currentTick(), effect.id(), caster, point, hold));
+        return null;
     }
 
     public SimulationProjectiles projectileWorld() { return projectileWorld; }

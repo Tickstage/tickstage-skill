@@ -4,6 +4,8 @@ import dev.tickstage.skill.core.Action;
 import dev.tickstage.skill.core.CombatWorld;
 import dev.tickstage.skill.core.Skill;
 import dev.tickstage.skill.core.geometry.AreaTarget;
+import dev.tickstage.skill.core.geometry.AreaAnchor;
+import dev.tickstage.skill.core.geometry.GroundPoint;
 
 import java.util.Comparator;
 import java.util.HashMap;
@@ -49,7 +51,8 @@ public final class ZoneEngine implements AutoCloseable {
     public boolean current(long id) { return active.containsKey(id); }
 
     public boolean has(UUID caster, String key) {
-        return named.containsKey(new Key(caster, key));
+        var zone = named.get(new Key(caster, key));
+        return zone != null && (zone.point == null || zone.anchored());
     }
 
     public boolean friendly(UUID caster, String key) {
@@ -81,10 +84,20 @@ public final class ZoneEngine implements AutoCloseable {
 
     /** A released zone can retain an immutable snapshot of its source through this callback. */
     public long create(UUID caster, UUID primary, String skillId, ZoneSpec spec, Listener effects) {
+        if (spec.anchor() == AreaAnchor.POINT) throw new IllegalArgumentException("Ground point required");
+        return create(caster, spec.atCaster() ? caster : Objects.requireNonNull(primary), null, skillId, spec, effects);
+    }
+
+    /** The caster is the source actor for callbacks. Spatial queries always use the fixed point. */
+    public long createAt(UUID caster, GroundPoint point, String skillId, ZoneSpec spec, Listener effects) {
+        if (spec.anchor() != AreaAnchor.POINT) throw new IllegalArgumentException("Expected at: point");
+        return create(caster, caster, Objects.requireNonNull(point), skillId, spec, effects);
+    }
+
+    private long create(UUID caster, UUID center, GroundPoint point, String skillId, ZoneSpec spec, Listener effects) {
         if (closed || dispatching) return 0;
         Skill.checkId(skillId);
-        UUID center = spec.atCaster() ? caster : Objects.requireNonNull(primary);
-        Zone zone = new Zone(++lastId, Objects.requireNonNull(caster), center, skillId, spec, Objects.requireNonNull(effects));
+        Zone zone = new Zone(++lastId, Objects.requireNonNull(caster), center, point, skillId, spec, Objects.requireNonNull(effects));
         active.put(zone.id, zone);
         // Route reentrant cancellation to the new zone, but retain its predecessor until creation succeeds.
         Zone previous = zone.key == null ? null : named.put(zone.key, zone);
@@ -172,6 +185,7 @@ public final class ZoneEngine implements AutoCloseable {
     private final class Zone {
         final long id, started, expires;
         final UUID caster, center;
+        final GroundPoint point;
         final String skillId;
         final Key key;
         final ZoneSpec spec;
@@ -179,11 +193,12 @@ public final class ZoneEngine implements AutoCloseable {
         final Set<UUID> members = new LinkedHashSet<>();
         long due;
 
-        Zone(long id, UUID caster, UUID center, String skillId, ZoneSpec spec, Listener effects) {
+        Zone(long id, UUID caster, UUID center, GroundPoint point, String skillId, ZoneSpec spec, Listener effects) {
             this.effects = effects;
             this.id = id;
             this.caster = caster;
             this.center = center;
+            this.point = point;
             this.skillId = skillId;
             this.spec = spec;
             this.key = spec.key() == null ? null : new Key(caster, spec.key());
@@ -193,7 +208,8 @@ public final class ZoneEngine implements AutoCloseable {
 
         boolean anchored() {
             if (!current(id)) return false;
-            if (!world.active(caster) || !current(id) || (!center.equals(caster) && !world.active(center)))
+            if (!world.active(caster) || !current(id) || (!center.equals(caster) && !world.active(center))
+                    || (point != null && !world.pointActive(caster, point)))
                 cancel(id);
             return current(id);
         }
@@ -203,7 +219,9 @@ public final class ZoneEngine implements AutoCloseable {
             var query = world.areas();
             if (!current(id)) return;
             // All allowed shapes are direction-independent. Do not retain a discarded primary.
-            var candidates = spec.target().select(query, caster, center, center, spec.shape(), spec.limit(), spec.sight());
+            var candidates = point == null
+                    ? spec.target().select(query, caster, center, center, spec.shape(), spec.limit(), spec.sight())
+                    : query.atPoint(caster, point, spec.shape(), spec.limit(), spec.sight(), spec.target());
             if (!current(id)) return;
             var next = new LinkedHashSet<UUID>();
             for (UUID target : candidates) {
