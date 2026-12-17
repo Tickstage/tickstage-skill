@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { chainLightning, frostCircle, galeStep, healingCircle, healingTouch, spreadShot, swordRain, windSlash } from "../examples/skills.ts";
@@ -468,7 +468,7 @@ test("the Java checker loads a generated pack and rejects a missing shared fragm
   assert.doesNotMatch(broken.stdout, /OK pack /);
 });
 
-test("Emberblade links with the built-in Paper configuration and no external actions", t => {
+test("Emberblade links with the built-in Paper configuration and no external actions", async t => {
   const base = mkdtempSync(join(tmpdir(), "emberblade-cli-"));
   t.after(() => rmSync(base, { recursive: true, force: true }));
   const root = join(base, "pack");
@@ -483,6 +483,21 @@ test("Emberblade links with the built-in Paper configuration and no external act
   assert.match(run.stdout, /OK passives 1 /);
   assert.match(run.stdout, /OK bindings 6 /);
   assert.doesNotMatch(run.stdout, /未核对/);
+
+  const simulation = fileURLToPath(new URL("../../simulation/target/", import.meta.url));
+  const testClasses = join(simulation, "test-classes");
+  const classes = join(simulation, "classes");
+  const probe = "dev.tickstage.skill.simulation.EmberbladeProbe";
+  const built = existsSync(join(testClasses, probe.replaceAll(".", "/") + ".class"))
+    && existsSync(join(classes, "dev/tickstage/skill/simulation/SkillSimulation.class"));
+  await t.test("play two charge cycles and detach during a combo", {
+    skip: built ? false : "Build with mvn -o -pl simulation -am package to include the gameplay probe",
+  }, () => {
+    const classpath = [jar, testClasses, classes].join(delimiter);
+    const play = spawnSync("java", ["-cp", classpath, probe, root], { encoding: "utf8" });
+    assert.equal(play.status, 0, play.stderr);
+    assert.match(play.stdout, /OK Emberblade simulation/);
+  });
 });
 
 test("SDK factories and --actions agree on required names and empty signatures", t => {
