@@ -137,11 +137,17 @@ export interface Combo {
 export type InputBinding = {
   trigger: "right_click" | "left_click" | "sneak_right_click" | "sneak_left_click" | "swap_hand";
   material: string;
-  cancel?: boolean;
 } & (
+  | { cancel?: boolean; buffer?: never }
+  | {
+      cancel: true;
+      /** Accept input during the last 1..10 ticks of recovery. */
+      buffer: Duration;
+    }
+) & (
   | { skill: string; combo?: never; action?: never }
   | { combo: string; skill?: never; action?: never }
-  | { action: "release" | "interrupt"; skill?: never; combo?: never }
+  | { action: "release" | "interrupt"; skill?: never; combo?: never; buffer?: never }
 );
 
 export type Control = "root" | "stun" | "silence" | "block_projectiles" | "reflect_projectiles";

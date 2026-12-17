@@ -131,9 +131,9 @@ test("the Java checker links generated skills, statuses, resources, passives, co
   const combo = defineCombo({ id: "blade:pair", steps: [comboStep("move", "1.5s"), comboStep("drain")] });
   write("combos/pair.yml", serialize(combo));
   const bindings = defineBindings([
-    { trigger: "right_click", material: "stick", combo: combo.id, cancel: true },
+    { trigger: "right_click", material: "stick", combo: combo.id, cancel: true, buffer: "0.5s" },
     { trigger: "swap_hand", material: "BLAZE_ROD", skill: "ward" },
-    { trigger: "right_click", material: "BOW", skill: shot.id },
+    { trigger: "right_click", material: "BOW", skill: shot.id, cancel: true, buffer: "1t" },
     { trigger: "left_click", material: "BOW", action: "release", cancel: true },
     { trigger: "swap_hand", material: "BOW", action: "interrupt" },
   ]);
@@ -154,12 +154,17 @@ test("the Java checker links generated skills, statuses, resources, passives, co
     assert.match(rejected.stderr, /passives\.yml:.*\$\[0\]\.skill/);
     assert.match(rejected.stderr, reason);
   }
-  for (const invalid of [{ skill: shot.id, action: "release" }, { action: "cancel" }]) {
+  for (const invalid of [
+    { skill: shot.id, action: "release" }, { action: "cancel" },
+    { skill: shot.id, buffer: "1t" }, { skill: shot.id, buffer: "11t", cancel: true },
+    { action: "interrupt", buffer: "1t", cancel: true },
+  ]) {
     const badFile = write("invalid-binding.yml", JSON.stringify([{ trigger: "left_click", material: "BOW", ...invalid }]));
     const rejected = check("--bindings", badFile, ...files);
     assert.equal(rejected.status, 1);
     assert.match(rejected.stderr, /invalid-binding\.yml:.*\$\[0\]/);
-    assert.match(rejected.stderr, "skill" in invalid ? /exactly one/ : /\.action:/);
+    if ("buffer" in invalid) assert.match(rejected.stderr, /\.buffer:/);
+    else assert.match(rejected.stderr, "skill" in invalid ? /exactly one/ : /\.action:/);
   }
   const unsafe = [
     damage(1), knockback(1), pull(1), resource({ id: "mana", target: "target", consume: 1 }),

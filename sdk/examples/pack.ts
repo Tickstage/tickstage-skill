@@ -13,7 +13,7 @@ const files = compilePack({
   fragments: [{ id: "storm:impact", effects: [fx("lightning_arc"), damage("2 + caster.attack", "magic")] }],
   skills: [
     {
-      id: "storm:spark", name: "引雷", cost: { mana: 5 }, cooldown: "1s",
+      id: "storm:spark", name: "引雷", cost: { mana: 5 }, cooldown: "1s", recovery: { duration: "6t" },
       release: [use("storm:impact"), status("storm:mark")],
     },
     {
@@ -23,7 +23,7 @@ const files = compilePack({
   ],
   combos: [{ id: "storm:pair", steps: [comboStep("storm:spark", "1.5s"), comboStep("storm:burst")] }],
   passives: [{ id: "storm:counter", trigger: "damaged", skill: "storm:spark" }],
-  bindings: [{ trigger: "right_click", material: "BLAZE_ROD", combo: "storm:pair", cancel: true }],
+  bindings: [{ trigger: "right_click", material: "BLAZE_ROD", combo: "storm:pair", cancel: true, buffer: "4t" }],
 });
 
 const root = resolve(output);

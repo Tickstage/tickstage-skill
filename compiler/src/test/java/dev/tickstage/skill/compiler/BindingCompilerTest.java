@@ -2,6 +2,7 @@ package dev.tickstage.skill.compiler;
 
 import dev.tickstage.skill.compiler.BindingCompiler.Binding;
 import dev.tickstage.skill.compiler.BindingCompiler.Input;
+import dev.tickstage.skill.compiler.BindingCompiler.Operation;
 import dev.tickstage.skill.compiler.BindingCompiler.Trigger;
 import org.junit.jupiter.api.Test;
 
@@ -82,6 +83,51 @@ class BindingCompilerTest {
         for (String invalid : List.of("stop", "null", "interrupt, skill: arc", "release, combo: storm:pair")) {
             assertThrows(IllegalArgumentException.class, () -> compileBoth(start + invalid + "}"));
         }
+    }
+
+    @Test void bufferAcceptsWholeTicksForSkillsAndCombosInBothCompilers() {
+        var input = new Input(Trigger.SWAP_HAND, "STICK");
+        for (String reference : List.of("skill: arc", "combo: storm:pair")) {
+            String head = "- {trigger: swap_hand, material: stick, " + reference + ", cancel: true";
+            assertEquals(0, compileBoth(head + "}").get(input).bufferTicks());
+            Map.of("1t", 1, "10t", 10, "0.05s", 1, "0.5s", 10, "0.005m", 6).forEach((duration, ticks) -> {
+                String yaml = head + ", buffer: " + duration + "}";
+                var binding = compileBoth(yaml).get(input);
+                assertEquals(ticks, binding.bufferTicks());
+                assertTrue(binding.cancel());
+                assertEquals(reference.startsWith("combo"), binding.combo());
+                assertEquals(binding, new BindingCompiler().compileOffline("bindings.yml", yaml,
+                        Set.of("arc"), Set.of("storm:pair")).get(input));
+            });
+        }
+    }
+
+    @Test void rejectsInvalidBuffersAtTheDurationField() {
+        String head = "- {trigger: right_click, material: STICK, ";
+        for (String duration : List.of("0t", "-1t", "11t", "1.5t", "0.01s", "0.50000000000000001s",
+                "0.01m", "5", "null", "true", "{}", "1t, buffer: 2t")) {
+            var error = assertThrows(IllegalArgumentException.class,
+                    () -> compileBoth(head + "skill: arc, cancel: true, buffer: " + duration + "}"), duration);
+            assertTrue(error.getMessage().contains("$[0].buffer:"), error.getMessage());
+        }
+        for (String fields : List.of("skill: arc", "combo: storm:pair", "skill: arc, cancel: false",
+                "combo: storm:pair, cancel: false", "action: interrupt, cancel: true", "action: release, cancel: true")) {
+            var error = assertThrows(IllegalArgumentException.class,
+                    () -> compileBoth(head + fields + ", buffer: 1t}"), fields);
+            assertTrue(error.getMessage().contains("$[0].buffer:"), error.getMessage());
+            assertTrue(error.getMessage().contains(fields.startsWith("action") ? "skill or combo" : "cancel: true"));
+        }
+    }
+
+    @Test void bindingConstructorsPreserveLegacyDefaultsAndEnforceBufferInvariants() {
+        assertEquals(new Binding("arc", false, Operation.SKILL, 0), new Binding("arc", false));
+        assertEquals(new Binding("storm:pair", true, Operation.COMBO, 0), new Binding("storm:pair", true, true));
+        assertEquals(new Binding(null, true, Operation.RELEASE, 0), new Binding(null, true, Operation.RELEASE));
+        assertThrows(IllegalArgumentException.class, () -> new Binding("arc", true, Operation.SKILL, -1));
+        assertThrows(IllegalArgumentException.class, () -> new Binding("arc", true, Operation.SKILL, 11));
+        assertThrows(IllegalArgumentException.class, () -> new Binding("arc", false, Operation.SKILL, 1));
+        assertThrows(IllegalArgumentException.class, () -> new Binding(null, true, Operation.INTERRUPT, 1));
+        assertThrows(IllegalArgumentException.class, () -> new Binding(null, true, Operation.RELEASE, 1));
     }
 
     @Test void referencesAreExclusiveAndTyped() {

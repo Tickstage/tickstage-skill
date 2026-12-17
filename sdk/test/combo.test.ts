@@ -61,7 +61,39 @@ test("raw inputs must choose one binding kind and a supported control action", (
   }
 });
 
+test("buffered skill and combo bindings accept exact durations from one to ten ticks", () => {
+  const bindings = [
+    { trigger: "right_click", material: "BOW", skill: "shot", cancel: true, buffer: "1t" },
+    { trigger: "left_click", material: "BOW", combo: "arc", cancel: true, buffer: "0.5s" },
+    { trigger: "swap_hand", material: "BOW", combo: "arc", cancel: true, buffer: "0.005m" },
+  ] as const;
+  assert.deepEqual(JSON.parse(serializeBindings(bindings)), bindings);
+});
+
+test("raw buffer inputs require cancellation and a skill or combo", () => {
+  const base = { trigger: "right_click", material: "BOW", buffer: "10t" } as const;
+  for (const extra of [{ skill: "shot" }, { combo: "arc", cancel: false }, { skill: "shot", cancel: "true" }]) {
+    assert.throws(() => serializeBindings([{ ...base, ...extra } as unknown as InputBinding]), /cancel: true/);
+  }
+  for (const action of ["interrupt", "release"]) {
+    assert.throws(() => defineBindings([{ ...base, action, cancel: true } as unknown as InputBinding]), /skill or combo/);
+  }
+  for (const buffer of [undefined, null, 1, ["1t"], "0t", "11t", "0.51s", "0.001m", "-1t", "0.5t", "1e-1s"]) {
+    assert.throws(() => serializeBindings([{ ...base, skill: "shot", cancel: true, buffer } as InputBinding]),
+      /duration|whole ticks/);
+  }
+});
+
 function invalidTypes() {
+  const base = { trigger: "right_click", material: "BOW", buffer: "3t" } as const;
+  // @ts-expect-error a buffer requires explicit cancellation
+  defineBindings([{ ...base, skill: "shot" }]);
+  // @ts-expect-error a buffered combo cannot preserve vanilla input
+  defineBindings([{ ...base, combo: "arc", cancel: false }]);
+  // @ts-expect-error control actions cannot be buffered
+  defineBindings([{ ...base, action: "release", cancel: true }]);
+  // @ts-expect-error buffer requires a time unit
+  defineBindings([{ ...base, skill: "shot", cancel: true, buffer: 3 }]);
   // @ts-expect-error a control action cannot also start a skill
   defineBindings([{ trigger: "right_click", material: "BOW", skill: "shot", action: "release" }]);
   // @ts-expect-error a control action cannot advance a combo

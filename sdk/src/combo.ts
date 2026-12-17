@@ -33,6 +33,12 @@ export function defineBindings(bindings: readonly InputBinding[]): readonly Inpu
       if (typeof id !== "string") throw new RangeError("Expected a binding identifier");
       identifier(id);
     }
+    if (Object.hasOwn(binding, "buffer")) {
+      if (choices[0] === "action") throw new RangeError("Buffer requires a skill or combo binding");
+      if (binding.cancel !== true) throw new RangeError("Buffer requires cancel: true");
+      if (typeof binding.buffer !== "string") throw new RangeError("Expected a buffer duration");
+      checkDuration(binding.buffer, 10);
+    }
     const key = binding.trigger + " " + binding.material.toUpperCase();
     if (seen.has(key)) throw new RangeError("Duplicate binding " + key);
     seen.add(key);

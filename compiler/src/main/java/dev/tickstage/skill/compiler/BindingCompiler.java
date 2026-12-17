@@ -1,5 +1,6 @@
 package dev.tickstage.skill.compiler;
 
+import dev.tickstage.skill.core.RecoveryBuffer;
 import org.yaml.snakeyaml.nodes.SequenceNode;
 import org.yaml.snakeyaml.nodes.Tag;
 
@@ -18,7 +19,15 @@ public final class BindingCompiler {
     public record Input(Trigger trigger, String material) {}
     public enum Operation { SKILL, COMBO, RELEASE, INTERRUPT }
     /** Only SKILL and COMBO have an ID. Other operations target the current cast. */
-    public record Binding(String skill, boolean cancel, Operation operation) {
+    public record Binding(String skill, boolean cancel, Operation operation, int bufferTicks) {
+        public Binding {
+            if (bufferTicks < 0 || bufferTicks > RecoveryBuffer.MAX_TICKS) throw new IllegalArgumentException("buffer must be 1.." + RecoveryBuffer.MAX_TICKS + " ticks when set");
+            if (bufferTicks > 0 && operation != Operation.SKILL && operation != Operation.COMBO)
+                throw new IllegalArgumentException("buffer is only allowed for skill or combo");
+            if (bufferTicks > 0 && !cancel) throw new IllegalArgumentException("buffer requires cancel: true");
+        }
+
+        public Binding(String skill, boolean cancel, Operation operation) { this(skill, cancel, operation, 0); }
         public Binding(String skill, boolean cancel) { this(skill, cancel, Operation.SKILL); }
         public Binding(String skill, boolean cancel, boolean combo) {
             this(skill, cancel, combo ? Operation.COMBO : Operation.SKILL);
@@ -48,7 +57,7 @@ public final class BindingCompiler {
 
         var result = new HashMap<Input, Binding>();
         for (var entry : root.sequence(256)) {
-            var fields = entry.fields("trigger", "material", "skill", "combo", "action", "cancel");
+            var fields = entry.fields("trigger", "material", "skill", "combo", "action", "cancel", "buffer");
             var trigger = fields.require("trigger");
             Trigger type = switch (trigger.string()) {
                 case "right_click" -> Trigger.RIGHT_CLICK;
@@ -85,9 +94,19 @@ public final class BindingCompiler {
             }
             boolean cancel = fields.get("cancel") != null && fields.get("cancel").bool();
             var input = new Input(type, material);
-            if (result.putIfAbsent(input, new Binding(id, cancel, operation)) != null)
+            if (result.putIfAbsent(input, binding(id, cancel, operation, fields.get("buffer"))) != null)
                 throw entry.error("duplicate binding: " + trigger.string() + " " + material);
         }
         return Map.copyOf(result);
+    }
+
+    private static Binding binding(String id, boolean cancel, Operation operation, YamlValue buffer) {
+        if (buffer == null) return new Binding(id, cancel, operation);
+        int ticks = SkillCompiler.ticks(buffer, 1);
+        try {
+            return new Binding(id, cancel, operation, ticks);
+        } catch (IllegalArgumentException error) {
+            throw buffer.error(error.getMessage());
+        }
     }
 }
