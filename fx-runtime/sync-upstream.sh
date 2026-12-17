@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 从已固定的 Tickstage 提交同步播放器源码和测试样本。不会替换本模块的门面或改编测试。
+# 从已固定的 Tickstage 提交同步格式、播放器源码和测试样本。不会替换本模块的门面或改编测试。
 set -euo pipefail
 if [[ $# != 1 ]]; then
     echo "用法: $0 <Tickstage 本地仓库>" >&2
@@ -26,11 +26,14 @@ copy_blob() {
     read_upstream cat-file blob "$commit:$input" > "$output"
 }
 
-for file in format/{Issue,Op,ParticleKind,Playback,PlaybackException,PlaybackParser,Transform}.java \
-            runtime/{Anchor,AnchorPose,EffectInstance,EndReason,FxBackend,InstanceManager,PlayOptions}.java \
+for file in format/{Issue,Op,ParticleKind,Playback,PlaybackException,PlaybackParser,Transform}.java; do
+    copy_blob "delivery/plugin/$source_dir/$file" "../fx-format/$source_dir/$file"
+done
+for file in runtime/{Anchor,AnchorPose,EffectInstance,EndReason,FxBackend,InstanceManager,PlayOptions}.java \
             bukkit/{BukkitBackend,EffectRegistry,EntityAnchor}.java; do
     copy_blob "delivery/plugin/$source_dir/$file" "$source_dir/$file"
 done
+copy_blob LICENSE-MIT ../fx-format/src/main/resources/META-INF/LICENSE-TickstageFX.txt
 copy_blob LICENSE-MIT src/main/resources/META-INF/LICENSE-TickstageFX.txt
 for fixture in valid/minimal.fxp.json invalid/op_order.fxp.json; do
     copy_blob "delivery/fixtures/playback/$fixture" "src/test/resources/playback/$fixture"
