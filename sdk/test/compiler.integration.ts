@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { emberblade } from "../examples/emberblade-pack.ts";
+import { previewHtml, previewSkill } from "../src/preview.ts";
 import { chainLightning, frostCircle, galeStep, healingCircle, healingTouch, spreadShot, swordRain, windSlash } from "../examples/skills.ts";
 import {
   area, at, balance, call, chain, comboStep, compare, damage, dash, defineBindings, defineCombo, defineFragment, definePassives,
@@ -658,4 +660,67 @@ test("the Java checker links both classes and rejects incompatible bindings and 
   const incompatible = check();
   assert.equal(incompatible.status, 1, incompatible.stdout);
   assert.match(incompatible.stderr, /emberblade:assault/);
+});
+
+const previewJar = fileURLToPath(new URL("../../preview/target/skill-preview.jar", import.meta.url));
+
+test("Java preview records charge, release, damage and resource changes", async () => {
+  assert.ok(existsSync(previewJar), "Build the preview tool with mvn -o -pl preview -am package first");
+  const replay = await previewSkill(emberblade, {
+    skill: "emberblade:flare", ticks: 24, release: 15, distance: 3, targets: 1, seed: -42,
+    caster: { attack: 6, crit_chance: 0 }, target: { armor: 4 }, resources: { "emberblade:heat": 50 },
+  });
+  assert.equal(replay.schema, "tickstage-skill-preview/v1");
+  assert.equal(replay.skill.target, "aim");
+  assert.equal(replay.frames.length, 25);
+  assert.equal(replay.frames[5].phase, "charge");
+  assert.equal(replay.frames[14].resources["emberblade:heat"], 50);
+  assert.equal(replay.frames[15].resources["emberblade:heat"], 20);
+  assert.ok(replay.events.some(event => event.type === "hit" && event.actual === 6));
+  const cancelled = await previewSkill(emberblade, {
+    skill: "emberblade:flare", jar: previewJar, ticks: 30, interrupt: 5, mode: "internal",
+    resources: { "emberblade:heat": 50 },
+  });
+  assert.equal(cancelled.mode, "internal");
+  assert.equal(cancelled.frames[30].resources["emberblade:heat"], 50);
+  assert.ok(cancelled.events.some(event => event.type === "interrupt"));
+  assert.ok(!cancelled.events.some(event => event.type === "hit"));
+});
+
+test("Java preview accepts literal paths, propagates stderr and removes temporary packs", async t => {
+  const root = mkdtempSync(join(tmpdir(), "preview SDK & files-"));
+  const original = process.env.TMPDIR;
+  t.after(() => {
+    if (original === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = original;
+    rmSync(root, { recursive: true, force: true });
+  });
+  process.env.TMPDIR = root;
+  const effects = join(root, "Studio exports");
+  mkdirSync(effects);
+  copyFileSync(new URL("../../fx-runtime/src/test/resources/playback/valid/minimal.fxp.json", import.meta.url),
+    join(effects, "fixture.fxp.json"));
+  const pack = { skills: [{ id: "show", release: [fx("fixture")] }] };
+  const options = { skill: "show", effects, packSha1: "0".repeat(40), ticks: 24 };
+  const html = await previewHtml(pack, options);
+  assert.match(html, /<!doctype html>/i);
+  assert.match(html, /tickstage-skill-preview\/v1/);
+  assert.ok(!html.includes("__TICKSTAGE_TRACE__"));
+  await assert.rejects(previewSkill(pack, { ...options, packSha1: "1".repeat(40) }),
+    (err: Error & { stderr?: string }) => !!err.stderr?.includes("version_mismatch"));
+  assert.deepEqual(readdirSync(root), ["Studio exports"]);
+});
+
+test("the HTML example writes one new replay and refuses to replace it", t => {
+  const root = mkdtempSync(join(tmpdir(), "preview-example-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const output = join(root, "preview.html");
+  const script = fileURLToPath(new URL("../examples/preview.ts", import.meta.url));
+  const run = () => spawnSync(process.execPath, [script, output], { cwd: root, encoding: "utf8" });
+  const created = run();
+  assert.equal(created.status, 0, created.stderr);
+  assert.match(readFileSync(output, "utf8"), /emberblade:cleave/);
+  writeFileSync(output, "keep");
+  assert.notEqual(run().status, 0);
+  assert.equal(readFileSync(output, "utf8"), "keep");
 });

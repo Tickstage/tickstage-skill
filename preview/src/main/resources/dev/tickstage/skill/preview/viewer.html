@@ -110,7 +110,7 @@ canvas{display:block;width:100%;height:100%}
 select{border:1px solid #314259;border-radius:6px;background:#101e30;font-size:12px;padding:5px 7px;color:#b6c8dd}
 #events{overflow:auto;overscroll-behavior:contain;flex:1}
 *{scrollbar-width:thin;scrollbar-color:#324963 transparent}
-.event{width:100%;display:grid;grid-template-columns:36px 26px minmax(0,1fr) auto;gap:10px;border-radius:0;text-align:left;padding:10px 14px;border-left:3px solid transparent;border-bottom:1px solid #1c2a3d}
+.event{content-visibility:auto;contain-intrinsic-block-size:56px;width:100%;display:grid;grid-template-columns:36px 26px minmax(0,1fr) auto;gap:10px;border-radius:0;text-align:left;padding:10px 14px;border-left:3px solid transparent;border-bottom:1px solid #1c2a3d}
 .event.current{background:#223143;border-left-color:var(--gold)}
 .event .stamp{font:12px var(--mono);color:var(--muted)}
 .event.current .stamp{color:var(--gold)}
@@ -248,7 +248,7 @@ kbd{font:12px var(--mono);background:#22344c;padding:4px 8px;border:1px solid #3
 </main>
 <dialog id="help">
  <div class="row between"><h2>回放操作</h2><button aria-label="关闭" id="closeHelp"><svg><use href="#close"/></svg></button></div>
- <div class="row between">播放或暂停 <kbd>Space</kbd></div>
+ <div class="row between">播放或暂停 <kbd>空格</kbd></div>
  <div class="row between">前后移动一刻 <kbd>← / →</kbd></div>
  <div class="row between">前后移动一秒 <kbd>Shift + ← / →</kbd></div>
  <div class="row between">跳转首尾 <kbd>Home / End</kbd></div>
@@ -351,8 +351,10 @@ function viewer({skill, ticks, mode, frames, events, warnings}) {
     resources.set(id,value);
   }
   const keyframe = events.find(e=>e.actual>0 && (e.type==="hit"||e.type==="heal"))
-    ?? events.find(e=>["boundary","studio","fx"].includes(e.type))
-    ?? events.find(e=>e.type==="trail"||e.type==="release");
+    ?? events.find(e=>e.type==="interrupt")
+    ?? events.find(e=>e.type==="boundary"||e.type==="studio")
+    ?? events.findLast(e=>e.type==="trail")
+    ?? events.find(e=>e.type==="fx"||e.type==="release");
   let tick=keyframe?.tick??0;
   if(!keyframe || keyframe.type==="release"){
     const caster=f=>f.actors.find(a=>a.id==="caster");
@@ -512,12 +514,13 @@ function viewer({skill, ticks, mode, frames, events, warnings}) {
     }
     c.globalAlpha=1;
     points=frame.actors.map(a=>({a,x:sx(a.x),y:sz(a.z)}));
-    points.sort((a,b)=>Number(a.a.id==="caster")-Number(b.a.id==="caster"));
-    const r=compact?11:15;
+    const priority=p=>p.a.id===selected?3:flashes.has(p.a.id)?2:p.a.id==="caster"?1:0;
+    points.sort((a,b)=>priority(a)-priority(b));
+    const r=Math.min(compact?11:15,Math.max(6,scale*.52-3));
     for(const {a,x,y} of points){
       const ink=color(a), dead=a.hp<=0, flash=flashes.get(a.id);
       c.save();c.translate(x,y);
-      if(dead)c.globalAlpha=flash?.actual? .75 : .4;
+      if(dead)c.globalAlpha=flash?.actual ? .75 : .4;
       c.shadowBlur=flash?23:12;c.shadowColor=ink+"88";
       circle(c,0,0,r+5,ink+"12",ink+"65");
       circle(c,0,0,r,"#0e1d2d",ink,1.8);
@@ -656,6 +659,7 @@ function viewer({skill, ticks, mode, frames, events, warnings}) {
   const log=$("events"),filter=$("filter");
   let visible=[], byTick=[], active=[];
   function showEvents() {
+    chosen=null;
     visible=events.filter(e=>filter.value==="all"||kinds[e.type][1]===filter.value);
     byTick=Array.from({length:ticks+1},()=>[]);active=[];
     const fragment=document.createDocumentFragment();
@@ -689,13 +693,18 @@ function viewer({skill, ticks, mode, frames, events, warnings}) {
     const button=event.target.closest(".event");
     if(!button)return;
     const e=visible[button.dataset.row];
+    selected=null;
     seek(e.tick,e);
     if(matchMedia("(max-width:970px)").matches)field.scrollIntoView({block:"start"});
   };
-  filter.onchange=showEvents;
+  filter.onchange=()=>{showEvents();stage()};
   function draw() {
     const frame=frames[tick];
     const current=rows[tick];
+    if(!$("studioNote").hidden){
+      const commands=current.reduce((n,e)=>n+(e.type==="studio"?e.count:0),0);
+      $("studioNote").textContent="Studio · 锚点示意 · "+commands+" 条指令";
+    }
     let status=at(phases,frame.phase);
     if(frame.phase==="idle"){
       if(frame.zones)status="区域生效";

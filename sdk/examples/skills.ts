@@ -1,5 +1,5 @@
 import {
-  and, area, at, chain, compare, damage, dash, defineSkill, delay, fx, heal, projectile, repeat,
+  and, area, at, chain, compare, damage, dash, defineSkill, delay, fx, heal, knockback, projectile, repeat,
   sequence, status, timeline, when, zone,
 } from "../src/index.ts";
 import type { Skill } from "../src/index.ts";
@@ -97,6 +97,21 @@ export const frostCircle = defineSkill({
       duration: "3s", interval: "1s",
       onEnter: [status("frost_bind")],
       onPulse: [damage("2 + caster.attack * 0.5", "magic")],
+    }),
+  ],
+});
+
+// 符晶破阵。突进接近主目标，让 Studio 的符晶随目标持续五秒，最后一击震退周围敌人。
+export const runeCrystal = defineSkill({
+  id: "rune_crystal_strike", name: "符晶破阵", target: { range: 16 }, cooldown: "8s",
+  cast: { duration: "10t", fx: "tickstage:guard_ring" },
+  release: [
+    dash({ distance: 5, duration: "6t", easing: "easeOut" }),
+    zone({
+      shape: "cylinder", radius: 4, height: 4, at: "target", duration: "5s", interval: "1s",
+      fx: "rune_crystal", onEnter: [fx("lightning_arc"), damage(3, "magic")],
+      onPulse: [damage("2 + caster.attack * 0.4", "magic")],
+      onExpire: [damage(8, "magic"), knockback({ distance: 3, duration: "6t", easing: "easeOut" })],
     }),
   ],
 });
