@@ -550,7 +550,12 @@ public final class SkillEngine implements AutoCloseable {
             case Action.RemoveStatus s -> statuses.remove(caster, s.self() ? caster : target, s.id());
             case Action.Fx fx -> {
                 try {
-                    world.fx(fx.id(), from, target);
+                    UUID anchor = switch (fx.at()) {
+                        case CASTER -> caster;
+                        case TARGET -> target;
+                        case ORIGIN -> from;
+                    };
+                    world.fx(fx.id(), from, anchor);
                 } catch (RuntimeException error) {
                     report(caster, id, error);
                 }

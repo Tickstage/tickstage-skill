@@ -193,7 +193,7 @@ public final class SkillCompiler {
                     case "resource" -> resource(body);
                     case "status" -> status(body, false);
                     case "removeStatus" -> status(body, true);
-                    case "fx" -> new Action.Fx(identifier(body.isString() ? body : body.fields("id").require("id")));
+                    case "fx" -> fx(body);
                     case "area" -> area(body);
                     case "zone" -> zone(body);
                     case "projectile" -> projectile(body);
@@ -276,6 +276,19 @@ public final class SkillCompiler {
                     steal == null ? 0 : bounded(steal, 1, true),
                     follow == null ? List.of() : actions(follow, Scope.IMMEDIATE));
         }
+    }
+
+    private static Action.Fx fx(YamlValue body) {
+        if (body.isString()) return new Action.Fx(identifier(body));
+        var fields = body.fields("id", "at");
+        var at = fields.get("at");
+        var anchor = at == null ? Action.Fx.Anchor.TARGET : switch (at.string()) {
+            case "caster" -> Action.Fx.Anchor.CASTER;
+            case "target" -> Action.Fx.Anchor.TARGET;
+            case "origin" -> Action.Fx.Anchor.ORIGIN;
+            default -> throw at.error("expected caster, target or origin");
+        };
+        return new Action.Fx(identifier(fields.require("id")), anchor);
     }
 
     private static Action.Motion motion(YamlValue body, MotionSpec.Kind kind) {

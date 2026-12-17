@@ -24,8 +24,13 @@ public sealed interface Action {
         public Heal { Objects.requireNonNull(amount); }
     }
 
-    record Fx(String id) implements Action {
-        public Fx { Skill.checkId(id); }
+    record Fx(String id, Anchor at) implements Action {
+        public enum Anchor { CASTER, TARGET, ORIGIN }
+        public Fx(String id) { this(id, Anchor.TARGET); }
+        public Fx {
+            Skill.checkId(id);
+            Objects.requireNonNull(at);
+        }
     }
 
     record Status(StatusDefinition definition, int stacks, boolean self) implements Action {
