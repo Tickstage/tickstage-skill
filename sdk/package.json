@@ -22,6 +22,7 @@
     "examples": "node examples/generate.ts",
     "example:pack": "node examples/pack.ts",
     "example:emberblade": "node examples/emberblade.ts",
+    "example:studio": "node examples/studio.ts",
     "example:preview": "node examples/preview.ts",
     "example:classes": "node examples/classes.ts",
     "test:java": "node --test test/compiler.integration.ts",

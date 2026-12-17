@@ -108,7 +108,8 @@ export const runeCrystal = defineSkill({
   release: [
     dash({ distance: 5, duration: "6t", easing: "easeOut" }),
     zone({
-      shape: "cylinder", radius: 4, height: 4, at: "target", duration: "5s", interval: "1s",
+      // 五次脉冲在第 90 刻结束，为第 100 刻的引爆留出原版受伤间隔。
+      shape: "cylinder", radius: 4, height: 4, at: "target", duration: "5s", interval: "18t",
       fx: "rune_crystal", onEnter: [fx("lightning_arc"), damage(3, "magic")],
       onPulse: [damage("2 + caster.attack * 0.4", "magic")],
       onExpire: [damage(8, "magic"), knockback({ distance: 3, duration: "6t", easing: "easeOut" })],

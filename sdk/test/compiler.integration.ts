@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -779,4 +780,74 @@ test("the HTML example writes one new replay and refuses to replace it", t => {
   writeFileSync(output, "keep");
   assert.notEqual(run().status, 0);
   assert.equal(readFileSync(output, "utf8"), "keep");
+});
+
+test("the Studio kit pins one archive, embeds two independent 3D replays and refuses stale inputs", t => {
+  const root = mkdtempSync(join(tmpdir(), "studio-kit-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const contents = join(root, "pack");
+  const assets = join(contents, "assets", "testfx");
+  for (const folder of ["items/fixture", "models/item", "textures/item"]) {
+    mkdirSync(join(assets, folder), { recursive: true });
+  }
+  for (const name of ["a", "b"]) {
+    writeFileSync(join(assets, "items/fixture", name + ".json"),
+      JSON.stringify({ model: { type: "minecraft:model", model: "testfx:item/tile" } }));
+  }
+  writeFileSync(join(assets, "models/item/tile.json"),
+    JSON.stringify({ parent: "minecraft:item/generated", textures: { layer0: "testfx:item/tile" } }));
+  const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNouPP/PwAHlgNblkwzEwAAAABJRU5ErkJggg==";
+  writeFileSync(join(assets, "textures/item/tile.png"), Buffer.from(png, "base64"));
+  const archive = join(root, "resourcepack.zip");
+  const jarTool = spawnSync("jar", ["--create", "--file", archive, "-C", contents, "assets"], { encoding: "utf8" });
+  assert.equal(jarTool.status, 0, jarTool.stderr);
+  const data = readFileSync(archive);
+  const hash = (key: string) => createHash(key).update(data).digest("hex");
+  const source = JSON.parse(readFileSync(new URL("../../fx-runtime/src/test/resources/playback/valid/minimal.fxp.json",
+    import.meta.url), "utf8"));
+  source.resourcePack = { sha1: hash("sha1"), sha256: hash("sha256") };
+  const ids = ["rune_crystal", "frost_lantern"];
+  mkdirSync(join(root, "effects"));
+  for (const id of ids) {
+    source.effect.id = id;
+    writeFileSync(join(root, "effects", id + ".fxp.json"), JSON.stringify(source));
+  }
+  const script = fileURLToPath(new URL("../examples/studio.ts", import.meta.url));
+  const generate = (dest: string) => spawnSync(process.execPath, [script, dest, root], { encoding: "utf8" });
+  const kit = join(root, "out");
+  const run = generate(kit);
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(readFileSync(join(kit, "resourcepack.zip")), data);
+  const server = join(kit, "plugins", "TickstageSkill");
+  assert.ok(readFileSync(join(server, "config.yml"), "utf8").includes(hash("sha1")));
+  const checked = spawnSync("java", ["-jar", jar, "--pack", server, "--pack-sha1", hash("sha1")], { encoding: "utf8" });
+  assert.equal(checked.status, 0, checked.stderr);
+  assert.match(checked.stdout, /OK bindings 2/);
+  for (const id of ids) {
+    const html = readFileSync(join(kit, "preview", id + ".html"), "utf8");
+    const match = html.match(/<script type="application\/json" id="trace">(.*?)<\/script>/);
+    assert.ok(match);
+    const trace = JSON.parse(match[1]);
+    assert.equal(trace.scene.assets.sha256, hash("sha256"));
+    assert.equal(trace.scene.assets.textures["testfx:item/tile"], png);
+    assert.equal(trace.scene.frames.length, trace.frames.length);
+    const tick = trace.skill.windup;
+    if (id === "rune_crystal") {
+      const hits = trace.events.filter((e: { type: string; to: string }) => e.type === "hit" && e.to === "enemy1");
+      assert.deepEqual(hits.map((e: { tick: number }) => e.tick - tick), [0, 18, 36, 54, 72, 90, 100]);
+      assert.equal(hits.at(-1).actual, 8);
+    }
+    assert.equal(trace.scene.frames[tick][0].effect, id);
+    assert.equal(trace.scene.frames[tick + 10][0].model, "testfx:fixture/b");
+    assert.equal(trace.scene.frames[tick + 20].length, 0);
+    assert.equal(trace.scene.emissions.length, 2);
+    assert.equal(trace.scene.sounds[0].tick, tick);
+    assert.ok(!html.includes("__TICKSTAGE_VIEWER3D__"));
+    assert.ok(html.includes("function createStudioView("));
+  }
+  assert.notEqual(generate(kit).status, 0);
+  writeFileSync(archive, "stale");
+  const stale = join(root, "rejected");
+  assert.notEqual(generate(stale).status, 0);
+  assert.ok(!existsSync(stale));
 });
