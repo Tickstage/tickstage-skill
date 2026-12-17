@@ -117,7 +117,8 @@ class SkillEngineTest {
     }
 
     @Test void chainExcludesPriorTargetsUsesPreviousOriginAndRestoresOriginalTarget() {
-        var chain = new Action.Chain(3, 4, 1, List.of(FLASH, HIT));
+        var damage = new Action.Damage(Formula.compile("caster.power * 10 + target.power"), "magic");
+        var chain = new Action.Chain(3, 4, 1, List.of(FLASH, damage));
         engine.cast(A, B, skill(0, 0, chain, FLASH));
         engine.tick();
         engine.tick();
@@ -127,6 +128,17 @@ class SkillEngineTest {
         assertEquals(List.of(Set.of(A, B), Set.of(A, B, C)), world.exclusions);
         assertEquals(List.of(B, C, D), world.hits.stream().map(DamageRequest::target).toList());
         assertTrue(world.hits.stream().allMatch(hit -> hit.caster().equals(A)));
+        assertEquals(List.of(12.0, 13.0, 14.0), world.hits.stream().map(DamageRequest::amount).toList());
+        idle();
+    }
+
+    @Test void deadPreviousHopStopsTheChainBeforeFindingAnotherTarget() {
+        engine.cast(A, B, skill(0, 0, new Action.Chain(3, 4, 1, List.of(FLASH, HIT))));
+        engine.tick();
+        world.dead.add(C);
+        engine.tick();
+        assertEquals(List.of(B, C), world.targets);
+        assertEquals(1, world.exclusions.size());
         idle();
     }
 
@@ -227,7 +239,7 @@ class SkillEngineTest {
             exclusions.add(Set.copyOf(excluded));
             return List.of(A, B, C, D).stream().filter(this::active).filter(id -> !excluded.contains(id)).findFirst();
         }
-        public double attribute(UUID actor, String key) { return 0; }
+        public double attribute(UUID actor, String key) { return actor.getLeastSignificantBits(); }
         public DamageResult damage(DamageRequest request) {
             hits.add(request);
             afterHit.run();
