@@ -32,6 +32,9 @@ export function defineStatus(definition: StatusDefinition): StatusDefinition {
     if (typeof amount === "string" && /\bskill\.level\b/.test(amount)) {
       throw new RangeError("Status damage cannot reference skill.level");
     }
+    if (typeof amount === "string" && /\b(?:caster|target)\.(?:stacks|resource)\s*\(/.test(amount)) {
+      throw new RangeError("Status damage cannot read stacks or resource balances");
+    }
     if (typeof hit === "object") {
       if (hit.type !== undefined) identifier(hit.type);
       if ("onDamage" in hit || "lifeSteal" in hit) throw new RangeError("Unsupported status damage options");

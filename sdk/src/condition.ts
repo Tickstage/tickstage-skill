@@ -1,7 +1,24 @@
+import type { Target } from "./types.ts";
+import { identifier } from "./validation.ts";
+
 export type Comparison = ">" | ">=" | "<" | "<=" | "==" | "!=";
 export type Formula = string | number;
 declare const validated: unique symbol;
 export type Condition = string & { readonly [validated]: true };
+
+function lookup(actor: Target, name: "stacks" | "resource", id: string): string {
+  if (actor !== "caster" && actor !== "target") throw new RangeError("Expected caster or target");
+  identifier(id);
+  return `${actor}.${name}(${id})`;
+}
+
+export function stacks(id: string, actor: Target = "target"): string {
+  return lookup(actor, "stacks", id);
+}
+
+export function balance(id: string, actor: Target = "caster"): string {
+  return lookup(actor, "resource", id);
+}
 
 // Check the Java arithmetic grammar without evaluating user expressions.
 function operand(value: Formula): string {
@@ -9,7 +26,7 @@ function operand(value: Formula): string {
   const text = String(value).trim();
   if (text.length > 256) throw new RangeError("Formula exceeds 256 characters");
   let at = 0;
-  const token = /skill\.level|(?:caster|target)\.[a-z][a-z0-9_]*|[0-9]+(?:\.[0-9]+)?/y;
+  const token = /(?:caster|target)\.(?:stacks|resource)\s*\(([^()]*)\)|skill\.level|(?:caster|target)\.[a-z][a-z0-9_]*|[0-9]+(?:\.[0-9]+)?/y;
   function peek() {
     while (at < text.length && /[ \r\n\t]/.test(text[at])) at++;
     return text[at];
@@ -26,7 +43,12 @@ function operand(value: Formula): string {
         at++;
       } else {
         token.lastIndex = at;
-        if (!token.test(text)) throw new SyntaxError("Invalid operand at " + (at + 1));
+        const match = token.exec(text);
+        if (!match) throw new SyntaxError("Invalid operand at " + (at + 1));
+        if (match[1] !== undefined) {
+          if (level >= 24) throw new RangeError("Formula nesting exceeds 24");
+          identifier(match[1].trim());
+        }
         at = token.lastIndex;
       }
       if (!["+", "-", "*", "/"].includes(peek())) break;

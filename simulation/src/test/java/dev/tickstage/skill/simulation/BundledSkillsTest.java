@@ -84,9 +84,25 @@ class BundledSkillsTest {
             assertEquals(1, engine.stacks(actor, target, "ember"));
             assertEquals(CastResult.ACCEPTED, engine.cast(actor, null, registry.get("ember_wave")));
             assertEquals(2, engine.stacks(actor, target, "ember"));
+            assertEquals(3, sim.hits().getFirst().request().amount());
+            assertEquals(4, sim.hits().getLast().request().amount());
             assertEquals(CastResult.ACCEPTED, engine.cast(actor, target, registry.get("ember_mark")));
             assertEquals(3, engine.stacks(actor, target, "ember"));
             assertEquals(4, sim.hits().getLast().request().amount());
+            assertTrue(sim.errors().isEmpty());
+        }
+    }
+
+    @Test void emberWaveRechecksLiveManaAfterEachConfirmedHit() throws Exception {
+        var wave = skills().filter(s -> s.id().equals("ember_wave")).findFirst().orElseThrow();
+        var mana = new dev.tickstage.skill.core.resource.ResourceDefinition(100, 35, 0);
+        try (var sim = new SkillSimulation(java.util.Map.of("mana", mana))) {
+            var actor = sim.spawn("blue", 20, 0, 0, 0);
+            for (int i = 1; i <= 4; i++) sim.spawn("red", 20, i, 0, 0);
+            assertEquals(CastResult.ACCEPTED, sim.engine().cast(actor, null, wave));
+            assertEquals(4, sim.hits().size());
+            // 35 - 18 = 17. Only the first two hits start with less than 20.
+            assertEquals(21, sim.engine().balance(actor, "mana"));
             assertTrue(sim.errors().isEmpty());
         }
     }

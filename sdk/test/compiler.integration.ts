@@ -7,10 +7,10 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { chainLightning, swordRain } from "../examples/skills.ts";
 import {
-  area, at, call, comboStep, compare, damage, dash, defineBindings, defineCombo, defineFragment, definePassives,
+  area, at, balance, call, comboStep, compare, damage, dash, defineBindings, defineCombo, defineFragment, definePassives,
   defineResources,
   defineSkill, defineStatus, delay, endZone, fx, heal, knockback, not, or, pull, removeStatus, repeat, resource, serialize,
-  serializeBindings, serializeFragment, serializePassives, serializeResources, serializeStatus, status, timeline, use, when, zone,
+  serializeBindings, serializeFragment, serializePassives, serializeResources, serializeStatus, stacks, status, timeline, use, when, zone,
   type Skill,
 } from "../src/index.ts";
 
@@ -35,7 +35,10 @@ test("the Java checker links generated skills, statuses, resources, passives, co
     onFull: { damage: 4 },
   });
   write("statuses/ember.yml", serializeStatus(ember));
-  const pools = defineResources({ mana: { max: 100, initial: 60, regenPerSecond: 2.5 }, rage: { max: 20 } });
+  write("statuses/fire.yml", serializeStatus({ id: "fire:ember", duration: "1s" }));
+  const pools = defineResources({
+    mana: { max: 100, initial: 60, regenPerSecond: 2.5 }, rage: { max: 20 }, "core:rage": { max: 30 },
+  });
   const resources = write("resources.yml", serializeResources(pools));
   function check(...files: string[]) {
     const run = spawnSync("java", ["-jar", jar, "--statuses", statuses, "--resources", resources, ...files],
@@ -77,7 +80,15 @@ test("the Java checker links generated skills, statuses, resources, passives, co
       when(compare("skill.level", ">=", 3), [damage("skill.level", "magic")], [heal("skill.level")]),
     ],
   });
-  const skills = [chainLightning, swordRain(), drain, ward, shot, move, ranked];
+  const lookup = defineSkill({
+    id: "lookup",
+    release: [
+      damage(stacks("ember") + " + " + balance("core:rage", "target")),
+      heal(balance("mana") + " * 0.1", "caster"),
+      when(compare(stacks("fire:ember", "caster"), "<", "target.resource ( core:rage )"), [damage(1)]),
+    ],
+  });
+  const skills = [chainLightning, swordRain(), drain, ward, shot, move, ranked, lookup];
   const files = skills.map(skill => write(skill.id + ".yml", serialize(skill)));
   const passives = definePassives([
     { id: "thorns", trigger: "damaged", skill: "ward" },
@@ -156,16 +167,28 @@ test("the Java checker links generated skills, statuses, resources, passives, co
       line.includes("level-" + i + ".yml:") && line.includes("$.maxLevel")), invalidLevels.stderr);
   }
 
+  const unknownRefs = check(
+    write("unknown-stack.yml", serialize({ id: "a", release: [damage(stacks("missing_status"))] })),
+    write("unknown-balance.yml", serialize({
+      id: "b", release: [when(compare(balance("missing_pool"), ">", 0), [heal(1)])],
+    })),
+  );
+  assert.equal(unknownRefs.status, 1);
+  assert.match(unknownRefs.stderr, /unknown-stack\.yml.*unknown status: missing_status/);
+  assert.match(unknownRefs.stderr, /unknown-balance\.yml.*未定义的资源 missing_pool/);
+
   const drainFile = join(dir, "drain.yml");
-  for (const [field, value] of [
-    ["pulse", { interval: "1s", damage: { amount: "caster.attack * skill.level" } }],
-    ["onFull", { damage: "skill.level" }],
+  for (const [field, value, reason] of [
+    ["pulse", { interval: "1s", damage: { amount: "caster.attack * skill.level" } }, /skill\.level/],
+    ["onFull", { damage: "skill.level" }, /skill\.level/],
+    ["pulse", { interval: "1s", damage: stacks("ember") }, /target\.stacks/],
+    ["onFull", { damage: { amount: balance("mana") } }, /caster\.resource/],
   ] as const) {
     write("statuses/ember.yml", JSON.stringify({ ...ember, [field]: value }));
     const rejected = check(drainFile);
     assert.equal(rejected.status, 1);
     assert.ok(rejected.stderr.includes("$." + field + ".damage"), rejected.stderr);
-    assert.match(rejected.stderr, /skill\.level/);
+    assert.match(rejected.stderr, reason);
   }
   write("statuses/ember.yml", serializeStatus({ ...ember, onFull: { damage: "1 +" } }));
   const badStatus = check(drainFile);
