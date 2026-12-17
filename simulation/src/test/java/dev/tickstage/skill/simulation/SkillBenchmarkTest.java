@@ -1,5 +1,11 @@
 package dev.tickstage.skill.simulation;
 
+import dev.tickstage.skill.compiler.ActionCatalog;
+import dev.tickstage.skill.core.Action;
+import dev.tickstage.skill.core.Formula;
+import dev.tickstage.skill.core.Skill;
+import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -13,6 +19,23 @@ class SkillBenchmarkTest {
     private static SkillBenchmark.Scenario scenario(String skill) throws IOException, URISyntaxException {
         var root = Path.of(SkillBenchmarkTest.class.getResource("/resources.yml").toURI()).getParent();
         return SkillBenchmark.load(root.resolve("skills"), root.resolve("statuses"), root.resolve("resources.yml"), skill);
+    }
+
+    @Test void extensionBenchmarksRequireMatchingServicesAndCountRealCallbacksOnly() throws Exception {
+        var action = new Action.Extension("demo:mark", Map.of("power", Formula.compileSkill("caster.attack"),
+                "level", Formula.compileSkill("skill.level")), Map.of());
+        var skill = new Skill("demo", "Demo", 8, 0, true, 0, List.of(new Action.Repeat(3, 1, List.of(action))));
+        var scenario = new SkillBenchmark.Scenario(List.of(skill), Map.of());
+        assertThrows(IllegalArgumentException.class, () -> SkillBenchmark.run(scenario, 1, true));
+        assertThrows(IllegalArgumentException.class,
+                () -> SkillBenchmark.run(scenario, 1, true, new ActionCatalog(List.of())));
+        var catalog = ActionCatalog.parse("actions", new ActionCatalog(List.of(action.signature())).json());
+        var result = SkillBenchmark.run(scenario, 400, true, catalog);
+        assertEquals(200, result.accepted());
+        assertEquals(600, result.extensionCalls());
+        assertEquals(1200, result.evaluatedArgs());
+        assertEquals(0, result.errors());
+        assertTrue(result.beforeClose().empty());
     }
 
     @Test void nearestRankWorksForSmallAndUnorderedInputs() {
