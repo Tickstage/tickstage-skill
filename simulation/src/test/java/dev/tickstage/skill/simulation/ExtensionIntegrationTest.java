@@ -78,6 +78,55 @@ class ExtensionIntegrationTest {
         assertTrue(sim.errors().isEmpty());
     }
 
+    @Test void detachInTheFirstHitActionStopsTheRemainingProjectileBatch() {
+        sim.setAttribute(actor, "attack", 3);
+        sim.register(mark.signature(), call -> {
+            calls.add(call);
+            engine.detach(call.caster());
+        });
+        var next = new Action.Damage(Formula.compile("4"), "magic");
+        var shot = new Action.Projectile(new ProjectileSpec(60, 10, 15, 0, 0.1, 0), List.of(mark, next));
+        assertEquals(ACCEPTED, engine.cast(actor, enemy, skill(0, null, shot)));
+        sim.advance(3);
+        assertEquals(1, calls.size());
+        assertEquals(0, engine.activeProjectiles());
+        assertEquals(100, sim.health(enemy));
+        assertTrue(sim.errors().isEmpty());
+    }
+
+    @Test void detachInNestedZoneFollowupStopsEvenWhenTheActorIsStillVisible() {
+        sim.setAttribute(actor, "attack", 3);
+        sim.register(mark.signature(), call -> engine.detach(actor));
+        var hit = new Action.Damage(Formula.compile("4"), "magic");
+        var branch = new Action.Branch(Condition.compile("true"), List.of(mark, hit), List.of());
+        var pulse = new Action.Damage(Formula.compile("1"), "magic", 0, List.of(branch, hit));
+        var zone = new Action.Zone(new ZoneSpec(new AreaShape.Sphere(4), true, 4, true, 8, 2,
+                List.of(), List.of(pulse), List.of(), List.of()));
+        assertEquals(ACCEPTED, engine.cast(actor, enemy, skill(0, null, zone)));
+        sim.advance(3);
+        assertEquals(0, engine.activeZones());
+        assertEquals(99, sim.health(enemy));
+        assertEquals(1, sim.hits().size());
+        assertTrue(sim.errors().isEmpty());
+    }
+
+    @Test void detachedTargetStopsOnlyItsOwnBatchAndCanBeHitInALaterDispatch() {
+        var second = sim.spawn("b", 100, 3, 0, 1);
+        sim.setAttribute(actor, "attack", 3);
+        sim.register(mark.signature(), call -> {
+            if (enemy.equals(call.target())) engine.detach(enemy);
+        });
+        var hit = new Action.Damage(Formula.compile("4"), "magic");
+        var area = new Action.Area(new AreaShape.Sphere(6), true, 4, true, List.of(mark, hit));
+        assertEquals(ACCEPTED, engine.cast(actor, enemy, skill(0, null, area)));
+        assertEquals(100, sim.health(enemy));
+        assertEquals(96, sim.health(second));
+        assertEquals(ACCEPTED, engine.cast(second, actor, skill(0, null, hit)));
+        sim.advance(10);
+        assertEquals(ACCEPTED, engine.cast(actor, enemy, skill(0, null, hit)));
+        assertEquals(96, sim.health(enemy));
+    }
+
     @Test void chainUsesThePreviousVictimAsOriginAndStopsOnCallbackCancellation() {
         UUID second = sim.spawn("b", 100, 5, 0, 0);
         sim.setAttribute(actor, "attack", 2);

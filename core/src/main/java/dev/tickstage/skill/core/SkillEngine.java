@@ -57,7 +57,7 @@ public final class SkillEngine implements AutoCloseable {
     private long now;
     private int pending;
     private boolean closed;
-    private boolean dispatching;
+    private final CombatDispatch dispatch = new CombatDispatch();
 
     public SkillEngine(CombatWorld world) {
         this(world, new ResourcePool(Map.of()));
@@ -119,12 +119,12 @@ public final class SkillEngine implements AutoCloseable {
 
     /** Explicit host control. Detonation callbacks cannot recursively end another zone. */
     public boolean endZone(UUID actor, String key, boolean expire) {
-        if (closed || dispatching) return false;
-        dispatching = true;
+        if (closed || dispatch.busy()) return false;
+        dispatch.enter();
         try {
             return zones.end(actor, key, expire);
         } finally {
-            dispatching = false;
+            dispatch.leave();
         }
     }
     public int activeStatuses() { return statuses.size(); }
@@ -161,7 +161,7 @@ public final class SkillEngine implements AutoCloseable {
         Objects.requireNonNull(skill);
         if (level < 1 || level > skill.maxLevel())
             throw new IllegalArgumentException("Expected level in 1.." + skill.maxLevel());
-        if (dispatching || active.containsKey(caster)) return CastResult.BUSY;
+        if (dispatch.busy() || active.containsKey(caster)) return CastResult.BUSY;
         if (caster == null) return CastResult.INVALID_CASTER;
         if (cannotCast(caster)) return CastResult.CONTROLLED;
         if (skill.selfTarget()) {
@@ -182,11 +182,11 @@ public final class SkillEngine implements AutoCloseable {
         Cast cast = new Cast(caster, target, skill, claim, level);
         cast.point = point;
         active.put(caster, cast);
-        dispatching = true;
+        dispatch.enter();
         try {
             return advance(cast, true);
         } finally {
-            dispatching = false;
+            dispatch.leave();
         }
     }
 
@@ -205,23 +205,23 @@ public final class SkillEngine implements AutoCloseable {
     /** Early input leaves the scheduled automatic release intact. */
     public CastResult release(UUID caster) {
         if (closed) return CastResult.CLOSED;
-        if (dispatching) return CastResult.BUSY;
+        if (dispatch.busy()) return CastResult.BUSY;
         long held = chargeTicks(caster);
         if (held < 0) return CastResult.NOT_CHARGING;
         var cast = active.get(caster);
         if (held < cast.skill.charge().minTicks()) return CastResult.TOO_EARLY;
         unschedule(cast);
-        dispatching = true;
+        dispatch.enter();
         try {
             return advance(cast, false);
         } finally {
-            dispatching = false;
+            dispatch.leave();
         }
     }
 
     public void tick() {
-        if (closed || dispatching) return;
-        dispatching = true;
+        if (closed || dispatch.busy()) return;
+        dispatch.enter();
         try {
             cooldowns.expire(++now);
             try {
@@ -244,7 +244,7 @@ public final class SkillEngine implements AutoCloseable {
             }
             schedule.remove(now);
         } finally {
-            dispatching = false;
+            dispatch.leave();
         }
     }
 
@@ -262,20 +262,28 @@ public final class SkillEngine implements AutoCloseable {
     }
 
     /** Death, disconnect or world change invalidates effects but must not reset cooldowns. */
-    public void detach(UUID actor) {
-        cancel(actor);
-        motions.forget(actor);
-        statuses.forget(actor);
-        zones.forget(actor);
-        if (flights != null) flights.forget(actor);
-        attributes.clearActor(actor);
-    }
+    public void detach(UUID actor) { removeActor(actor, false); }
 
-    /** Discard the caster and its cooldowns. Other casts revalidate their targets on execution. */
-    public void forget(UUID actor) {
-        detach(actor);
-        cooldowns.forget(actor);
-        resources.forget(actor);
+    /** Permanently discard a combatant, including its cooldowns and resource account. */
+    public void forget(UUID actor) { removeActor(actor, true); }
+
+    private void removeActor(UUID actor, boolean permanent) {
+        dispatch.enter();
+        try {
+            dispatch.detach(actor);
+            cancel(actor);
+            motions.forget(actor);
+            statuses.forget(actor);
+            zones.forget(actor);
+            if (flights != null) flights.forget(actor);
+            attributes.clearActor(actor);
+            if (permanent) {
+                cooldowns.forget(actor);
+                resources.forget(actor);
+            }
+        } finally {
+            dispatch.leave();
+        }
     }
 
     @Override
@@ -518,14 +526,13 @@ public final class SkillEngine implements AutoCloseable {
             UUID instance = preparationFx;
             preparationFx = null;
             // A direct interrupt or detach can originate outside the tick/cast dispatch guard.
-            boolean nested = dispatching;
-            dispatching = true;
+            dispatch.enter();
             try {
                 world.stopPreparationFx(instance);
             } catch (RuntimeException failure) {
                 report(caster, skill.id(), failure);
             } finally {
-                dispatching = nested;
+                dispatch.leave();
             }
         }
 
@@ -534,7 +541,7 @@ public final class SkillEngine implements AutoCloseable {
         }
 
         boolean alive(UUID actor) {
-            return running() && world.active(actor) && running();
+            return running() && world.active(actor) && running() && dispatch.current(actor);
         }
 
         void scheduleAfter(int ticks) {
@@ -662,7 +669,8 @@ public final class SkillEngine implements AutoCloseable {
     private ZoneEngine.Listener zoneEffects(Power power, AreaTarget selection, GroundPoint point) {
         return (zoneId, caster, target, center, skillId, effects) -> {
             for (var effect : effects) {
-                if (!zones.current(zoneId) || !world.active(caster) || !world.active(target)) break;
+                if (!zones.current(zoneId) || !world.active(caster) || !world.active(target)
+                        || !dispatch.current(caster, center, target)) break;
                 immediate(effect, caster, center, target, skillId, null, power, selection, point);
             }
         };
@@ -686,36 +694,41 @@ public final class SkillEngine implements AutoCloseable {
         }
         flights.launch(owner, primary, origin, direction, shot.spec(), (source, victim) -> {
             for (var effect : shot.onHit()) {
-                if (closed || !world.active(source) || !world.active(victim)) break;
+                if (closed || !world.active(source) || !world.active(victim) || !dispatch.current(source, source, victim)) break;
                 immediate(effect, source, source, victim, skillId, null, power, null, null);
             }
         });
+    }
+
+    private boolean valid(Cast parent, UUID caster, UUID from, UUID target) {
+        return !closed && (parent == null || parent.running()) && dispatch.current(caster, from, target);
     }
 
     private void immediate(Action action, UUID caster, UUID from, UUID target, String id, Cast parent,
                            Power power, AreaTarget selection, GroundPoint point) {
         boolean friendly = selection == AreaTarget.ALLIES || selection == AreaTarget.PARTY;
         if (friendly && !selection.permits(world.areas(), caster, target)) return;
+        if (!valid(parent, caster, from, target)) return;
         switch (action) {
             case Action.Branch branch -> {
                 boolean taken = branch.condition().test(values, caster, target, power.level);
                 for (Action effect : taken ? branch.thenActions() : branch.elseActions()) {
                     if (closed || !world.active(caster) || !world.active(target)) break;
-                    if (parent != null && !parent.running()) break;
+                    if (!valid(parent, caster, from, target)) break;
                     immediate(effect, caster, from, target, id, parent, power, selection, point);
                 }
             }
             case Action.Damage hit -> {
                 double amount = hit.amount().evaluateWith(values, caster, target, power.level) * power.scale;
                 if (amount <= 0 || closed || !world.active(caster) || !world.active(target)) return;
-                if (parent != null && !parent.running()) return;
+                if (!valid(parent, caster, from, target)) return;
                 var result = damage.apply(new DamageRequest(caster, target, id, amount, hit.type()));
                 if (result.outcome() != DamageResult.Outcome.APPLIED || result.healthLost() <= 0) return;
                 if (closed || !world.active(caster) || parent != null && !parent.running()) return;
                 if (hit.lifeSteal() > 0) world.heal(caster, caster, result.healthLost() * hit.lifeSteal());
                 for (var effect : hit.onDamage()) {
                     if (closed || !world.active(caster) || !world.active(target)) break;
-                    if (parent != null && !parent.running()) break;
+                    if (!valid(parent, caster, from, target)) break;
                     immediate(effect, caster, from, target, id, parent, power, selection, point);
                 }
             }
@@ -725,10 +738,10 @@ public final class SkillEngine implements AutoCloseable {
                     if (!world.extensionAvailable(signature)) return;
                     Map<String, Double> args = actionExtension.args().isEmpty() ? Map.of() : new HashMap<>();
                     for (var arg : actionExtension.args().entrySet()) {
-                        if (closed || parent != null && !parent.running()) return;
+                        if (!valid(parent, caster, from, target)) return;
                         args.put(arg.getKey(), arg.getValue().number(values, caster, target, power.level));
                     }
-                    if (closed || !world.active(caster) || !world.active(target) || parent != null && !parent.running()) return;
+                    if (!world.active(caster) || !world.active(target) || !valid(parent, caster, from, target)) return;
                     world.extension(new ExtensionCall(signature, caster, from, target, id, now, power.level,
                             power.scale, args, actionExtension.options(), point));
                 } catch (RuntimeException error) {
@@ -739,7 +752,8 @@ public final class SkillEngine implements AutoCloseable {
                 double amount = heal.amount().evaluateWith(values, caster, target, power.level) * power.scale;
                 if (amount > 0 && !closed && (parent == null || parent.running())
                         && (!friendly || selection.permits(world.areas(), caster, target))
-                        && (parent == null || !parent.skill.allyTarget() || parent.canAssist()))
+                        && (parent == null || !parent.skill.allyTarget() || parent.canAssist())
+                        && valid(parent, caster, from, target))
                     world.heal(caster, heal.self() ? caster : target, amount);
             }
             case Action.Motion move -> {
