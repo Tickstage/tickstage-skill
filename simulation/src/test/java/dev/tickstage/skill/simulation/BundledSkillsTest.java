@@ -54,6 +54,11 @@ class BundledSkillsTest {
             var actor = sim.spawn("blue", 100, 0, 0, 0);
             var target = sim.spawn("red", 1000, 4, 0, 0);
             sim.setAttribute(actor, "attack", 4);
+            if (skill.id().equals("frost_break")) {
+                assertEquals(CastResult.NO_ZONE, sim.engine().cast(actor, null, skill));
+                var seal = skills().filter(s -> s.id().equals("frost_seal")).findFirst().orElseThrow();
+                assertEquals(CastResult.ACCEPTED, sim.engine().cast(actor, null, seal));
+            }
             assertEquals(CastResult.ACCEPTED, sim.engine().cast(actor, skill.selfTarget() ? null : target, skill));
             sim.advance(300);
             assertTrue(sim.errors().isEmpty(), () -> skill.id() + ": " + sim.errors());
@@ -82,6 +87,36 @@ class BundledSkillsTest {
             assertEquals(CastResult.ACCEPTED, engine.cast(actor, target, registry.get("ember_mark")));
             assertEquals(3, engine.stacks(actor, target, "ember"));
             assertEquals(4, sim.hits().getLast().request().amount());
+            assertTrue(sim.errors().isEmpty());
+        }
+    }
+
+    @Test void frostStyleLocksThenDetonatesOnceAtTheOriginalLevel() throws Exception {
+        var registry = new HashMap<String, Skill>();
+        skills().forEach(skill -> registry.put(skill.id(), skill));
+        var combo = new ComboCompiler().compile("frost_style",
+                Files.readString(resource("combos/frost_style.yml")), registry.keySet());
+        var inputs = new ComboEngine();
+        var pools = new ResourceCompiler().compile("resources.yml", Files.readString(resource("resources.yml")));
+        try (var sim = new SkillSimulation(pools)) {
+            var owner = sim.spawn("blue", 20, 0, 0, 0);
+            var enemy = sim.spawn("red", 50, 3, 0, 0);
+            var engine = sim.engine();
+            Predicate<String> cast = id -> engine.cast(owner, null, registry.get(id),
+                    id.equals("frost_seal") ? 4 : 1) == CastResult.ACCEPTED;
+            assertTrue(inputs.trigger(owner, combo, cast));
+            for (int i = 0; i < 20; i++) {
+                inputs.tick();
+                sim.advance(1);
+            }
+            assertEquals(1, engine.stacks(owner, enemy, "frost_bind"));
+            assertTrue(inputs.trigger(owner, combo, cast));
+            sim.advance(3);
+            assertEquals(36, sim.health(enemy));
+            assertEquals(0, engine.activeZones());
+            sim.advance(80);
+            assertEquals(1, sim.hits().size());
+            assertEquals(0, engine.activeControls());
             assertTrue(sim.errors().isEmpty());
         }
     }

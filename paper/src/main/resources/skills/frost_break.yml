@@ -1,0 +1,9 @@
+id: frost_break
+name: 破冰
+target: self
+# endZone 作为首个动作时会在前摇前后检查本人名下的区域。缺失时不扣费、不触发冷却。
+# expire 为 true 时对当前范围内的敌人触发一次原区域的 onExpire，伤害使用霜印的等级。
+# 若只想移除区域，可简写为 - endZone: frost:seal
+cast: {duration: 3t, fx: tickstage:guard_ring}
+release:
+  - endZone: {key: frost:seal, expire: true}

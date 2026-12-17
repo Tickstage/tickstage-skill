@@ -1,0 +1,22 @@
+id: frost_seal
+name: 霜印
+target: self
+maxLevel: 10
+cost: {mana: 20}
+cooldown: 6s
+release:
+  - zone:
+      key: frost:seal
+      shape: cylinder
+      radius: 5
+      height: 4
+      duration: 4s
+      interval: 1s
+      limit: 8
+      onEnter:
+        - fx: tickstage:guard_ring
+      onPulse:
+        - status: frost_bind
+      onExpire:
+        - fx: tickstage:guard_ring
+        - damage: {amount: "6 + skill.level * 2", type: magic}

@@ -1,0 +1,6 @@
+# 连续两次 /tskill combo frost_style。第一段开启随身霜印，第二段提前引爆。
+# 错过窗口时，领域仍会在 4 秒到期时自然结算。
+id: frost_style
+steps:
+  - {skill: frost_seal, window: 70t}
+  - {skill: frost_break}
