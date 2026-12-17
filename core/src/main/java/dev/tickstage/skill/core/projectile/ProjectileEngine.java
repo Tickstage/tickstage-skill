@@ -1,5 +1,6 @@
 package dev.tickstage.skill.core.projectile;
 
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -17,6 +18,7 @@ public final class ProjectileEngine implements AutoCloseable {
     private final ProjectileWorld world;
     private final Function<UUID, Contact> defense;
     private final Map<Long, Flight> flights = new LinkedHashMap<>();
+    private Flight[] snapshot = new Flight[0];
     private long lastId;
     private boolean closed;
     private boolean ticking;
@@ -61,25 +63,39 @@ public final class ProjectileEngine implements AutoCloseable {
         return true;
     }
 
-    public boolean cancel(long id) { return flights.remove(id) != null; }
+    public boolean cancel(long id) {
+        var removed = flights.remove(id);
+        if (removed == null) return false;
+        removed.cancelled = true;
+        return true;
+    }
 
     public void forget(UUID owner) {
-        flights.values().removeIf(f -> f.owner.equals(owner));
+        flights.values().removeIf(f -> {
+            if (!f.owner.equals(owner)) return false;
+            f.cancelled = true;
+            return true;
+        });
     }
 
     @Override
     public void close() {
         closed = true;
         flights.clear();
+        snapshot = null;
     }
 
     public void tick() {
         if (closed || ticking || flights.isEmpty()) return;
+        int count = flights.size();
+        if (snapshot.length < count) snapshot = new Flight[Math.max(count, snapshot.length * 2)];
+        // Only the initial flights run. Keep a local reference in case a callback closes the engine.
+        var batch = flights.values().toArray(snapshot);
         ticking = true;
         try {
-            // Callbacks can cancel peers or launch new flights, which start next tick.
-            for (Flight f : flights.values().toArray(Flight[]::new)) {
-                if (!flights.containsKey(f.id)) continue;
+            for (int i = 0; i < count && !closed; i++) {
+                Flight f = batch[i];
+                if (f.cancelled) continue;
                 f.age++;
                 try {
                     f.advance(f.revision);
@@ -90,6 +106,7 @@ public final class ProjectileEngine implements AutoCloseable {
                 if (f.age >= f.spec.lifetimeTicks() || f.distance >= f.spec.range()) cancel(f.id);
             }
         } finally {
+            Arrays.fill(batch, 0, count, null);
             ticking = false;
         }
     }
@@ -103,7 +120,7 @@ public final class ProjectileEngine implements AutoCloseable {
         UUID owner, target;
         Vec3 position, direction;
         int age, revision;
-        boolean reflectedByDefense;
+        boolean cancelled, reflectedByDefense;
         double distance, roundingError;
 
         Flight(long id, UUID owner, UUID target, Vec3 origin, Vec3 direction, ProjectileSpec spec,
@@ -125,7 +142,7 @@ public final class ProjectileEngine implements AutoCloseable {
         }
 
         boolean current(int version) {
-            return version == revision && flights.containsKey(id);
+            return !closed && !cancelled && version == revision;
         }
 
         void report(RuntimeException error) {

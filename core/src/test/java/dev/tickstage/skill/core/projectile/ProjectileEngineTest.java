@@ -163,6 +163,82 @@ class ProjectileEngineTest {
     }
 
     @Test
+    void traceCanCancelAPeerRedirectAnotherAndLaunchForNextTick() {
+        class CallbackWorld extends World {
+            final ProjectileEngine engine = new ProjectileEngine(this);
+            long cancelled, redirected, launched;
+
+            @Override public Optional<Collision> trace(UUID owner, Vec3 from, Vec3 to, double radius, Set<UUID> excluded) {
+                if (owner.equals(OWNER)) {
+                    assertTrue(engine.cancel(cancelled));
+                    assertFalse(engine.cancel(cancelled));
+                    assertTrue(engine.reflect(redirected, A, EAST.multiply(-1)));
+                    engine.forget(OWNER);
+                    launched = engine.launch(B, null, START, EAST, FAST, (o, a) -> fail());
+                    engine.tick();
+                    return Optional.of(Collision.hit(.5, B));
+                }
+                return Optional.empty();
+            }
+        }
+        var world = new CallbackWorld();
+        var engine = world.engine;
+        engine.launch(OWNER, null, START, EAST, FAST, (o, a) -> fail());
+        world.cancelled = engine.launch(B, null, START, EAST, FAST, (o, a) -> fail());
+        world.redirected = engine.launch(OWNER, null, START, EAST, FAST, (o, a) -> fail());
+        engine.tick();
+        assertEquals(List.of(new Vec3(-10, 0, 0)), trail);
+        assertEquals(2, engine.size());
+        assertEquals(A, engine.state(world.redirected).orElseThrow().owner());
+        assertEquals(0, engine.state(world.launched).orElseThrow().ageTicks());
+        assertTrue(engine.state(world.cancelled).isEmpty());
+        engine.tick();
+        assertEquals(List.of(new Vec3(-10, 0, 0), new Vec3(-20, 0, 0), EAST.multiply(10)), trail);
+    }
+
+    @Test
+    void snapshotIsReusedWithoutRetainingFlightsAfterGrowthShrinkAndExpiry() throws Exception {
+        var engine = new ProjectileEngine(new World());
+        var spec = new ProjectileSpec(20, 64, 2, 0, 0, 0);
+        for (int i = 0; i < 256; i++) engine.launch(OWNER, null, START, EAST, spec, (o, a) -> fail());
+        engine.tick();
+        var buffer = snapshot(engine);
+        for (Object slot : buffer) assertNull(slot);
+        for (int i = 1; i < 256; i++) assertTrue(engine.cancel(i));
+        engine.tick();
+        assertEquals(0, engine.size());
+        assertSame(buffer, snapshot(engine));
+        for (Object slot : buffer) assertNull(slot);
+        for (int i = 0; i < 512; i++) engine.launch(B, null, START, EAST, spec, (o, a) -> fail());
+        engine.tick();
+        engine.forget(B);
+        assertEquals(0, engine.size());
+        for (Object slot : snapshot(engine)) assertNull(slot);
+        assertEquals(256 + 1 + 512, trail.size());
+        engine.close();
+        assertNull(snapshot(engine));
+    }
+
+    @Test
+    void exceptionalExitClearsAllSlotsIncludingUnvisitedPeers() throws Exception {
+        var engine = new ProjectileEngine(new World() {
+            @Override public boolean active(UUID actor) { throw new AssertionError("abort"); }
+        });
+        for (int i = 0; i < 4; i++) engine.launch(OWNER, null, START, EAST, FAST, (o, a) -> fail());
+        assertThrows(AssertionError.class, engine::tick);
+        for (Object slot : snapshot(engine)) assertNull(slot);
+        engine.close();
+        engine.tick();
+    }
+
+    // Inspect the retained buffer deterministically instead of relying on GC timing.
+    private static Object[] snapshot(ProjectileEngine engine) throws ReflectiveOperationException {
+        var field = ProjectileEngine.class.getDeclaredField("snapshot");
+        field.setAccessible(true);
+        return (Object[]) field.get(engine);
+    }
+
+    @Test
     void brokenVisualsAndHitHandlersCannotAbortPeersOrRepeatHits() {
         var engine = new ProjectileEngine(new ContactWorld() {
             public void trail(UUID owner, Vec3 from, Vec3 to) { throw new IllegalStateException(); }
