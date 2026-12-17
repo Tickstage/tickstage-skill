@@ -1,10 +1,12 @@
+import { defineBindings, defineCombo } from "./combo.ts";
 import type { Condition, Formula } from "./condition.ts";
 import type {
-  Action, Area, Chain, Cue, DamageOptions, Duration, Immediate, Motion, Projectile, RepeatEffect,
+  Action, Area, Chain, Combo, Cue, DamageOptions, Duration, Immediate, InputBinding, Motion, Projectile, RepeatEffect,
   ResourceChange, Skill, StatusRef, Target, TimelineEffect, Zone,
 } from "./types.ts";
 
 export * from "./condition.ts";
+export * from "./combo.ts";
 export type * from "./types.ts";
 
 export function defineSkill(skill: Skill): Skill {
@@ -110,13 +112,21 @@ export function sequence(...groups: (Action | readonly Action[])[]): Action[] {
 }
 
 /** JSON is a YAML subset. The Java compiler remains the authority for game rules and references. */
-export function serialize(skill: Skill): string {
-  const json = JSON.stringify(defineSkill(skill), (_key, value) => {
+export function serialize(definition: Skill | Combo): string {
+  return encode("steps" in definition ? defineCombo(definition) : defineSkill(definition));
+}
+
+export function serializeBindings(bindings: readonly InputBinding[]): string {
+  return encode(defineBindings(bindings));
+}
+
+function encode(document: Skill | Combo | readonly InputBinding[]): string {
+  const json = JSON.stringify(document, (_key, value) => {
     if (typeof value === "number" && (!Number.isFinite(value) || /e/i.test(String(value)))) {
       throw new RangeError("Expected a finite decimal without exponent");
     }
     return value;
   }, 2) + "\n";
-  if ([...json].length > 65_536) throw new RangeError("Skill exceeds 65536 code points");
+  if ([...json].length > 65_536) throw new RangeError("Document exceeds 65536 code points");
   return json;
 }

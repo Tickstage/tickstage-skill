@@ -98,3 +98,23 @@ export interface Skill {
   fragments?: Readonly<Record<string, readonly Action[]>>;
   release: readonly Action[];
 }
+
+export interface ComboStep {
+  skill: string;
+  /** Defaults to 15 ticks. */
+  window?: Duration;
+}
+
+export interface Combo {
+  id: string;
+  steps: readonly ComboStep[];
+}
+
+export type InputBinding = {
+  trigger: "right_click" | "left_click" | "sneak_right_click" | "sneak_left_click" | "swap_hand";
+  material: string;
+  cancel?: boolean;
+} & (
+  | { skill: string; combo?: never }
+  | { combo: string; skill?: never }
+);
