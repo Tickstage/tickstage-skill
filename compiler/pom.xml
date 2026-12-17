@@ -7,6 +7,25 @@
   </parent>
   <artifactId>skill-compiler</artifactId>
   <dependencies>
+    <!-- The standalone checker embeds the format reader. The compiler library has no runtime dependency on it. -->
+    <dependency>
+      <groupId>dev.tickstage.skill</groupId>
+      <artifactId>skill-fx-format</artifactId>
+      <version>${project.version}</version>
+      <scope>provided</scope>
+    </dependency>
+    <dependency>
+      <groupId>com.google.code.gson</groupId>
+      <artifactId>gson</artifactId>
+      <version>2.11.0</version>
+      <scope>provided</scope>
+      <exclusions>
+        <exclusion>
+          <groupId>com.google.errorprone</groupId>
+          <artifactId>error_prone_annotations</artifactId>
+        </exclusion>
+      </exclusions>
+    </dependency>
     <dependency>
       <groupId>dev.tickstage.skill</groupId>
       <artifactId>skill-core</artifactId>
@@ -19,6 +38,12 @@
     </dependency>
   </dependencies>
   <build>
+    <testResources>
+      <testResource>
+        <directory>${project.basedir}/../fx-runtime/src/test/resources</directory>
+        <includes><include>playback/**</include></includes>
+      </testResource>
+    </testResources>
     <plugins>
       <plugin>
         <artifactId>maven-jar-plugin</artifactId>
@@ -44,10 +69,14 @@
                   </manifest>
                   <fileset dir="${project.build.outputDirectory}" includes="dev/**"/>
                   <zipfileset src="${dev.tickstage.skill:skill-core:jar}" includes="dev/**"/>
+                  <zipfileset src="${dev.tickstage.skill:skill-fx-format:jar}"
+                              includes="studio/fx/player/format/**,META-INF/LICENSE-TickstageFX.txt"/>
+                  <zipfileset src="${com.google.code.gson:gson:jar}"
+                              includes="com/google/gson/**,META-INF/maven/com.google.code.gson/gson/**"/>
                   <zipfileset src="${org.yaml:snakeyaml:jar}"
                               includes="org/**,META-INF/versions/*/org/**,META-INF/maven/org.yaml/**"/>
                   <zipfileset dir="${project.build.sourceDirectory}/dev/tickstage/skill/cli"
-                              includes="LICENSE-SnakeYAML.txt" prefix="META-INF"/>
+                              includes="LICENSE-SnakeYAML.txt,LICENSE-Gson.txt" prefix="META-INF"/>
                 </jar>
               </target>
             </configuration>

@@ -84,6 +84,41 @@ class CheckTest {
         assertTrue(stderr.toString(StandardCharsets.UTF_8).contains("mana"));
     }
 
+    @Test void linksImportedEffectsInsidePreparationAndNestedActionsWithOptionalPackHash() throws IOException {
+        var dir = Files.createDirectory(temp.resolve("effects"));
+        try (var sample = getClass().getResourceAsStream("/playback/valid/minimal.fxp.json")) {
+            assertNotNull(sample);
+            Files.copy(sample, dir.resolve("example.fxp.json"));
+        }
+        var skill = write("beam.yml", """
+                id: beam
+                cost: {mana: 8}
+                cast: {duration: 2t, fx: fixture}
+                release:
+                  - fx: lightning_arc
+                  - fx: tickstage:guard_ring
+                  - if: "false"
+                    then: [{fx: {id: fixture, at: caster}}]
+                """);
+        assertEquals(0, run("--effects", dir.toString(), "--pack-sha1", "0".repeat(40), skill));
+        assertTrue(stdout.toString(StandardCharsets.UTF_8).contains("OK effects 1"));
+        assertEquals(1, run("--effects", dir.toString(), "--pack-sha1", "1".repeat(40), skill));
+        var pools = write("resources.yml", "mana: {max: 5}");
+        assertEquals(1, run("--effects", dir.toString(), "--resources", pools, skill));
+        assertTrue(stderr.toString(StandardCharsets.UTF_8).contains("mana"));
+        for (String broken : new String[]{
+                "cast: {fx: lost, duration: 5t}\nrelease: [{damage: 1}]",
+                "release: [{if: 'false', then: [{fx: lost}]}]"}) {
+            write("beam.yml", "id: beam\n" + broken);
+            assertEquals(0, run(skill));
+            assertEquals(1, run("--effects", dir.toString(), skill));
+            assertTrue(stderr.toString(StandardCharsets.UTF_8).contains("lost"));
+        }
+        assertEquals(2, run("--pack-sha1", "a".repeat(40), skill));
+        assertEquals(2, run("--effects", dir.toString(), "--pack-sha1", "bad", skill));
+        assertEquals(2, run("--effects", dir.toString(), "--pack-sha1", "a".repeat(40), "--pack-sha1", "a".repeat(40), skill));
+    }
+
     @Test void loadsSharedFragmentsAndValidatesEvenUnusedDependencies() throws IOException {
         var fragments = Files.createDirectory(temp.resolve("fragments")).toString();
         var skill = write("echo.yml", "id: echo\nrelease: [{use: common:blast}]");

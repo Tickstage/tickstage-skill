@@ -24,8 +24,20 @@ public final class SkillValidation {
         this.fx = fx;
     }
 
+    /** CLI callers can validate FX in isolation without guessing the server's resource catalog. */
+    public static SkillValidation effectsOnly(Predicate<String> fx) {
+        return new SkillValidation(fx);
+    }
+
+    private SkillValidation(Predicate<String> fx) {
+        this.resources = null;
+        this.attribute = key -> true;
+        this.damageType = type -> true;
+        this.fx = fx;
+    }
+
     public void check(String source, Skill skill) {
-        skill.cost().forEach((id, price) -> {
+        if (resources != null) skill.cost().forEach((id, price) -> {
             var resource = resources.get(id);
             if (resource == null) throw new IllegalArgumentException(source + " 未定义的资源 " + id);
             if (price > resource.max()) throw new IllegalArgumentException(source + " 消耗超过资源上限 " + id);
@@ -64,7 +76,7 @@ public final class SkillValidation {
                 case Action.Chain chain -> check(source, chain.effects());
                 case Action.Repeat repeat -> check(source, repeat.effects());
                 case Action.Resource change -> {
-                    if (!resources.containsKey(change.id()))
+                    if (resources != null && !resources.containsKey(change.id()))
                         throw new IllegalArgumentException(source + " 未定义的资源 " + change.id());
                 }
                 case Action.Motion ignored -> {}
