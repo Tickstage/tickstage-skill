@@ -9,7 +9,7 @@ import type {
 } from "./types.ts";
 
 export { and, balance, compare, not, or, stacks, type Comparison, type Condition, type Formula } from "./condition.ts";
-export { extension } from "./extension.ts";
+export { createExtensionFactory, extension } from "./extension.ts";
 export * from "./combo.ts";
 export * from "./definitions.ts";
 export type * from "./types.ts";

@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { chainLightning, galeStep, healingCircle, healingTouch, spreadShot, swordRain, windSlash } from "../examples/skills.ts";
 import {
   area, at, balance, call, chain, comboStep, compare, damage, dash, defineBindings, defineCombo, defineFragment, definePassives,
-  defineResources,
+  createExtensionFactory, defineResources,
   defineSkill, defineStatus, delay, endZone, extension, fx, heal, knockback, not, or, projectile, pull, removeStatus, repeat, resource, serialize,
   serializeBindings, serializeFragment, serializePassives, serializeResources, serializeStatus, stacks, status, timeline, use, when, zone,
   type Shape, type Skill,
@@ -465,4 +465,38 @@ test("the Java checker loads a generated pack and rejects a missing shared fragm
   assert.equal(broken.status, 1);
   assert.match(broken.stderr, /unknown shared fragment: storm:impact/);
   assert.doesNotMatch(broken.stdout, /OK pack /);
+});
+
+test("SDK factories and --actions agree on required names and empty signatures", t => {
+  const dir = mkdtempSync(join(tmpdir(), "skill-actions-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const catalog = join(dir, "actions.json");
+  const file = join(dir, "mark.yml");
+  const snapshot = JSON.stringify({ version: 1, actions: [
+    { id: "demo:mark", args: ["power"], options: ["element"] },
+    { id: "demo:clear", args: [], options: [] },
+  ] });
+  writeFileSync(catalog, snapshot);
+  const action = createExtensionFactory(JSON.parse(snapshot));
+  function check(...release: ReturnType<typeof extension>[]) {
+    writeFileSync(file, serialize({ id: "mark", release }));
+    const run = spawnSync("java", ["-jar", jar, "--actions", catalog, file], { encoding: "utf8" });
+    if (run.error) throw run.error;
+    return run;
+  }
+  const valid = check(
+    action({ id: "demo:mark", args: { power: "caster.attack * skill.level" }, options: { element: "frost" } }),
+    action({ id: "demo:clear" }),
+  );
+  assert.equal(valid.status, 0, valid.stderr);
+  assert.match(valid.stdout, /OK actions 2 /);
+  for (const spec of [
+    { id: "demo:mark", args: { strength: 1 }, options: { element: "frost" } },
+    { id: "demo:clear", options: { extra: "frost" } },
+  ] as const) {
+    assert.throws(() => action(spec), RangeError);
+    const rejected = check(extension(spec));
+    assert.equal(rejected.status, 1);
+    assert.ok(rejected.stderr.includes(spec.id) && rejected.stderr.includes("参数不匹配"), rejected.stderr);
+  }
 });

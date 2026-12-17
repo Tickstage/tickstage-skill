@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  area, at, chain, compare, compilePack, damage, defineFragment, defineSkill, extension, projectile,
+  area, at, chain, compare, compilePack, createExtensionFactory, damage, defineFragment, defineSkill, extension, projectile,
   repeat, serialize, serializeFragment, timeline, when, zone, type Extension, type Immediate,
 } from "../src/index.ts";
 
@@ -72,3 +72,54 @@ function invalidTypes() {
   // @ts-expect-error options must be strings
   extension({ id, options: { power: 2 } });
 }
+
+test("snapshot builders compare names by group and copy signatures on creation", () => {
+  const signature = { id, args: ["power", "offset"], options: ["element"] };
+  const snapshot = { version: 1, actions: [signature] };
+  const action = createExtensionFactory(snapshot);
+  signature.args.pop();
+  signature.options.length = 0;
+  snapshot.actions.length = 0;
+  const spec = { id, args: { offset: -2, power: "caster.attack * skill.level" }, options: { element: "frost" } } as const;
+  assert.deepEqual(action(spec), extension(spec));
+  assert.throws(() => action({ ...spec, id: "demo:other" }), /Unknown extension id/);
+  assert.throws(() => action({ ...spec, args: { power: 2 } }), /args/);
+  assert.throws(() => action({ ...spec, args: { power: 2, other: 1 } }), /args/);
+  assert.throws(() => action({ ...spec, options: { element: "frost", extra: "ice" } }), /options/);
+  assert.throws(() => action({ id, args: spec.args }), /options/);
+  assert.throws(() => action({ id, args: { power: 1, element: 2 }, options: { offset: "frost" } }), /args/);
+  assert.throws(() => action({ ...spec, options: { element: "" } }), /extension option/);
+  assert.throws(() => action({ ...spec, args: { power: "1+", offset: 2 } }), SyntaxError);
+});
+
+test("empty snapshots and empty parameter groups are restrictive", () => {
+  const empty = createExtensionFactory({ version: 1, actions: [] });
+  assert.throws(() => empty({ id }), /Unknown extension id/);
+  const parsed: unknown = JSON.parse('{"version":1,"actions":[{"id":"demo:mark","args":[],"options":[]}]}');
+  const action = createExtensionFactory(parsed);
+  assert.deepEqual(action({ id }), extension({ id }));
+  assert.deepEqual(action({ id, args: {}, options: {} }), extension({ id, args: {}, options: {} }));
+  assert.throws(() => action({ id, args: { power: 1 } }), /args/);
+  assert.throws(() => action({ id, options: { element: "frost" } }), /options/);
+});
+
+test("the complete snapshot is validated eagerly, including unused signatures", () => {
+  const signature = { id, args: ["power"], options: ["element"] };
+  const valid = { version: 1, actions: [signature] };
+  for (const bad of [null, [], {}, { ...valid, extra: 1 }, { ...valid, version: "1" }, { ...valid, version: 2 },
+    { version: 1 }, { actions: [] }, { ...valid, actions: {} }]) {
+    assert.throws(() => createExtensionFactory(bad));
+  }
+  const args = Array.from({ length: 16 }, (_, i) => "arg" + i);
+  createExtensionFactory({ version: 1, actions: [{ id, args, options: [] }] });
+  const second = { ...signature, id: "demo:next" };
+  for (const bad of [
+    null, [], {}, signature, { id: "demo:missing" }, { ...second, extra: 1 }, { ...second, id: "missing" },
+    { ...second, id: "a:b:c" }, { ...second, id: 1 }, { ...second, args }, { ...second, args: {} },
+    { ...second, args: [1] }, { ...second, options: "element" }, { ...second, options: ["not valid"] },
+    { ...second, args: ["x:y"] }, { ...second, options: ["x:y"] }, { ...second, args: ["power", "power"] },
+    { ...second, options: ["element", "element"] }, { ...second, args: ["element"] },
+  ]) {
+    assert.throws(() => createExtensionFactory({ version: 1, actions: [signature, bad] }));
+  }
+});
