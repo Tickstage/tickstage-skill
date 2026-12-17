@@ -24,12 +24,16 @@ public sealed interface Action {
         public Heal { Objects.requireNonNull(amount); }
     }
 
-    record Fx(String id, Anchor at) implements Action {
+    record Fx(String id, Anchor at, Asset asset) implements Action {
+        /** Immutable, platform-supplied data. Never retain a live entity, world or player here. */
+        public interface Asset { String id(); }
         public enum Anchor { CASTER, TARGET, ORIGIN }
+        public Fx(String id, Anchor at) { this(id, at, null); }
         public Fx(String id) { this(id, Anchor.TARGET); }
         public Fx {
             Skill.checkId(id);
             Objects.requireNonNull(at);
+            if (asset != null && !id.equals(asset.id())) throw new IllegalArgumentException("Mismatched FX asset");
         }
     }
 

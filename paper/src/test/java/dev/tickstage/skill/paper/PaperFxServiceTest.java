@@ -1,6 +1,11 @@
 package dev.tickstage.skill.paper;
 
 import dev.tickstage.skill.paper.api.TickstageFxApi;
+import dev.tickstage.skill.core.Action;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import studio.fx.player.bukkit.EmbeddedFx;
@@ -51,6 +56,29 @@ class PaperFxServiceTest {
         assertEquals(UNKNOWN_EFFECT, api.play(second, "spark"));
         assertEquals(ACCEPTED, api.play(second, "flash"));
         assertEquals(1, api.activeInstances());
+    }
+
+    @Test void compiledSkillsKeepTheirPlaybackAfterReplacementOrRemoval(@TempDir Path directory) throws IOException {
+        Files.writeString(directory.resolve("blink.yml"), """
+                id: blink
+                release:
+                  - delay: 1t
+                  - fx: {id: spark, at: caster}
+                  - fx: spark
+                """);
+        var old = SkillFiles.load(directory, null, Map.of(), Set.of(), catalog).get("blink");
+        var replacement = playback("spark", 0);
+        catalog = Map.of("spark", replacement);
+        var next = SkillFiles.load(directory, null, Map.of(), Set.of(), catalog).get("blink");
+        catalog = Map.of();
+        assertThrows(IllegalArgumentException.class, () -> SkillFiles.load(directory, null, Map.of(), Set.of(), catalog));
+        var host = new PaperCombatWorld(null, null, null, null, player::play, () -> {});
+        host.fx((Action.Fx) next.release().get(1), second, second);
+        assertEquals(0, player.size());
+        host.fx((Action.Fx) old.release().get(1), first, first);
+        host.fx((Action.Fx) old.release().get(2), first, second);
+        assertEquals(2, player.size());
+        assertEquals(UNKNOWN_EFFECT, api.play(second, "spark"));
     }
 
     @Test void missingAnchorsAndSharedCapacityDoNotStopOtherCallers() {

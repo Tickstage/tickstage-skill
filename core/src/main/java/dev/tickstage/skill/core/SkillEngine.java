@@ -573,7 +573,7 @@ public final class SkillEngine implements AutoCloseable {
                         case TARGET -> target;
                         case ORIGIN -> from;
                     };
-                    world.fx(fx.id(), from, anchor);
+                    world.fx(fx, from, anchor);
                 } catch (RuntimeException error) {
                     report(caster, id, error);
                 }

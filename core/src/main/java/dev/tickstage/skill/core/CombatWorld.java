@@ -48,6 +48,11 @@ public interface CombatWorld {
         throw new UnsupportedOperationException("Missing healing backend");
     }
 
+    /** Hosts with compiled assets receive the exact version linked when the skill was loaded. */
+    default void fx(Action.Fx effect, UUID from, UUID target) {
+        fx(effect.id(), from, target);
+    }
+
     void fx(String id, UUID from, UUID target);
 
     default void onError(UUID caster, String skillId, RuntimeException error) {

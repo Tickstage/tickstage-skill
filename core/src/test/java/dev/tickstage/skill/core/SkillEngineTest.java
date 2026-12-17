@@ -282,7 +282,26 @@ class SkillEngineTest {
         idle();
     }
 
+    @Test void delayedFxDispatchesTheOriginalAssetEvenAfterANewCastUsesTheSameId() {
+        record Asset(String id, int revision) implements Action.Fx.Asset {}
+        var old = new Asset("spark", 1);
+        var next = new Asset("spark", 2);
+        assertEquals(ACCEPTED, engine.cast(A, B, skill(2, 0, new Action.Fx("spark", Action.Fx.Anchor.TARGET, old))));
+        assertEquals(ACCEPTED, engine.cast(C, D, skill(0, 0, new Action.Fx("spark", Action.Fx.Anchor.CASTER, next))));
+        engine.tick();
+        engine.tick();
+        assertEquals(List.of(next, old), world.assets);
+        assertEquals(List.of(C, B), world.targets);
+        assertThrows(IllegalArgumentException.class, () -> new Action.Fx("other", Action.Fx.Anchor.TARGET, old));
+    }
+
     private final class World implements CombatWorld {
+        final List<Action.Fx.Asset> assets = new ArrayList<>();
+        @Override public void fx(Action.Fx effect, UUID from, UUID target) {
+            if (effect.asset() != null) assets.add(effect.asset());
+            CombatWorld.super.fx(effect, from, target);
+        }
+
         final Set<UUID> dead = new HashSet<>();
         final List<DamageRequest> hits = new ArrayList<>();
         final List<Long> fxTicks = new ArrayList<>();

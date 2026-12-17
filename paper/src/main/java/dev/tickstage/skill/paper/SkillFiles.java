@@ -8,6 +8,8 @@ import dev.tickstage.skill.compiler.StatusCompiler;
 import dev.tickstage.skill.core.status.StatusDefinition;
 import dev.tickstage.skill.compiler.SkillValidation;
 import dev.tickstage.skill.core.Skill;
+import dev.tickstage.skill.core.Action;
+import studio.fx.player.format.Playback;
 
 import dev.tickstage.skill.core.resource.ResourceDefinition;
 import java.io.IOException;
@@ -17,20 +19,27 @@ import java.util.Set;
 import java.util.Map;
 
 final class SkillFiles {
+    record StudioAsset(Playback data) implements Action.Fx.Asset {
+        @Override public String id() { return data.id(); }
+    }
+
     static Map<String, Skill> load(Path directory) throws IOException {
         return load(directory, null, Map.of());
     }
 
     static Map<String, Skill> load(Path directory, Path statuses, Map<String, ResourceDefinition> resources) throws IOException {
-        return load(directory, statuses, resources, Set.of(), Set.of());
+        return load(directory, statuses, resources, Set.of(), Map.of());
     }
 
     static Map<String, Skill> load(Path directory, Path statuses, Map<String, ResourceDefinition> resources,
-                                   Set<String> mapped, Set<String> effects) throws IOException {
+                                   Set<String> mapped, Map<String, Playback> effects) throws IOException {
         var validation = new SkillValidation(resources,
                 key -> mapped.contains(key) || PaperCombatWorld.supports(key),
-                type -> type.equals("magic") || type.equals("physical"), id -> id.equals("lightning_arc") || effects.contains(id));
-        var compiler = new SkillCompiler(loadStatuses(statuses, validation));
+                type -> type.equals("magic") || type.equals("physical"), id -> id.equals("lightning_arc") || effects.containsKey(id));
+        var compiler = new SkillCompiler(loadStatuses(statuses, validation), id -> {
+            var data = effects.get(id);
+            return data == null ? null : new StudioAsset(data);
+        });
         var skills = DefinitionFiles.load(directory, "技能", (source, yaml) -> {
             Skill skill = compiler.compile(source, yaml);
             validation.check(source, skill);

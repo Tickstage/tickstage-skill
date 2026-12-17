@@ -1,6 +1,8 @@
 package dev.tickstage.skill.paper;
 
 import dev.tickstage.skill.core.CombatWorld;
+import dev.tickstage.skill.core.Action;
+import studio.fx.player.format.Playback;
 import dev.tickstage.skill.core.DamageRequest;
 import dev.tickstage.skill.core.DamageResult;
 import dev.tickstage.skill.core.combat.Attributes;
@@ -39,13 +41,13 @@ final class PaperCombatWorld implements CombatWorld {
     @Override public void movementControlsChanged() { syncControls.run(); }
 
     private final PaperEffects effects;
-    private final BiConsumer<String, UUID> playback;
+    private final BiConsumer<Playback, UUID> playback;
     private final Server server;
     private final Logger logger;
     private final PaperAreas areas;
 
     PaperCombatWorld(Server server, Logger logger, CombatBridge bridge, PaperEffects effects,
-                     BiConsumer<String, UUID> playback, Runnable syncControls) {
+                     BiConsumer<Playback, UUID> playback, Runnable syncControls) {
         this.syncControls = syncControls;
         this.playback = playback;
         this.effects = effects;
@@ -195,9 +197,15 @@ final class PaperCombatWorld implements CombatWorld {
     }
 
     @Override
+    public void fx(Action.Fx effect, UUID from, UUID target) {
+        if (effect.asset() instanceof SkillFiles.StudioAsset asset) playback.accept(asset.data(), target);
+        else fx(effect.id(), from, target);
+    }
+
+    @Override
     public void fx(String id, UUID from, UUID target) {
         if (id.equals("lightning_arc")) effects.lightning(from, target);
-        else playback.accept(id, target);
+        else throw new IllegalArgumentException("未绑定的特效 " + id);
     }
 
     @Override

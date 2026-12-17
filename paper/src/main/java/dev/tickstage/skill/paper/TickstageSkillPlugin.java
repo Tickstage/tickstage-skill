@@ -82,7 +82,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         static Catalog load(Path folder, Map<String, ResourceDefinition> resources, Set<String> items,
                             Set<String> mapped, PlaybackLibrary library) throws IOException {
             Map<String, Playback> effects = library == null ? Map.of() : library.load(folder.resolveSibling("effects"));
-            var skills = SkillFiles.load(folder, folder.resolveSibling("statuses"), resources, mapped, effects.keySet());
+            var skills = SkillFiles.load(folder, folder.resolveSibling("statuses"), resources, mapped, effects);
             var combos = SkillFiles.combos(folder.resolveSibling("combos"), skills.keySet());
             var bindings = InputBindings.load(folder.resolveSibling("bindings.yml"), skills.keySet(), items, combos.keySet());
             Path file = folder.resolveSibling("passives.yml");
@@ -162,7 +162,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
             accounts = external;
         }
         engine = new SkillEngine(new PaperCombatWorld(getServer(), getLogger(), bridge, effects,
-                (id, anchor) -> playback.play(catalog.effects().get(id), anchor), this::syncControls),
+                playback::play, this::syncControls),
                 accounts, limits);
         feedback = new SkillFeedback(getServer(), engine, resources.containsKey("mana"),
                 getConfig().getBoolean("feedback.action-bar", true));

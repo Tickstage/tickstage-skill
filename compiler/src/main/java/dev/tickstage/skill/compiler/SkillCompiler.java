@@ -17,18 +17,25 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.regex.Pattern;
 
 public final class SkillCompiler {
     private static final Pattern TIME = Pattern.compile("[0-9]+(?:t|(?:[.][0-9]+)?[sm])");
 
     private final Map<String, StatusDefinition> statuses;
+    private final Function<String, Action.Fx.Asset> assets;
 
     public SkillCompiler() {
         this(Map.of());
     }
 
     public SkillCompiler(Map<String, StatusDefinition> statuses) {
+        this(statuses, id -> null);
+    }
+
+    public SkillCompiler(Map<String, StatusDefinition> statuses, Function<String, Action.Fx.Asset> assets) {
+        this.assets = java.util.Objects.requireNonNull(assets);
         this.statuses = Map.copyOf(statuses);
         this.statuses.forEach((id, definition) -> {
             if (!id.equals(definition.id())) throw new IllegalArgumentException("Mismatched status id: " + id);
@@ -279,8 +286,11 @@ public final class SkillCompiler {
         }
     }
 
-    private static Action.Fx fx(YamlValue body) {
-        if (body.isString()) return new Action.Fx(identifier(body));
+    private Action.Fx fx(YamlValue body) {
+        if (body.isString()) {
+            String id = identifier(body);
+            return new Action.Fx(id, Action.Fx.Anchor.TARGET, assets.apply(id));
+        }
         var fields = body.fields("id", "at");
         var at = fields.get("at");
         var anchor = at == null ? Action.Fx.Anchor.TARGET : switch (at.string()) {
@@ -289,7 +299,8 @@ public final class SkillCompiler {
             case "origin" -> Action.Fx.Anchor.ORIGIN;
             default -> throw at.error("expected caster, target or origin");
         };
-        return new Action.Fx(identifier(fields.require("id")), anchor);
+        String id = identifier(fields.require("id"));
+        return new Action.Fx(id, anchor, assets.apply(id));
     }
 
     private static Action.Motion motion(YamlValue body, MotionSpec.Kind kind) {
