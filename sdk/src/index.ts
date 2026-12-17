@@ -1,7 +1,7 @@
 import { defineBindings, defineCombo } from "./combo.ts";
 import { definePassives, defineResources, defineStatus } from "./definitions.ts";
 import { checkExtension } from "./extension.ts";
-import { identifier } from "./validation.ts";
+import { checkPackClasses, identifier } from "./validation.ts";
 import type { Condition, Formula } from "./condition.ts";
 import type {
   Action, Area, AreaTarget, Chain, Combo, Cue, DamageOptions, Duration, Fragment, Fx, FxAnchor, Immediate, InputBinding, Motion, Passive,
@@ -16,6 +16,15 @@ export type * from "./types.ts";
 
 export function defineSkill(skill: Skill): Skill {
   const { maxLevel = 1, target } = skill;
+  if (Object.hasOwn(skill, "classes")) {
+    if (!Array.isArray(skill.classes) || !skill.classes.length) throw new RangeError("Expected non-empty classes");
+    const seen = new Set<string>();
+    for (const id of skill.classes) {
+      identifier(id);
+      if (seen.has(id)) throw new RangeError("Duplicate class " + id);
+      seen.add(id);
+    }
+  }
   if (target !== undefined && target !== "self" && target !== "aim" && target !== "point") {
     if (typeof target !== "object" || target === null || Array.isArray(target) ||
         Object.keys(target).some(key => key !== "type" && key !== "range") ||
@@ -291,5 +300,6 @@ export function compilePack(pack: SkillPack): Readonly<Record<string, string>> {
   if (pack.resources && Object.keys(pack.resources).length) files["resources.yml"] = serializeResources(pack.resources);
   if (pack.passives !== undefined) files["passives.yml"] = serializePassives(pack.passives);
   if (pack.bindings !== undefined) files["bindings.yml"] = serializeBindings(pack.bindings);
+  checkPackClasses(pack);
   return Object.freeze(files);
 }

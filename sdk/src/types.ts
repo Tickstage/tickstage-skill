@@ -121,6 +121,8 @@ export interface Fragment {
 
 export interface Skill {
   id: string;
+  /** Omit for a shared skill. A restricted skill names each allowed class once. */
+  classes?: readonly string[];
   /** Integer from 1 to 1000. The compiler defaults omitted levels to 1. */
   maxLevel?: number;
   name?: string;
@@ -148,6 +150,8 @@ export interface Combo {
 }
 
 export type InputBinding = {
+  /** A class-specific input takes priority over the shared binding for this trigger and item. */
+  class?: string;
   trigger: "right_click" | "left_click" | "sneak_right_click" | "sneak_left_click" | "swap_hand";
   material: string;
 } & (

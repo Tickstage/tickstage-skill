@@ -39,7 +39,8 @@ export function defineBindings(bindings: readonly InputBinding[]): readonly Inpu
       if (typeof binding.buffer !== "string") throw new RangeError("Expected a buffer duration");
       checkDuration(binding.buffer, 10);
     }
-    const key = binding.trigger + " " + binding.material.toUpperCase();
+    if (Object.hasOwn(binding, "class")) identifier(binding.class!);
+    const key = [binding.trigger, binding.material.toUpperCase(), binding.class].join(" ");
     if (seen.has(key)) throw new RangeError("Duplicate binding " + key);
     seen.add(key);
   }
