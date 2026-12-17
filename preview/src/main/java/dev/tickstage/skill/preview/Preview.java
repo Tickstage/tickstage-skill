@@ -76,7 +76,8 @@ public final class Preview {
         }
     }
 
-    record Scene(StudioPack.Assets assets, List<List<StudioFrames.Pose>> frames) {}
+    record Scene(StudioPack.Assets assets, List<List<StudioFrames.Pose>> frames,
+                 List<StudioFrames.Emission> emissions, List<StudioFrames.Sound> sounds) {}
 
     private static Replay.Trace withModels(Replay.Trace trace, OfflinePack pack, Path archive) throws IOException {
         var used = new TreeMap<String, Playback>();
@@ -91,13 +92,17 @@ public final class Preview {
             return trace;
         }
         var assets = StudioPack.load(archive, used.values());
-        var poses = new StudioFrames(trace.frames()).render(trace.events(), used);
-        if (poses.stream().allMatch(List::isEmpty)) {
-            trace.warnings().add("当前时间范围内没有可绘制的 Studio 模型。");
+        var player = new StudioFrames(trace.frames());
+        var poses = player.render(trace.events(), used);
+        var emissions = player.emissions();
+        var sounds = player.sounds();
+        if (player.dropped() > 0) trace.warnings().add("超过显示预算，省略 " + player.dropped() + " 条粒子或声音明细。");
+        if (poses.stream().allMatch(List::isEmpty) && emissions.isEmpty()) {
+            trace.warnings().add("当前时间范围内没有可绘制的 Studio 模型或粒子。");
             return trace;
         }
         return new Replay.Trace(trace.schema(), trace.skill(), trace.combo(), trace.ticks(), trace.mode(),
-                trace.frames(), trace.events(), trace.warnings(), new Scene(assets, poses));
+                trace.frames(), trace.events(), trace.warnings(), new Scene(assets, poses, emissions, sounds));
     }
 
     private static String html(String json, boolean withModels) throws IOException {

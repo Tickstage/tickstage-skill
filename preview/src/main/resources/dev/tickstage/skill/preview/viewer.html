@@ -139,7 +139,8 @@ canvas{display:block;width:100%;height:100%}
 select{border:1px solid #314259;border-radius:6px;background:#101e30;font-size:12px;padding:5px 7px;color:#b6c8dd}
 #events{overflow:auto;overscroll-behavior:contain;flex:1}
 *{scrollbar-width:thin;scrollbar-color:#324963 transparent}
-.event{content-visibility:auto;contain-intrinsic-block-size:38px;width:100%;display:grid;grid-template-columns:36px 26px minmax(0,1fr) auto;gap:10px;border-radius:0;text-align:left;padding:10px 14px;border-left:3px solid transparent;border-bottom:1px solid #1c2a3d}
+#events.large .event{content-visibility:auto;contain-intrinsic-block-size:38px}
+.event{width:100%;display:grid;grid-template-columns:36px 26px minmax(0,1fr) auto;gap:10px;border-radius:0;text-align:left;padding:10px 14px;border-left:3px solid transparent;border-bottom:1px solid #1c2a3d}
 .event.current{background:#223143;border-left-color:var(--gold)}
 .event .stamp{font:12px var(--mono);color:var(--muted)}
 .event.current .stamp{color:var(--gold)}
@@ -300,7 +301,7 @@ kbd{font:12px var(--mono);background:#22344c;padding:4px 8px;border:1px solid #3
  <p>每秒 20 刻。拖动时间轴或点选事件定位，滚轮缩放场地，拖动平移。点选角色查看生命值与三维坐标。</p>
  <p id="settlement"></p>
  <p>2D 场地按 X、Z 轴俯视。标记表示模拟中的位置和事件，Studio 指令只显示触发提示。</p>
- <p id="modelHelp" hidden>3D 特效只展示资源包模型与锚点，不模拟角色、粒子或音效。拖动旋转，滚轮缩放，按 F 还原镜头。时间轴底部的紫色细线表示有模型的时段。</p>
+ <p id="modelHelp" hidden>3D 视图显示资源包模型、锚点与粒子发射位置。发射点保留 3 刻余光，不模拟粒子随机扩散或播放音效。拖动旋转，滚轮缩放，按 F 还原镜头。时间轴底部的紫色细线表示特效可见时段。</p>
 </dialog>
 <script>/*__TICKSTAGE_VIEWER3D__*/</script>
 <script type="application/json" id="trace">__TICKSTAGE_TRACE__</script>
@@ -358,6 +359,13 @@ function viewer({skill, combo, ticks, mode, frames, events, warnings, scene}) {
   for (const e of events) rows[e.tick].push(e);
   const hits=events.filter(e=>e.type==="hit");
   const total=list=>fmt(list.reduce((sum,e)=>sum+(e.actual??0),0));
+  const bursts=frames.map(()=>[]),sounds=new Map();
+  for(const e of scene?.emissions??[])bursts[e.tick].push(e);
+  for(const e of scene?.sounds??[]){
+    const key=e.tick+"/"+e.instance;
+    if(!sounds.has(key))sounds.set(key,[]);
+    sounds.get(key).push(e);
+  }
   const steps=combo?.steps??[skill], picker=$("stepPicker");
   const stepAt=i=>combo ? frames[i].step??0 : 0;
   const skillName=step=>step.name||step.id;
@@ -515,15 +523,18 @@ function viewer({skill, combo, ticks, mode, frames, events, warnings, scene}) {
   function studio(){
     const view=spatial.render(tick);
     const poses=scene.frames[tick];
-    const ids=new Set(poses.map(p=>p.effect));
+    const shown=poses.concat(bursts[tick]);
+    const ids=new Set(shown.map(p=>p.effect));
     $("modelTitle").textContent=[...ids].join(" · ")||"Studio";
-    $("modelCount").textContent=new Set(poses.map(p=>p.instance)).size+" 实例 / "+view.count+" 模型";
+    $("modelCount").textContent=new Set(shown.map(p=>p.instance)).size+" 实例 / "+view.count+" 模型"
+      +(view.origins?" / "+view.origins+" 发射点":"");
     $("zoom").textContent=Math.round(view.zoom*100)+"%";
     compass(view.axes);
-    $("noModel").hidden=view.ready && view.count>0;
+    const present=view.count>0||view.origins>0;
+    $("noModel").hidden=view.ready && present;
     if(!$("noModel").hidden){
-      $("modelHint").textContent=view.count?"正在载入模型纹理":"当前刻没有可见模型";
-      $("findModel").hidden=!!view.count||spatial.best<0;
+      $("modelHint").textContent=present?"正在载入模型纹理":"当前刻没有可见特效";
+      $("findModel").hidden=present||spatial.best<0;
       $("findModel").textContent="跳到第 "+spatial.best+" 刻";
     }
   }
@@ -773,9 +784,9 @@ function viewer({skill, combo, ticks, mode, frames, events, warnings, scene}) {
     if(spatial){
       c.fillStyle=violet;
       for(let i=0;i<=ticks;i++){
-        if(!scene.frames[i].length)continue;
+        if(!scene.frames[i].length&&!bursts[i].length)continue;
         const start=i;
-        while(i<ticks&&scene.frames[i+1].length)i++;
+        while(i<ticks&&(scene.frames[i+1].length||bursts[i+1].length))i++;
         c.fillRect(px(start),h-3,Math.max(2,px(Math.min(ticks,i+1))-px(start)),2);
       }
     }
@@ -800,7 +811,10 @@ function viewer({skill, combo, ticks, mode, frames, events, warnings, scene}) {
     }
     if(e.type==="trail")return [name,coords(e)+" → "+coords({x:e.endX,y:e.endY,z:e.endZ})];
     if(e.type==="boundary")return [name,e.id==="box"?fmt(e.width)+" × "+fmt(e.depth)+" 格":"半径 "+fmt(e.radius)+" 格"];
-    if(e.type==="studio")return ["Studio · "+at(ops,e.phase),e.id||"锚点","指令 "+e.count];
+    if(e.type==="studio"){
+      const audio=e.phase==="sound"&&sounds.get(e.tick+"/"+e.instance);
+      return ["Studio · "+at(ops,e.phase),audio?audio.map(s=>s.sound).join(" · "):e.id||"锚点","指令 "+e.count];
+    }
     if(e.type==="fx")return [name+(e.phase?" · "+at(ops,e.phase):""),e.id||actorName(e.to)];
     const index=stepAt(e.tick);
     return [name,(combo?"第 "+(index+1)+" 段 · ":"")+(e.id||steps[index].id)];
@@ -821,8 +835,14 @@ function viewer({skill, combo, ticks, mode, frames, events, warnings, scene}) {
       body.append(node("b",label),node("small",detail,"clip"));
       button.append(node("span",e.tick+"t","stamp"),mark,body,node("span",value,"value"));
       button.title=timeLabel(e.tick)+" · "+label+" · "+detail+(e.x!=null?" · X Y Z  "+coords(e):"");
+      if(e.type==="studio"&&e.phase==="sound"){
+        const played=sounds.get(e.tick+"/"+e.instance);
+        if(played?.length)button.title=played.map(s=>s.sound+" · 音量 "+fmt(s.volume)+" · 音高 "+fmt(s.pitch)
+          +" · X Y Z  "+s.position.map(fmt).join(" ")).join("\n");
+      }
       fragment.append(button);byTick[e.tick].push(button);
     });
+    log.classList.toggle("large",visible.length>500);
     log.replaceChildren(fragment);
     $("empty").hidden=!!visible.length;
     $("count").textContent=visible.length;

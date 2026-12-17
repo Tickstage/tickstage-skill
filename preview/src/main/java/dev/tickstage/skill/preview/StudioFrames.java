@@ -14,6 +14,7 @@ import studio.fx.player.runtime.PlayOptions;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -25,6 +26,22 @@ import java.util.logging.Logger;
 final class StudioFrames implements FxBackend {
     record Pose(long instance, String effect, String entity, String model, double[] position,
                 double[] rotation, double[] scale, Integer brightness, String billboard, double[] anchor) {}
+
+    record Emission(int tick, long instance, String effect, String particle, double[] position, int count,
+                    double[] spread, double speed, double size, double[] color, double[] toColor, boolean force) {}
+    record Sound(int tick, long instance, String effect, String sound, double[] position,
+                 String category, double volume, double pitch) {}
+
+    private static final int MAX_COMMANDS = 16_384;
+    private final List<Emission> emissions = new ArrayList<>();
+    private final List<Sound> sounds = new ArrayList<>();
+    // Distinct instances can occupy the exact same position. Keep identity, not coordinate equality.
+    private final Map<AnchorPose, RecordedAnchor> sources = new IdentityHashMap<>();
+    private int dropped;
+
+    List<Emission> emissions() { return List.copyOf(emissions); }
+    List<Sound> sounds() { return List.copyOf(sounds); }
+    int dropped() { return dropped; }
 
     private static final int MAX_POSES = 16_384;
     private static final PlayOptions HOLD = PlayOptions.DEFAULT.withUntilStopped(true);
@@ -50,6 +67,7 @@ final class StudioFrames implements FxBackend {
         int next = 0, total = 0;
         try {
             for (tick = 0; tick < frames.size(); tick++) {
+                sources.clear();
                 while (next < events.size() && events.get(next).get("tick").getAsInt() == tick) {
                     var e = events.get(next++);
                     if (!e.get("type").getAsString().equals("fx")) continue;
@@ -66,6 +84,7 @@ final class StudioFrames implements FxBackend {
             return output;
         } finally {
             manager.stopAll(EndReason.STOPPED);
+            sources.clear();
         }
     }
 
@@ -90,12 +109,16 @@ final class StudioFrames implements FxBackend {
     }
 
     private final class RecordedAnchor implements Anchor {
+        private final long instance;
+        private final String effect;
         private final String owner;
         private final boolean fixed;
         private final AnchorPose initial;
         private final int born = tick;
 
         RecordedAnchor(JsonObject cue, boolean fixed) {
+            instance = cue.get("instance").getAsLong();
+            effect = cue.get("id").getAsString();
             owner = cue.get(cue.has("to") ? "to" : "from").getAsString();
             this.fixed = fixed || !cue.has("to");
             initial = new AnchorPose("preview", cue.get("x").getAsDouble(), cue.get("y").getAsDouble(),
@@ -103,6 +126,12 @@ final class StudioFrames implements FxBackend {
         }
 
         @Override public AnchorPose pose() {
+            var current = currentPose();
+            if (current != null) sources.put(current, this);
+            return current;
+        }
+
+        private AnchorPose currentPose() {
             if (tick == born) return initial;
             for (var actor : frames.get(tick).actors()) {
                 if (!owner.equals(actor.id())) continue;
@@ -161,7 +190,23 @@ final class StudioFrames implements FxBackend {
     @Override public boolean isAlive(Handle handle) { return live.contains(handle); }
     @Override public void remove(Handle handle) { live.remove(handle); }
 
-    // These commands are shown separately on the event timeline.
-    @Override public void particle(AnchorPose pose, Op.Particle op, double[] world) {}
-    @Override public void sound(AnchorPose pose, Op.Sound op, double[] world) {}
+    private boolean retainCommand() {
+        if (emissions.size() + sounds.size() < MAX_COMMANDS) return true;
+        dropped++;
+        return false;
+    }
+
+    @Override public void particle(AnchorPose pose, Op.Particle op, double[] world) {
+        if (!retainCommand()) return;
+        var source = sources.get(pose);
+        emissions.add(new Emission(tick, source.instance, source.effect, op.particle(), world,
+                op.count(), op.spread(), op.speed(), op.size(), op.color(), op.toColor(), op.force()));
+    }
+
+    @Override public void sound(AnchorPose pose, Op.Sound op, double[] world) {
+        if (!retainCommand()) return;
+        var source = sources.get(pose);
+        sounds.add(new Sound(tick, source.instance, source.effect, op.sound(), world, op.category(),
+                op.volume(), op.pitch()));
+    }
 }

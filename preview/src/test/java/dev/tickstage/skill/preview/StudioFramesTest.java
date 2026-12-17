@@ -4,6 +4,7 @@ import com.google.gson.JsonObject;
 import org.junit.jupiter.api.Test;
 import studio.fx.player.format.Op;
 import studio.fx.player.format.Playback;
+import studio.fx.player.format.ParticleKind;
 import studio.fx.player.format.Transform;
 
 import java.util.List;
@@ -75,6 +76,28 @@ class StudioFramesTest {
             assertArrayEquals(new double[]{1,3,0}, output.get(2).getFirst().position(), EPS);
             assertTrue(output.get(3).isEmpty());
         }
+    }
+
+    @Test void emissionOriginsIncludeDisplayInterpolationYawAndDistinctInstanceIdentity() {
+        var particle = new Op.Particle("minecraft:dust", ParticleKind.DUST, "display",
+                new double[]{0, .2, 0}, 4, new double[]{.1, 0, .2}, .25, false, new double[]{0, 1, 1}, null, 1);
+        var sound = new Op.Sound("minecraft:block.bell.use", null, "block", 1, .5, new double[]{1, 0, 0});
+        var fx = new Playback("gem", "1", "demo", "1.21.11", 75, "0".repeat(40), "0".repeat(64),
+                4, 6, true, true, Set.of(A), effect(true).entities(), List.of(), List.of(),
+                Map.of(0, List.of(new Op.Spawn("display", A, IDLE), sound),
+                        1, List.of(new Op.TransformTo("display", transform(5), 2)),
+                        2, List.of(particle)), 4);
+        var player = new StudioFrames(frames(20));
+        player.render(List.of(event(1,"start",0,false), event(2,"start",0,false), event(1,"stop",2,false)),
+                Map.of("gem", fx));
+        assertEquals(List.of(1L,2L), player.sounds().stream().map(StudioFrames.Sound::instance).toList());
+        assertArrayEquals(new double[]{0,0,-1}, player.sounds().getFirst().position(), EPS);
+        assertEquals(1, player.emissions().size());
+        var hit = player.emissions().getFirst();
+        assertEquals(2, hit.instance());
+        assertEquals(2, hit.tick());
+        assertEquals(4, hit.count());
+        assertArrayEquals(new double[]{1,3.2,0}, hit.position(), EPS);
     }
 
     @Test void concurrentInstancesStopIndividuallyHoldAndTimeOut() {

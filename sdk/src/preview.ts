@@ -118,6 +118,33 @@ export interface Pose {
   anchor: [x: number, y: number, z: number];
 }
 
+export interface Emission {
+  tick: number;
+  instance: number;
+  effect: string;
+  particle: string;
+  /** Exact server emission origin, before client-side random spread or motion. */
+  position: [number, number, number];
+  count: number;
+  spread: [number, number, number];
+  speed: number;
+  size: number;
+  color?: [number, number, number];
+  toColor?: [number, number, number];
+  force: boolean;
+}
+
+export interface SoundCue {
+  tick: number;
+  instance: number;
+  effect: string;
+  sound: string;
+  position: [number, number, number];
+  category: string;
+  volume: number;
+  pitch: number;
+}
+
 export interface PreviewScene {
   assets: {
     sha1: string;
@@ -127,6 +154,8 @@ export interface PreviewScene {
   };
   /** Visible entities per tick, indexed like SkillPreview.frames. */
   frames: Pose[][];
+  emissions: Emission[];
+  sounds: SoundCue[];
 }
 
 export interface SkillPreview {

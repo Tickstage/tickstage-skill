@@ -114,7 +114,7 @@ final class Timeline {
                 studio(playback, cue, stops.getOrDefault(cue.instance(), Long.MAX_VALUE));
         }
         if (!summaries.isEmpty()) warnings.add(withModels
-                ? "3D 视图按刻展示资源包模型。粒子和声音显示为时间轴指令，未模拟客户端光影。"
+                ? "3D 视图按刻显示模型和粒子发射位置。声音只记录触发信息，未模拟客户端光影。"
                 : "Studio 显示锚点和各刻指令数量。可用 --resource-pack 加载三维模型。");
         events.sort(Comparator.comparingInt(e -> e.get("tick").getAsInt()));
         return events;

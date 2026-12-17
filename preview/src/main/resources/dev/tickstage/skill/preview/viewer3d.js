@@ -4,6 +4,8 @@ function createStudioView(canvas, scene, refresh, fallback) {
   const gl=canvas.getContext("webgl2",{alpha:false,antialias:true,powerPreference:"low-power"});
   if(!gl)throw new Error("当前浏览器无法使用 WebGL 2");
   const {assets,frames}=scene;
+  const emissions=frames.map(()=>[]);
+  for(const e of scene.emissions??[])emissions[e.tick].push(e);
   const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
   const add=(a,b)=>a.map((n,i)=>n+b[i]);
   const sub=(a,b)=>a.map((n,i)=>n-b[i]);
@@ -82,7 +84,7 @@ function createStudioView(canvas, scene, refresh, fallback) {
       // Near and far planes scale with the orbit distance.
       return vec4(p.xy*lens+shift*depth,depth*1.001-distanceToCenter*.01,depth);
     }`;
-  let grid,mark,surface;
+  let grid,mark,surface,points,stream;
   function shaders() {
     grid=compile(`
       out vec2 uv;
@@ -126,6 +128,25 @@ function createStudioView(canvas, scene, refresh, fallback) {
         float crosshair=(1.-smoothstep(.025,.1,min(p.x,p.y)))*smoothstep(.28,.49,d);
         color=vec4(.35,.88,1.,max(halo*.65,max(crosshair,.9*(1.-smoothstep(.08,.17,d)))));
       }`, "view lens shift distanceToCenter anchor size");
+    points=compile(camera+`
+      layout(location=0) in vec3 offset;
+      layout(location=1) in vec4 tint;
+      layout(location=2) in float size;
+      out vec4 shade;
+      void main(){
+        gl_Position=project(offset);
+        gl_PointSize=size;
+        shade=tint;
+      }`,`
+      in vec4 shade;
+      out vec4 color;
+      void main(){
+        float d=length(gl_PointCoord-.5)*2.;
+        float energy=exp(-5.*d*d);
+        color=vec4(shade.rgb+vec3(.42)*energy,shade.a*(energy+.55*exp(-24.*d*d)));
+      }`, "view lens distanceToCenter shift");
+    stream=gl.createBuffer();
+    buffers.push(stream);
     surface=compile(camera+`
       layout(location=0) in vec3 position;
       layout(location=1) in vec2 texCoord;
@@ -213,7 +234,7 @@ function createStudioView(canvas, scene, refresh, fallback) {
     let best=-1,score=-1,view;
     for(let t=0;t<frames.length;t++){
       const poses=frames[t];
-      if(!poses.length){view=null;continue}
+      if(!poses.length&&!emissions[t].length){view=null;continue}
       if(!view)view={lo:[Infinity,Infinity,Infinity],hi:[-Infinity,-Infinity,-Infinity],ground:Infinity,points:[]};
       views[t]=view;
       let scale=0,count=0;
@@ -233,9 +254,18 @@ function createStudioView(canvas, scene, refresh, fallback) {
         const size=Math.hypot(...p.scale)+Math.abs(p.position[1]-p.anchor[1])*.5;
         if(size>.0001){scale+=size;count++}
       }
-      if(!count)continue;
+      for(const e of emissions[t]){
+        const v=e.position;
+        view.ground=Math.min(view.ground,v[1]);
+        view.points.push(...v);
+        for(let i=0;i<3;i++){
+          view.lo[i]=Math.min(view.lo[i],v[i]);view.hi[i]=Math.max(view.hi[i],v[i]);
+        }
+      }
+      if(!count&&!emissions[t].length)continue;
       // Prefer many active entities at full scale rather than the first tiny spawn frame.
-      const rank=count+scale/(scale+1)-.07*Math.abs(t/frames.length-.55);
+      const density=Math.min(emissions[t].length/24,1);
+      const rank=count+scale/(scale+1)+.12*density-.07*Math.abs(t/frames.length-.55);
       if(rank>score){best=t;score=rank}
     }
     return {best,views};
@@ -257,8 +287,35 @@ function createStudioView(canvas, scene, refresh, fallback) {
     }
     const ratio=width/height;
     const vertical=clamp(1-134/height,.52,.78);
-    const focal=Math.min(1.68*ratio/Math.max(.01,r-left),vertical*2/Math.max(.01,top-bottom));
+    const focal=Math.min(8,1.68*ratio/Math.max(.01,r-left),vertical*2/Math.max(.01,top-bottom));
     return {center,size,distance,lens:[focal/ratio,focal],cx:(left+r)/2,cy:(top+bottom)/2};
+  }
+
+  // Mark actual emitter origins. The three-tick fade is a visual aid; no client random offsets are replayed.
+  const scratch=new Float32Array(8*16384);
+  function drawOrigins(tick,center,dpr,use) {
+    let n=0;
+    for(let age=0;age<=3&&age<=tick;age++){
+      const bucket=emissions[tick-age];
+      for(const e of bucket){
+        const color=e.color??[.6,.88,1], end=e.toColor??color;
+        for(let i=0;i<3;i++)scratch[n++]=e.position[i]-center[i];
+        for(let i=0;i<3;i++)scratch[n++]=color[i]+(end[i]-color[i])*age/3;
+        scratch[n++]=[1,.64,.38,.2][age];
+        scratch[n++]=dpr*clamp(14*e.size+2*Math.log2(1+e.count),9,32);
+      }
+    }
+    if(!n)return;
+    use(points);
+    gl.bindBuffer(gl.ARRAY_BUFFER,stream);
+    gl.bufferData(gl.ARRAY_BUFFER,scratch.subarray(0,n),gl.STREAM_DRAW);
+    gl.enableVertexAttribArray(2);
+    gl.vertexAttribPointer(0,3,gl.FLOAT,false,32,0);
+    gl.vertexAttribPointer(1,4,gl.FLOAT,false,32,12);
+    gl.vertexAttribPointer(2,1,gl.FLOAT,false,32,28);
+    gl.blendFunc(gl.SRC_ALPHA,gl.ONE);
+    gl.drawArrays(gl.POINTS,0,n/8);
+    gl.disableVertexAttribArray(2);
   }
 
   let analysis;
@@ -341,6 +398,7 @@ function createStudioView(canvas, scene, refresh, fallback) {
     gl.disable(gl.BLEND);meshPass(false);
     batch.sort((a,b)=>a.depth-b.depth);
     gl.enable(gl.BLEND);gl.depthMask(false);meshPass(true);
+    if(poses.length||emissions[tick].length)drawOrigins(tick,center,dpr,use);
     gl.depthMask(true);
     gl.disableVertexAttribArray(0);gl.disableVertexAttribArray(1);
   }
@@ -366,7 +424,7 @@ function createStudioView(canvas, scene, refresh, fallback) {
   return {best,reset,scaleBy,dispose,
     render(tick){
       draw(tick);
-      return {zoom,ready,axes:basis(yaw,pitch),count:frames[tick].length};
+      return {zoom,ready,axes:basis(yaw,pitch),count:frames[tick].length,origins:emissions[tick].length};
     }
   };
 }
