@@ -417,26 +417,28 @@ public final class SkillEngine implements AutoCloseable {
         }
 
         @Override public void changed(StatusInstance status) {
-            if (!status.definition().controls().isEmpty()) {
-                int before = movementControls();
-                controls.changed(status);
-                if (rooted(status.target())) motions.stop(status.target());
-                if (cannotCast(status.target())) interrupt(status.target());
-                if (before == 0 && movementControls() > 0) notifyMovement();
-            }
+            // Publish modifiers before interrupting: stopping a visual can synchronously
+            // end this very status. No contributions may be written after that callback.
             var modifiers = status.definition().modifiers();
-            if (modifiers.isEmpty()) return;
-            int count = status.stacks();
-            attributes.replace(status.target(), key(status), modifiers.stream()
-                    .map(m -> new Modifier(m.key(), m.add() * count, Math.pow(m.multiplier(), count)))
-                    .toList());
+            if (!modifiers.isEmpty()) {
+                int count = status.stacks();
+                attributes.replace(status.target(), key(status), modifiers.stream()
+                        .map(m -> new Modifier(m.key(), m.add() * count, Math.pow(m.multiplier(), count)))
+                        .toList());
+            }
+            if (status.definition().controls().isEmpty()) return;
+            int before = movementControls();
+            controls.changed(status);
+            if (rooted(status.target())) motions.stop(status.target());
+            if (cannotCast(status.target())) interrupt(status.target());
+            if (before == 0 && movementControls() > 0) notifyMovement();
         }
 
         @Override public void ended(StatusInstance status) {
+            if (!status.definition().modifiers().isEmpty()) attributes.remove(status.target(), key(status));
             int before = movementControls();
             if (!status.definition().controls().isEmpty()) controls.ended(status);
             if (before > 0 && movementControls() == 0) notifyMovement();
-            if (!status.definition().modifiers().isEmpty()) attributes.remove(status.target(), key(status));
         }
 
         @Override public void damage(StatusInstance status, Action.Damage effect, boolean periodic) {

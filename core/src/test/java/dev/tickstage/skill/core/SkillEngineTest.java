@@ -1,5 +1,8 @@
 package dev.tickstage.skill.core;
 
+import dev.tickstage.skill.core.control.Control;
+import dev.tickstage.skill.core.combat.Modifier;
+import dev.tickstage.skill.core.status.StatusDefinition;
 import dev.tickstage.skill.core.resource.ResourcePort;
 import dev.tickstage.skill.core.geometry.AreaShape;
 import dev.tickstage.skill.core.geometry.AreaQuery;
@@ -359,6 +362,21 @@ class SkillEngineTest {
         assertEquals(List.of(A, A), world.stopped);
         assertEquals(0, engine.cooldownRemaining(A, "prepare"));
         assertTrue(world.hits.isEmpty());
+        idle();
+    }
+
+    @Test void interruptCallbackCannotResurrectAnExpiredStatusModifier() {
+        var preparation = new Skill.Preparation(4, true, null, new Action.Fx("ready", Action.Fx.Anchor.CASTER));
+        var charging = new Skill("charge", "Charge", 8, preparation, 0, List.of(HIT), Map.of(), false, 0, 1);
+        assertEquals(ACCEPTED, engine.cast(B, A, charging));
+        var stun = new StatusDefinition("stun", 6, 1, StatusDefinition.Refresh.RESET,
+                List.of(new Modifier("attack", -4, 1)), 0, null, null, Set.of(Control.STUN));
+        var before = engine.attributes().get(B, "attack");
+        world.afterStop = () -> engine.detach(A);
+        assertEquals(ACCEPTED, engine.cast(A, B, skill(0, 0, new Action.Status(stun, 1, false))));
+        assertEquals(0, engine.activeStatuses());
+        assertEquals(0, engine.activeControls());
+        assertEquals(before, engine.attributes().get(B, "attack"));
         idle();
     }
 
