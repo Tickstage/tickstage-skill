@@ -52,6 +52,8 @@ class CastMetricsTest {
         assertEquals(5, metrics.attempts());
         assertEquals(2, metrics.accepted());
         assertEquals(3, metrics.snapshot().count());
+        assertEquals("施法受理 1 / 2  未受理 COOLDOWN=1", metrics.castSummary());
+        assertEquals("手动释放受理 1 / 3  未受理 NOT_CHARGING=1  TOO_EARLY=1", metrics.releaseSummary());
     }
 
     @Test void exceptionsPropagateAndAutomaticReleaseIsNotAnotherManualEntry() {
@@ -66,6 +68,8 @@ class CastMetricsTest {
         assertEquals(2, metrics.attempts());
         assertEquals(1, metrics.accepted());
         assertEquals(2, metrics.snapshot().count());
+        assertEquals("施法受理 1 / 2  未受理 异常=1", metrics.castSummary());
+        assertEquals("手动释放受理 0 / 0", metrics.releaseSummary());
     }
 
     @Test void rejectsEmptyWindowsAndMismatchedEnginesBeforeUse() {

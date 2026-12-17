@@ -322,6 +322,8 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
                 sender.sendMessage(ExternalActions.timing(actions.timings()));
                 sender.sendMessage(timing("施法和手动释放（被动也计入引擎推进）", "次", casts.snapshot()));
                 sender.sendMessage("累计受理 " + casts.accepted() + " / " + casts.attempts() + " 次调用，实际释放 " + engine.releases() + " 次");
+                sender.sendMessage(casts.castSummary());
+                sender.sendMessage(casts.releaseSummary());
                 sender.sendMessage("施法 " + engine.activeCasts() + "  投射物 " + engine.activeProjectiles()
                         + "  区域 " + engine.activeZones() + "  位移 " + engine.activeMotions()
                         + "  状态 " + engine.activeStatuses() + "  待调度施法 " + engine.pendingTasks());
