@@ -27,7 +27,7 @@ class CatalogTest {
         var resources = new dev.tickstage.skill.compiler.ResourceCompiler()
                 .compile("resources.yml", Files.readString(root.resolve("resources.yml")));
         var catalog = new SkillCatalog.Loader(root.resolve("skills"), resources, Set.of(), Set.of(), null).load();
-        assertEquals(18, catalog.skills().size());
+        assertEquals(19, catalog.skills().size());
         assertEquals(Set.of("thunder_style", "frost_style", "gale_style"), catalog.combos().keySet());
         assertTrue(catalog.passives().isEmpty());
         assertEquals(0, catalog.bindings().size());

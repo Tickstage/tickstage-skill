@@ -6,6 +6,7 @@ import dev.tickstage.skill.core.DamageRequest;
 import dev.tickstage.skill.core.DamageResult;
 import dev.tickstage.skill.core.ExtensionCall;
 import dev.tickstage.skill.core.ExtensionSignature;
+import dev.tickstage.skill.core.geometry.GroundPoint;
 import dev.tickstage.skill.core.combat.Attributes;
 import dev.tickstage.skill.core.combat.DamagePipeline;
 import org.bukkit.FluidCollisionMode;
@@ -257,6 +258,32 @@ final class PaperCombatWorld implements CombatWorld {
         // A zero delta can also mean absorption, invulnerability frames, or event cancellation.
         double loss = before - victim.getHealth();
         return loss > 0 ? new DamageResult(DamageResult.Outcome.APPLIED, loss) : DamageResult.unknown();
+    }
+
+    @Override public Optional<GroundPoint> pickGround(UUID caster, double range) {
+        return PaperGround.pick(living(caster), range);
+    }
+
+    @Override public boolean canReachGround(UUID caster, GroundPoint point, double range) {
+        return PaperGround.reachable(living(caster), point, range);
+    }
+
+    @Override public boolean pointActive(UUID caster, GroundPoint point) {
+        return PaperGround.active(living(caster), point);
+    }
+
+    @Override public UUID pointFx(Action.Fx effect, UUID caster, GroundPoint point, boolean hold) {
+        var source = living(caster);
+        if (!PaperGround.active(source, point)) return null;
+        var pos = point.position();
+        if (effect.asset() instanceof SkillFiles.StudioAsset asset)
+            return playback.startAt(asset.data(), caster, point.world(), pos.x(), pos.y(), pos.z(), point.yaw(), hold);
+        switch (effect.id()) {
+            case "lightning_arc" -> effects.lightning(source, point.above());
+            case "tickstage:guard_ring" -> effects.groundRing(source.getWorld(), pos);
+            default -> throw new IllegalArgumentException("未绑定的定点特效 " + effect.id());
+        }
+        return null;
     }
 
     @Override

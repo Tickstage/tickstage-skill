@@ -54,12 +54,16 @@ class BundledSkillsTest {
             var actor = sim.spawn("blue", 100, 0, 0, 0);
             var target = sim.spawn(skill.allyTarget() ? "blue" : "red", 1000, 4, 0, 0);
             sim.setAttribute(actor, "attack", 4);
+            if (skill.pointTarget()) {
+                sim.projectileWorld().addObstacle(new Aabb(new Vec3(-10, -2, -10), new Vec3(10, -1, 10)));
+                sim.face(actor, 4, -1, 0);
+            }
             if (skill.id().equals("frost_break")) {
                 assertEquals(CastResult.NO_ZONE, sim.engine().cast(actor, null, skill));
                 var seal = skills().filter(s -> s.id().equals("frost_seal")).findFirst().orElseThrow();
                 assertEquals(CastResult.ACCEPTED, sim.engine().cast(actor, null, seal));
             }
-            assertEquals(CastResult.ACCEPTED, sim.engine().cast(actor, skill.selfTarget() || skill.aimTarget() ? null : target, skill));
+            assertEquals(CastResult.ACCEPTED, sim.engine().cast(actor, skill.selfTarget() || skill.needsNoEntity() ? null : target, skill));
             sim.advance(300);
             assertTrue(sim.errors().isEmpty(), () -> skill.id() + ": " + sim.errors());
             assertEquals(0, sim.engine().activeMotions());
@@ -68,6 +72,43 @@ class BundledSkillsTest {
             assertEquals(0, sim.engine().activeProjectiles());
             assertEquals(0, sim.engine().activeZones());
             assertEquals(0, sim.engine().pendingTasks());
+        }
+    }
+
+    @Test void frostCirclePreviewsTheLockedGroundThenRootsEntrantsAndPulsesThreeTimes() throws Exception {
+        var field = skills().filter(s -> s.id().equals("frost_circle")).findFirst().orElseThrow();
+        var resources = new ResourceCompiler().compile("resources.yml", Files.readString(resource("resources.yml")));
+        try (var sim = new SkillSimulation(resources)) {
+            var player = sim.spawn("blue", 20, 0, 2, 0);
+            var target = sim.spawn("red", 40, 6, 1, 0);
+            var ally = sim.spawn("blue", 20, 6, 1, 1);
+            var outside = sim.spawn("red", 40, 10, 1, 0);
+            sim.projectileWorld().addObstacle(new Aabb(new Vec3(-10, -1, -10), new Vec3(10, 0, 10)));
+            sim.face(player, 6, -2, 0);
+            sim.setAttribute(player, "attack", 4);
+            var engine = sim.engine();
+            assertEquals(CastResult.ACCEPTED, engine.cast(player, null, field));
+            sim.face(player, 0, 1, 0);
+            sim.advance(5);
+            assertEquals(0, engine.activeZones());
+            assertEquals(100, engine.balance(player, "mana"));
+            assertTrue(sim.pointEffects().getFirst().hold());
+            sim.advance(1);
+            assertEquals(85, engine.balance(player, "mana"));
+            assertEquals(1, engine.activeZones());
+            assertEquals(2, sim.pointEffects().size());
+            assertEquals(sim.pointEffects().getFirst().point(), sim.pointEffects().getLast().point());
+            assertEquals(1, engine.stacks(player, target, "frost_bind"));
+            assertEquals(0, engine.stacks(player, ally, "frost_bind"));
+            sim.move(player, 10, 1, 0);
+            sim.advance(60);
+            assertEquals(28, sim.health(target));
+            assertEquals(40, sim.health(outside));
+            assertEquals(20, sim.health(ally));
+            assertEquals(3, sim.hits().size());
+            assertEquals(0, engine.activeZones());
+            assertEquals(0, engine.activeStatuses());
+            assertTrue(sim.errors().isEmpty());
         }
     }
 
@@ -242,7 +283,7 @@ class BundledSkillsTest {
             sim.setAttribute(player, "attack", 2);
             Predicate<String> cast = id -> {
                 Skill skill = registry.get(id);
-                return sim.engine().cast(player, skill.selfTarget() || skill.aimTarget() ? null : target, skill) == CastResult.ACCEPTED;
+                return sim.engine().cast(player, skill.selfTarget() || skill.needsNoEntity() ? null : target, skill) == CastResult.ACCEPTED;
             };
             assertTrue(combos.trigger(player, combo, cast));
             assertEquals("flash_cut", combos.next(player, combo));

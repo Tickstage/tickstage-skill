@@ -55,8 +55,15 @@ final class PaperEffects {
     void guardRing(UUID anchor) {
         if (!budget.enabled()) return;
         if (!(server.getEntity(anchor) instanceof LivingEntity entity) || !entity.isValid() || entity.isDead()) return;
-        var world = entity.getWorld();
-        var center = entity.getLocation();
+        ring(entity.getLocation(), .6);
+    }
+
+    void groundRing(World world, Vec3 point) {
+        if (budget.enabled()) ring(new Location(world, point.x(), point.y(), point.z()), .08);
+    }
+
+    private void ring(Location center, double height) {
+        var world = center.getWorld();
         var nearby = world.getNearbyPlayers(center, RANGE);
         if (nearby.isEmpty()) return;
         int tick = server.getCurrentTick();
@@ -72,7 +79,7 @@ final class PaperEffects {
             if (recipients.isEmpty()) continue;
             var offset = ringOffset(i);
             var color = i % (RING_POINTS / 4) == 0 ? WHITE : BLUE;
-            world.spawnParticle(Particle.DUST, recipients, null, center.getX() + offset.x(), center.getY() + offset.y(),
+            world.spawnParticle(Particle.DUST, recipients, null, center.getX() + offset.x(), center.getY() + height,
                     center.getZ() + offset.z(), 1, 0, 0, 0, 0, color, true);
             sent += recipients.size();
         }
@@ -83,14 +90,18 @@ final class PaperEffects {
         if (!(server.getEntity(from) instanceof LivingEntity source) || !source.isValid() || source.isDead()
                 || !(server.getEntity(target) instanceof LivingEntity victim) || !victim.isValid() || victim.isDead()
                 || source.getWorld() != victim.getWorld()) return;
+        lightning(source, point(victim.getLocation().add(0, victim.getHeight() * .6, 0)));
+    }
+
+    void lightning(LivingEntity source, Vec3 destination) {
+        if (!budget.enabled()) return;
         Location start = source.getEyeLocation();
         Vec3 eye = source instanceof Player ? point(start) : null;
         if (eye != null) {
             double yaw = Math.toRadians(start.getYaw());
             start.add(-Math.cos(yaw) * .36, -.42, -Math.sin(yaw) * .36);
         }
-        Location end = victim.getLocation().add(0, victim.getHeight() * .6, 0);
-        line(source.getWorld(), point(start), point(end), eye, true);
+        line(source.getWorld(), point(start), destination, eye, true);
     }
 
     void trail(UUID owner, Vec3 from, Vec3 to) {

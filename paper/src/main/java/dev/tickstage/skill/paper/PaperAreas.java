@@ -1,6 +1,7 @@
 package dev.tickstage.skill.paper;
 
 import dev.tickstage.skill.core.geometry.AreaQuery;
+import dev.tickstage.skill.core.geometry.GroundPoint;
 import dev.tickstage.skill.core.geometry.AreaShape;
 import dev.tickstage.skill.core.geometry.AreaTarget;
 import dev.tickstage.skill.core.projectile.Aabb;
@@ -50,6 +51,13 @@ final class PaperAreas implements AreaQuery {
     }
 
     @Override
+    public List<UUID> atPoint(UUID caster, GroundPoint point, AreaShape shape, int limit, boolean sight, AreaTarget target) {
+        var source = combat.living(caster);
+        if (!PaperGround.active(source, point)) return List.of();
+        return select(source, point.position(), new Vec3(0, 0, 1), shape, limit, sight, target, point.above());
+    }
+
+    @Override
     public boolean allied(UUID caster, UUID target) {
         var source = combat.living(caster);
         if (!PaperParty.eligible(source) || !party.available()) return false;
@@ -70,11 +78,16 @@ final class PaperAreas implements AreaQuery {
 
     private List<UUID> select(LivingEntity source, Vec3 origin, Vec3 direction, AreaShape shape, int limit,
                               boolean sight, AreaTarget recipients) {
+        return select(source, origin, direction, shape, limit, sight, recipients, origin);
+    }
+
+    private List<UUID> select(LivingEntity source, Vec3 origin, Vec3 direction, AreaShape shape, int limit,
+                              boolean sight, AreaTarget recipients, Vec3 sightOrigin) {
         boolean friendly = recipients != AreaTarget.ENEMIES;
         if (friendly && (!PaperParty.eligible(source) || !party.available())) return List.of();
         World world = source.getWorld();
         var nearest = new Nearest(origin, direction, shape, limit,
-                sight ? (from, to) -> clearLine(world, from, to) : null);
+                sight ? (from, to) -> clearLine(world, sightOrigin, to) : null);
         Aabb box = shape.bounds(origin, direction);
         if (box.min().equals(box.max())) return List.of();
         Vec3 low = box.min(), high = box.max();
