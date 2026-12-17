@@ -15,6 +15,7 @@ export interface DamageOptions {
 }
 
 export type Immediate =
+  | { call: string }
   | { damage: Formula | ({ amount: Formula } & DamageOptions) }
   | { heal: Formula | { amount: Formula; target?: Target } }
   | { fx: string | { id: string } }
@@ -84,5 +85,6 @@ export interface Skill {
   cooldown?: Duration;
   cost?: Readonly<Record<string, number>>;
   marks?: Readonly<Record<string, Duration>>;
+  fragments?: Readonly<Record<string, readonly Action[]>>;
   release: readonly Action[];
 }

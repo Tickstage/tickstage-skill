@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  and, area, at, compare, damage, defineSkill, delay, fx, heal, not, or, projectile,
+  and, area, at, call, compare, damage, defineSkill, delay, fx, heal, not, or, projectile,
   removeStatus, repeat, resource, sequence, serialize, status, timeline, when, zone,
 } from "../src/index.ts";
 import { chainLightning, swordRain } from "../examples/skills.ts";
@@ -56,6 +56,18 @@ test("serialization rejects silent JSON coercions and oversized files", () => {
   }
   assert.throws(() => serialize({ id: "bad", release: [] }));
   assert.throws(() => serialize({ id: "bad", release: [damage("1".repeat(65_536))] }));
+});
+
+test("fragment calls serialize by name in release and nested effects", () => {
+  const skill = defineSkill({
+    id: "storm",
+    fragments: { burst: [damage(5), fx("lightning_arc")] },
+    release: [call("burst"), repeat(2, "1t", [call("burst")])],
+  });
+  const output = JSON.parse(serialize(skill));
+  assert.deepEqual(output.fragments.burst, [{ damage: 5 }, { fx: "lightning_arc" }]);
+  assert.deepEqual(output.release[0], { call: "burst" });
+  assert.deepEqual(output.release[1].repeat.effects, [{ call: "burst" }]);
 });
 
 test("zone accepts independent event groups and rejects empty groups", () => {

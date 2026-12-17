@@ -12,6 +12,11 @@ export function defineSkill(skill: Skill): Skill {
   return skill;
 }
 
+/** Inline a skill-local action list. The compiler checks scope and references at each call site. */
+export function call(id: string) {
+  return { call: id };
+}
+
 export function damage(amount: Formula, options?: string | DamageOptions): Immediate {
   if (options === undefined) return { damage: amount };
   if (typeof options === "string") return { damage: { amount, type: options } };

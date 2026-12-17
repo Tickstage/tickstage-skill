@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { chainLightning, swordRain } from "../examples/skills.ts";
 import {
-  area, at, compare, damage, defineSkill, delay, heal, not, or, removeStatus,
+  area, at, call, compare, damage, defineSkill, delay, heal, not, or, removeStatus,
   resource, serialize, status, timeline, when, zone,
 } from "../src/index.ts";
 
@@ -43,9 +43,10 @@ test("the Java compiler accepts generated skills and rejects an invalid mark", t
   });
   const ward = defineSkill({
     id: "ward", target: "self",
+    fragments: { pulse: [damage(1)], close: [removeStatus("ember")] },
     release: [zone({
       shape: "cylinder", radius: 4, height: 2, duration: "6s", interval: "1s",
-      onEnter: [status("ember")], onPulse: [damage(1)], onExit: [removeStatus("ember")], onExpire: [heal(2)],
+      onEnter: [status("ember")], onPulse: [call("pulse")], onExit: [call("close")], onExpire: [heal(2)],
     })],
   });
   const skills = [chainLightning, swordRain(), drain, ward];

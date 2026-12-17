@@ -10,9 +10,11 @@ import dev.tickstage.skill.core.status.StatusDefinition;
 import dev.tickstage.skill.core.zone.ZoneSpec;
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 public final class SkillCompiler {
@@ -32,7 +34,8 @@ public final class SkillCompiler {
     }
 
     public Skill compile(String sourceName, String yaml) {
-        var root = YamlValue.parse(sourceName, yaml).fields("id", "name", "target", "cast", "cooldown", "cost", "release", "marks");
+        var root = YamlValue.parse(sourceName, yaml).fields(
+                "id", "name", "target", "cast", "cooldown", "cost", "release", "marks", "fragments");
         String id = identifier(root.require("id"));
         String name = root.get("name") == null ? id : root.get("name").string();
         if (name.length() > 128) throw root.get("name").error("name exceeds 128 characters");
@@ -64,7 +67,7 @@ public final class SkillCompiler {
             costs.forEach((key, value) -> cost.put(key, ResourceCompiler.amount(value, true).doubleValue()));
         }
         YamlValue release = root.require("release");
-        List<Action> actions = actions(release, Scope.RELEASE, TimelineCompiler.marks(root.get("marks")));
+        List<Action> actions = new ActionCompiler(root).compile(release);
         try {
             return new Skill(id, name, range, windup, interruptible, cooldown, actions, cost, selfTarget);
         } catch (IllegalArgumentException e) {
@@ -74,107 +77,177 @@ public final class SkillCompiler {
 
     private enum Scope { RELEASE, TIMELINE, REPEAT, IMMEDIATE }
 
-    private List<Action> actions(YamlValue value, Scope scope) {
-        return actions(value, scope, Map.of());
-    }
+    /** A fresh compilation owns all local names and the expansion budget. */
+    private final class ActionCompiler {
+        private final Map<String, Integer> marks;
+        private final Map<String, YamlValue> fragments;
+        private final List<String> active = new ArrayList<>();
+        private final Set<String> checked = new HashSet<>();
+        private int expanded;
 
-    private List<Action> actions(YamlValue value, Scope scope, Map<String, Integer> marks) {
-        var sequence = value.sequence(scope == Scope.RELEASE ? 64 : 16);
-        List<Action> actions = new ArrayList<>(sequence.size());
-        for (var entry : sequence) {
-            var fields = switch (scope) {
-                case RELEASE -> entry.fields("if", "then", "else", "damage", "heal", "fx", "status", "removeStatus", "resource",
-                        "projectile", "delay", "repeat", "chain", "area", "zone", "timeline");
-                case TIMELINE -> entry.fields("if", "then", "else", "damage", "heal", "fx", "status",
-                        "removeStatus", "resource", "projectile", "area");
-                case REPEAT -> entry.fields("if", "then", "else", "damage", "heal", "fx", "status", "removeStatus", "resource", "projectile");
-                case IMMEDIATE -> entry.fields("if", "then", "else", "damage", "heal", "fx", "status", "removeStatus", "resource");
-            };
-            if (fields.get("if") != null) {
-                var branch = entry.fields("if", "then", "else");
-                var condition = branch.require("if");
-                Condition compiled;
-                try {
-                    compiled = Condition.compile(condition.string());
-                } catch (IllegalArgumentException error) {
-                    throw condition.error(error.getMessage());
-                }
-                actions.add(new Action.Branch(compiled,
-                        actions(branch.require("then"), Scope.IMMEDIATE),
-                        branch.get("else") == null ? List.of() : actions(branch.get("else"), Scope.IMMEDIATE)));
-                continue;
-            }
-            if (fields.values().size() != 1) throw entry.error("expected exactly one action");
-            var action = fields.values().entrySet().iterator().next();
-            var body = action.getValue();
-            if (action.getKey().equals("timeline")) {
-                actions.addAll(TimelineCompiler.compile(body, marks, y -> actions(y, Scope.TIMELINE)));
-                continue;
-            }
-            actions.add(switch (action.getKey()) {
-                case "damage" -> hit(body);
-                case "heal" -> heal(body);
-                case "resource" -> resource(body);
-                case "status" -> status(body, false);
-                case "removeStatus" -> status(body, true);
-                case "fx" -> new Action.Fx(identifier(body.isString() ? body : body.fields("id").require("id")));
-                case "area" -> area(body);
-                case "zone" -> zone(body);
-                case "projectile" -> projectile(body);
-                case "delay" -> new Action.Delay(ticks(body, 1));
-                case "repeat" -> {
-                    var repeat = body.fields("count", "interval", "effects");
-                    yield new Action.Repeat(repeat.require("count").integer(1, 64),
-                            ticks(repeat.require("interval"), 1), actions(repeat.require("effects"), Scope.REPEAT));
-                }
-                case "chain" -> {
-                    var chain = body.fields("maxTargets", "radius", "interval", "effects");
-                    yield new Action.Chain(chain.require("maxTargets").integer(1, 16),
-                            distance(chain.require("radius")), ticks(chain.require("interval"), 1),
-                            actions(chain.require("effects"), Scope.IMMEDIATE));
-                }
-                default -> throw entry.error("unknown action");
-            });
+        ActionCompiler(YamlValue.Fields root) {
+            marks = TimelineCompiler.marks(root.get("marks"));
+            var definitions = root.get("fragments");
+            fragments = definitions == null ? Map.of() : definitions.fields(SkillCompiler::identifier).values();
         }
-        return List.copyOf(actions);
-    }
 
-    private Action.Area area(YamlValue body) {
-        var fields = body.fields("shape", "at", "target", "limit", "sight", "effects",
-                "radius", "height", "angle", "width", "depth", "length");
-        var shape = areaShape(fields);
-        boolean atCaster = self(fields.get("at"), false);
-        var target = fields.get("target");
-        if (target != null && !target.string().equals("enemies")) throw target.error("expected enemies");
-        int limit = fields.get("limit") == null ? 16 : fields.get("limit").integer(1, 64);
-        boolean sight = fields.get("sight") == null || fields.get("sight").bool();
-        return new Action.Area(shape, atCaster, limit, sight, actions(fields.require("effects"), Scope.IMMEDIATE));
-    }
+        List<Action> compile(YamlValue release) {
+            var result = actions(release, Scope.RELEASE);
+            // Unused definitions still need valid syntax and references.
+            fragments.forEach((id, body) -> {
+                if (!checked.contains(id)) expand(id, body, Scope.RELEASE);
+            });
+            return result;
+        }
 
-    private Action.Zone zone(YamlValue body) {
-        var fields = body.fields("shape", "at", "limit", "sight", "duration", "interval",
-                "radius", "height", "width", "depth", "onEnter", "onPulse", "onExit", "onExpire");
-        var shape = fields.get("shape");
-        if (shape != null && !List.of("sphere", "cylinder", "box").contains(shape.string()))
-            throw shape.error("expected sphere, cylinder or box");
-        var volume = areaShape(fields);
-        boolean atCaster = self(fields.get("at"), true);
-        int limit = fields.get("limit") == null ? 16 : fields.get("limit").integer(1, 64);
-        boolean sight = fields.get("sight") == null || fields.get("sight").bool();
-        int duration = ticks(fields.require("duration"), 1);
-        int interval = ticks(fields.require("interval"), 1);
-        var enter = zoneEffects(fields.get("onEnter"));
-        var pulse = zoneEffects(fields.get("onPulse"));
-        var exit = zoneEffects(fields.get("onExit"));
-        var expire = zoneEffects(fields.get("onExpire"));
-        if (enter.isEmpty() && pulse.isEmpty() && exit.isEmpty() && expire.isEmpty())
-            throw body.error("expected at least one of onEnter, onPulse, onExit or onExpire");
-        return new Action.Zone(new ZoneSpec(volume, atCaster, limit, sight, duration, interval,
-                enter, pulse, exit, expire));
-    }
+        private List<Action> expand(String id, YamlValue reference, Scope scope) {
+            var definition = fragments.get(id);
+            if (definition == null) throw reference.error("unknown fragment: " + id);
+            if (active.contains(id)) throw reference.error("fragment cycle: " + String.join(" -> ", active) + " -> " + id);
+            if (active.size() >= 16) throw reference.error("fragment call depth exceeds 16");
+            active.add(id);
+            try {
+                // Recompile each occurrence in its caller's scope, even after a wider scope accepted it.
+                var result = actions(definition, scope);
+                checked.add(id);
+                return result;
+            } finally {
+                active.removeLast();
+            }
+        }
 
-    private List<Action> zoneEffects(YamlValue effects) {
-        return effects == null ? List.of() : actions(effects, Scope.IMMEDIATE);
+        private List<Action> actions(YamlValue value, Scope scope) {
+            int limit = scope == Scope.RELEASE ? 64 : 16;
+            var sequence = value.sequence(limit);
+            List<Action> actions = new ArrayList<>(sequence.size());
+            for (var entry : sequence) {
+                var fields = switch (scope) {
+                    case RELEASE -> entry.fields("call", "if", "then", "else", "damage", "heal", "fx", "status", "removeStatus", "resource",
+                            "projectile", "delay", "repeat", "chain", "area", "zone", "timeline");
+                    case TIMELINE -> entry.fields("call", "if", "then", "else", "damage", "heal", "fx", "status",
+                            "removeStatus", "resource", "projectile", "area");
+                    case REPEAT -> entry.fields("call", "if", "then", "else", "damage", "heal", "fx", "status", "removeStatus", "resource", "projectile");
+                    case IMMEDIATE -> entry.fields("call", "if", "then", "else", "damage", "heal", "fx", "status", "removeStatus", "resource");
+                };
+                var call = fields.get("call");
+                if (call != null) {
+                    if (fields.values().size() != 1) throw entry.error("expected exactly one action");
+                    actions.addAll(expand(identifier(call), call, scope));
+                    if (actions.size() > limit) throw call.error("expanded sequence exceeds " + limit + " actions");
+                    continue;
+                }
+                if (!active.isEmpty() && ++expanded > 1024)
+                    throw entry.error("fragment expansion exceeds 1024 actions");
+                if (fields.get("if") != null) {
+                    var branch = entry.fields("if", "then", "else");
+                    var condition = branch.require("if");
+                    Condition compiled;
+                    try {
+                        compiled = Condition.compile(condition.string());
+                    } catch (IllegalArgumentException error) {
+                        throw condition.error(error.getMessage());
+                    }
+                    actions.add(new Action.Branch(compiled,
+                            actions(branch.require("then"), Scope.IMMEDIATE),
+                            branch.get("else") == null ? List.of() : actions(branch.get("else"), Scope.IMMEDIATE)));
+                    continue;
+                }
+                if (fields.values().size() != 1) throw entry.error("expected exactly one action");
+                var action = fields.values().entrySet().iterator().next();
+                var body = action.getValue();
+                if (action.getKey().equals("timeline")) {
+                    actions.addAll(TimelineCompiler.compile(body, marks, y -> actions(y, Scope.TIMELINE)));
+                    continue;
+                }
+                actions.add(switch (action.getKey()) {
+                    case "damage" -> hit(body);
+                    case "heal" -> heal(body);
+                    case "resource" -> resource(body);
+                    case "status" -> status(body, false);
+                    case "removeStatus" -> status(body, true);
+                    case "fx" -> new Action.Fx(identifier(body.isString() ? body : body.fields("id").require("id")));
+                    case "area" -> area(body);
+                    case "zone" -> zone(body);
+                    case "projectile" -> projectile(body);
+                    case "delay" -> new Action.Delay(ticks(body, 1));
+                    case "repeat" -> {
+                        var repeat = body.fields("count", "interval", "effects");
+                        yield new Action.Repeat(repeat.require("count").integer(1, 64),
+                                ticks(repeat.require("interval"), 1), actions(repeat.require("effects"), Scope.REPEAT));
+                    }
+                    case "chain" -> {
+                        var chain = body.fields("maxTargets", "radius", "interval", "effects");
+                        yield new Action.Chain(chain.require("maxTargets").integer(1, 16),
+                                distance(chain.require("radius")), ticks(chain.require("interval"), 1),
+                                actions(chain.require("effects"), Scope.IMMEDIATE));
+                    }
+                    default -> throw entry.error("unknown action");
+                });
+            }
+            if (actions.size() > limit) throw value.error("expanded sequence exceeds " + limit + " actions");
+            return List.copyOf(actions);
+        }
+
+        private Action.Area area(YamlValue body) {
+            var fields = body.fields("shape", "at", "target", "limit", "sight", "effects",
+                    "radius", "height", "angle", "width", "depth", "length");
+            var shape = areaShape(fields);
+            boolean atCaster = self(fields.get("at"), false);
+            var target = fields.get("target");
+            if (target != null && !target.string().equals("enemies")) throw target.error("expected enemies");
+            int limit = fields.get("limit") == null ? 16 : fields.get("limit").integer(1, 64);
+            boolean sight = fields.get("sight") == null || fields.get("sight").bool();
+            return new Action.Area(shape, atCaster, limit, sight, actions(fields.require("effects"), Scope.IMMEDIATE));
+        }
+
+        private Action.Zone zone(YamlValue body) {
+            var fields = body.fields("shape", "at", "limit", "sight", "duration", "interval",
+                    "radius", "height", "width", "depth", "onEnter", "onPulse", "onExit", "onExpire");
+            var shape = fields.get("shape");
+            if (shape != null && !List.of("sphere", "cylinder", "box").contains(shape.string()))
+                throw shape.error("expected sphere, cylinder or box");
+            var volume = areaShape(fields);
+            boolean atCaster = self(fields.get("at"), true);
+            int limit = fields.get("limit") == null ? 16 : fields.get("limit").integer(1, 64);
+            boolean sight = fields.get("sight") == null || fields.get("sight").bool();
+            int duration = ticks(fields.require("duration"), 1);
+            int interval = ticks(fields.require("interval"), 1);
+            var enter = zoneEffects(fields.get("onEnter"));
+            var pulse = zoneEffects(fields.get("onPulse"));
+            var exit = zoneEffects(fields.get("onExit"));
+            var expire = zoneEffects(fields.get("onExpire"));
+            if (enter.isEmpty() && pulse.isEmpty() && exit.isEmpty() && expire.isEmpty())
+                throw body.error("expected at least one of onEnter, onPulse, onExit or onExpire");
+            return new Action.Zone(new ZoneSpec(volume, atCaster, limit, sight, duration, interval,
+                    enter, pulse, exit, expire));
+        }
+
+        private List<Action> zoneEffects(YamlValue effects) {
+            return effects == null ? List.of() : actions(effects, Scope.IMMEDIATE);
+        }
+
+        private Action.Projectile projectile(YamlValue body) {
+            var fields = body.fields("speed", "range", "lifetime", "turnRate", "radius", "pierce", "onHit");
+            var spec = new ProjectileSpec(
+                    bounded(fields.require("speed"), 1280, false),
+                    distance(fields.require("range")),
+                    fields.get("lifetime") == null ? 60 : ticks(fields.get("lifetime"), 1),
+                    fields.get("turnRate") == null ? 0 : bounded(fields.get("turnRate"), 180, true),
+                    fields.get("radius") == null ? 0.2 : bounded(fields.get("radius"), 4, true),
+                    fields.get("pierce") == null ? 0 : fields.get("pierce").integer(0, 16));
+            return new Action.Projectile(spec, actions(fields.require("onHit"), Scope.IMMEDIATE));
+        }
+
+        private Action.Damage hit(YamlValue body) {
+            if (!body.isMapping()) return damage(body);
+            var fields = body.fields("amount", "type", "lifeSteal", "onDamage");
+            var type = fields.get("type");
+            var steal = fields.get("lifeSteal");
+            var follow = fields.get("onDamage");
+            return new Action.Damage(formula(fields.require("amount")), type == null ? "physical" : identifier(type),
+                    steal == null ? 0 : bounded(steal, 1, true),
+                    follow == null ? List.of() : actions(follow, Scope.IMMEDIATE));
+        }
     }
 
     private static AreaShape areaShape(YamlValue.Fields fields) {
@@ -202,18 +275,6 @@ public final class SkillCompiler {
         };
         if (!unused.isEmpty()) throw unused.firstEntry().getValue().error("unexpected dimension for " + name);
         return result;
-    }
-
-    private Action.Projectile projectile(YamlValue body) {
-        var fields = body.fields("speed", "range", "lifetime", "turnRate", "radius", "pierce", "onHit");
-        var spec = new ProjectileSpec(
-                bounded(fields.require("speed"), 1280, false),
-                distance(fields.require("range")),
-                fields.get("lifetime") == null ? 60 : ticks(fields.get("lifetime"), 1),
-                fields.get("turnRate") == null ? 0 : bounded(fields.get("turnRate"), 180, true),
-                fields.get("radius") == null ? 0.2 : bounded(fields.get("radius"), 4, true),
-                fields.get("pierce") == null ? 0 : fields.get("pierce").integer(0, 16));
-        return new Action.Projectile(spec, actions(fields.require("onHit"), Scope.IMMEDIATE));
     }
 
     private static Action.Resource resource(YamlValue body) {
@@ -249,17 +310,6 @@ public final class SkillCompiler {
         var definition = statuses.get(id);
         if (definition == null) throw reference.error("unknown status: " + id);
         return remove ? new Action.RemoveStatus(id, self) : new Action.Status(definition, stacks, self);
-    }
-
-    private Action.Damage hit(YamlValue body) {
-        if (!body.isMapping()) return damage(body);
-        var fields = body.fields("amount", "type", "lifeSteal", "onDamage");
-        var type = fields.get("type");
-        var steal = fields.get("lifeSteal");
-        var follow = fields.get("onDamage");
-        return new Action.Damage(formula(fields.require("amount")), type == null ? "physical" : identifier(type),
-                steal == null ? 0 : bounded(steal, 1, true),
-                follow == null ? List.of() : actions(follow, Scope.IMMEDIATE));
     }
 
     private static Action.Heal heal(YamlValue body) {
