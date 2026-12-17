@@ -70,17 +70,19 @@ final class CombatBridge implements Listener {
 
     @EventHandler
     public void registered(ServiceRegisterEvent event) {
-        serviceChanged(event.getProvider().getService());
+        serviceChanged(event.getProvider().getService(), event.isAsynchronous());
     }
 
     @EventHandler
     public void unregistered(ServiceUnregisterEvent event) {
-        serviceChanged(event.getProvider().getService());
+        serviceChanged(event.getProvider().getService(), event.isAsynchronous());
     }
 
-    // Service events can originate off-thread. Resolve on next primary-thread access.
-    void serviceChanged(Class<?> service) {
-        if (service == SkillCombatProvider.class) dirty = true;
+    // Only defer off-thread events. Main-thread removal releases the old plugin immediately.
+    void serviceChanged(Class<?> service, boolean asynchronous) {
+        if (service != SkillCombatProvider.class || !external()) return;
+        if (asynchronous) dirty = true;
+        else if (!closed) refresh();
     }
 
     private void refresh() {
