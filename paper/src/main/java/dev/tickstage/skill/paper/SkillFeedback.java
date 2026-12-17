@@ -1,0 +1,155 @@
+package dev.tickstage.skill.paper;
+
+import dev.tickstage.skill.core.CastResult;
+import dev.tickstage.skill.core.Charge;
+import dev.tickstage.skill.core.Skill;
+import dev.tickstage.skill.core.SkillEngine;
+import net.kyori.adventure.text.Component;
+import org.bukkit.Server;
+
+import java.text.DecimalFormat;
+import java.text.DecimalFormatSymbols;
+import java.util.LinkedHashMap;
+import java.util.Locale;
+import java.util.UUID;
+import java.util.function.BiPredicate;
+
+import static net.kyori.adventure.text.format.NamedTextColor.*;
+
+/** Main-thread HUD for recent player inputs. Uses the engine clock and never issues commands. */
+final class SkillFeedback {
+    private static final int MAX_VIEWERS = 512;
+    private static final int AFTER_RELEASE = 20;
+    private static final int BAR_WIDTH = 10;
+    private final LinkedHashMap<UUID, Notice> viewers = new LinkedHashMap<>();
+    private final SkillEngine engine;
+    private final boolean mana;
+    private final BiPredicate<UUID, Component> send;
+    private final DecimalFormat balance = new DecimalFormat("0.#", DecimalFormatSymbols.getInstance(Locale.ROOT));
+    private boolean enabled;
+    private boolean warned;
+
+    SkillFeedback(Server server, SkillEngine engine, boolean mana, boolean enabled) {
+        this(engine, mana, enabled, (id, text) -> {
+            var player = server.getPlayer(id);
+            if (player == null || !player.isOnline()) return false;
+            player.sendActionBar(text);
+            return true;
+        });
+    }
+
+    SkillFeedback(SkillEngine engine, boolean mana, boolean enabled, BiPredicate<UUID, Component> send) {
+        this.engine = engine;
+        this.mana = mana;
+        this.enabled = enabled;
+        this.send = send;
+    }
+
+    void show(UUID actor, Skill skill, CastResult result) {
+        if (!enabled || (result != CastResult.ACCEPTED && result != CastResult.COOLDOWN
+                && result != CastResult.INSUFFICIENT_RESOURCE)) return;
+        var notice = new Notice(actor, skill, result);
+        viewers.putLast(actor, notice);
+        if (viewers.size() > MAX_VIEWERS) viewers.pollFirstEntry();
+        update(notice);
+    }
+
+    void tick() {
+        if (viewers.isEmpty() || engine.currentTick() % 2 != 0) return;
+        // Sending can synchronously disconnect a player or disable the plugin.
+        for (var notice : viewers.values().toArray(Notice[]::new)) {
+            if (viewers.get(notice.actor) == notice) update(notice);
+        }
+    }
+
+    private void update(Notice notice) {
+        try {
+            if (!render(notice)) viewers.remove(notice.actor, notice);
+        } catch (RuntimeException error) {
+            viewers.remove(notice.actor, notice);
+            if (!warned) {
+                warned = true;
+                System.getLogger(SkillFeedback.class.getName()).log(System.Logger.Level.WARNING,
+                        "技能提示发送失败，已停止该玩家本次提示", error);
+            }
+        }
+    }
+
+    private boolean render(Notice notice) {
+        UUID actor = notice.actor;
+        long now = engine.currentTick();
+        if (now >= notice.expires) return false;
+        Component text = notice.title;
+        boolean keep;
+        if (notice.result == CastResult.INSUFFICIENT_RESOURCE) {
+            text = text.append(Component.text("资源不足", RED));
+            keep = false;
+        } else if (notice.expires == Long.MAX_VALUE && engine.preparing(actor, notice.id)) {
+            long held = engine.chargeTicks(actor);
+            if (held < 0) {
+                if (notice.last != null) return true;
+                text = text.append(Component.text("准备中", YELLOW));
+            } else {
+                text = text.append(charge(notice.charge, held));
+            }
+            keep = true;
+        } else {
+            long remaining = engine.cooldownRemaining(actor, notice.id);
+            if (notice.expires == Long.MAX_VALUE) notice.expires = now + AFTER_RELEASE;
+            keep = remaining > 0;
+            text = text.append(keep ? Component.text("冷却 " + seconds(remaining) + " 秒", GOLD)
+                    : Component.text("就绪", GREEN));
+        }
+        if (mana) text = text.append(Component.text("  法力 " + balance.format(engine.balance(actor, "mana")), AQUA));
+        if (!text.equals(notice.last) || now - notice.lastSent >= 20) {
+            notice.last = text;
+            notice.lastSent = now;
+            if (!send.test(actor, text)) return false;
+        }
+        return keep;
+    }
+
+    private static Component charge(Charge charge, long held) {
+        boolean ready = held >= charge.minTicks();
+        int filled = (int) Math.min(BAR_WIDTH, held * BAR_WIDTH / charge.maxTicks());
+        return Component.text("蓄力 ", YELLOW)
+                .append(Component.text("■".repeat(filled), ready ? GREEN : GOLD))
+                .append(Component.text("□".repeat(BAR_WIDTH - filled), DARK_GRAY))
+                .append(ready ? Component.text(" 可释放", GREEN)
+                        : Component.text(" " + seconds(charge.minTicks() - held) + " 秒后可释放", YELLOW));
+    }
+
+    private static String seconds(long ticks) {
+        long tenths = Math.ceilDiv(ticks, 2);
+        return tenths / 10 + "." + tenths % 10;
+    }
+
+    // Do not send an empty ActionBar on removal, which could erase another plugin's message.
+    void forget(UUID actor) { viewers.remove(actor); }
+
+    void close() {
+        enabled = false;
+        viewers.clear();
+    }
+
+    int size() { return viewers.size(); }
+
+    private static final class Notice {
+        final UUID actor;
+        final String id;
+        final Component title;
+        final Charge charge;
+        final CastResult result;
+        long expires = Long.MAX_VALUE;
+        long lastSent;
+        Component last;
+
+        Notice(UUID actor, Skill skill, CastResult result) {
+            this.actor = actor;
+            this.id = skill.id();
+            this.title = Component.text(skill.name() + "  ", WHITE);
+            this.charge = skill.charge();
+            this.result = result;
+        }
+    }
+}

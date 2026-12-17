@@ -47,6 +47,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
     private SkillEngine engine;
     private final ComboEngine combos = new ComboEngine();
     private PaperSkillService service;
+    private SkillFeedback feedback;
     private CombatBridge bridge;
     private PaperEffects effects;
     private PlaybackLibrary library;
@@ -137,6 +138,8 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         engine = new SkillEngine(new PaperCombatWorld(getServer(), getLogger(), bridge, effects,
                 (id, anchor) -> playback.play(catalog.effects().get(id), anchor)),
                 new ResourcePool(resources), limits);
+        feedback = new SkillFeedback(getServer(), engine, resources.containsKey("mana"),
+                getConfig().getBoolean("feedback.action-bar", true));
         service = new PaperSkillService(engine, () -> catalog.skills(), getServer()::isPrimaryThread);
         getServer().getServicesManager().register(TickstageSkillApi.class, service, this, ServicePriority.Normal);
         getServer().getPluginManager().registerEvents(this, this);
@@ -153,6 +156,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
             service = null;
         }
         if (ticker != null) ticker.cancel();
+        if (feedback != null) feedback.close();
         if (engine != null) engine.close();
         if (playback != null) playback.close();
         if (bridge != null) bridge.close();
@@ -166,6 +170,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
     public void quit(PlayerQuitEvent event) {
         engine.detach(event.getPlayer().getUniqueId());
         combos.forget(event.getPlayer().getUniqueId());
+        feedback.forget(event.getPlayer().getUniqueId());
         playback.detach(event.getPlayer().getUniqueId());
     }
 
@@ -173,6 +178,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
     public void changedWorld(PlayerChangedWorldEvent event) {
         engine.detach(event.getPlayer().getUniqueId());
         combos.forget(event.getPlayer().getUniqueId());
+        feedback.forget(event.getPlayer().getUniqueId());
         playback.detach(event.getPlayer().getUniqueId());
     }
 
@@ -181,6 +187,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         if (event.getEntity() instanceof Player) engine.detach(event.getEntity().getUniqueId());
         else engine.forget(event.getEntity().getUniqueId());
         combos.forget(event.getEntity().getUniqueId());
+        if (event.getEntity() instanceof Player) feedback.forget(event.getEntity().getUniqueId());
         playback.detach(event.getEntity().getUniqueId());
     }
 
@@ -223,7 +230,10 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
             }
             case "interrupt" -> {
                 if (!(sender instanceof Player player)) sender.sendMessage("仅玩家可打断自己的施法");
-                else sender.sendMessage(engine.interrupt(player.getUniqueId()) ? "已打断" : "没有可打断的施法");
+                else if (engine.interrupt(player.getUniqueId())) {
+                    feedback.forget(player.getUniqueId());
+                    sender.sendMessage("已打断");
+                } else sender.sendMessage("没有可打断的施法");
             }
             case "combo" -> {
                 if (!(sender instanceof Player player) || args.length != 2) return false;
@@ -275,6 +285,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         }
         UUID actor = caster.getUniqueId();
         var result = engine.cast(actor, target.getUniqueId(), skill);
+        if (sender == caster && caster instanceof Player) feedback.show(actor, skill, result);
         if (result == CastResult.COOLDOWN) {
             sender.sendMessage("冷却剩余 " + engine.cooldownRemaining(actor, id) + " tick");
         } else {
@@ -341,6 +352,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         long started = System.nanoTime();
         combos.tick();
         engine.tick();
+        feedback.tick();
         playback.tick();
         samples.record(System.nanoTime() - started);
     }

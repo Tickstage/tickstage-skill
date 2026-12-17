@@ -31,3 +31,7 @@ limits:
 # 服务器另行提供配套资源包。填写 SHA-1 后拒绝与资源包不匹配的播放文件。
 resource-pack:
   sha1: ""
+
+# 仅短时显示主动施法者的蓄力、冷却及法力。其他插件占用 ActionBar 时可关闭。
+feedback:
+  action-bar: true

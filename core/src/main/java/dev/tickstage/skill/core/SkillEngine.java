@@ -115,6 +115,11 @@ public final class SkillEngine implements AutoCloseable {
 
     public long recoveryRemaining(UUID actor) { return cooldowns.remaining(actor, RECOVERY, now); }
 
+    public boolean preparing(UUID actor, String skillId) {
+        var cast = active.get(actor);
+        return cast != null && !cast.released && cast.skill.id().equals(skillId);
+    }
+
     public long chargeTicks(UUID actor) {
         var cast = active.get(actor);
         return cast == null || cast.chargeStart < 0 || cast.released ? -1 : now - cast.chargeStart;
