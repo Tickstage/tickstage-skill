@@ -10,7 +10,13 @@ import dev.tickstage.skill.paper.api.SkillCombatProvider;
 import org.bukkit.Server;
 import org.bukkit.plugin.ServicesManager;
 
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
@@ -22,6 +28,7 @@ final class CombatBridge {
 
     private final Mode mode;
     private final AttributeRoutes routes;
+    private final String providerId;
     private final NamedService<SkillCombatProvider> provider;
     private final PlaceholderAttributes placeholders;
     private final Map<String, String> mapping;
@@ -38,6 +45,7 @@ final class CombatBridge {
 
     CombatBridge(ServicesManager services, Logger logger, String mode, String providerId, Map<String, String> mapping,
                  Server server, Map<String, AttributeSources.Source> sources) {
+        this.providerId = providerId;
         Objects.requireNonNull(services);
         Objects.requireNonNull(logger);
         this.mode = switch (mode) {
@@ -55,7 +63,7 @@ final class CombatBridge {
         } else {
             placeholders = null;
         }
-        this.mapping = external() ? Map.copyOf(mapping) : Map.of();
+        this.mapping = external() || placeholders != null ? Map.copyOf(mapping) : Map.of();
         if (external()) {
             this.mapping.forEach((key, value) -> {
                 if (!key.matches("[a-z][a-z0-9_]*") || value.isBlank() || !value.equals(value.strip()))
@@ -70,9 +78,37 @@ final class CombatBridge {
 
     AttributeRoutes routes() { return routes; }
 
+    private boolean builtin() {
+        return mode == Mode.INTERNAL || mode == Mode.MAPPED || mode == Mode.PLACEHOLDER;
+    }
+
     boolean available(Skill skill) {
-        boolean builtin = mode == Mode.INTERNAL || mode == Mode.MAPPED || mode == Mode.PLACEHOLDER;
-        return available() && routes.available(skill.requiredAttributes(builtin));
+        return available() && routes.available(skill.requiredAttributes(builtin()));
+    }
+
+    Set<String> keys() {
+        var keys = new TreeSet<>(PaperCombatWorld.ATTRIBUTES);
+        keys.addAll(DamagePipeline.DEFAULTS.keySet());
+        keys.addAll(mapping.keySet());
+        keys.addAll(routes.keys());
+        return keys;
+    }
+
+    String origin(String key) {
+        if (routes.source(key) != null) return routes.origin(key);
+        if (!mapping.containsKey(key)) return "内置";
+        return (placeholders != null ? "PlaceholderAPI" : providerId) + " " + mapping.get(key);
+    }
+
+    List<String> describe(Collection<Skill> skills) {
+        var lines = new ArrayList<String>();
+        String service = provider != null ? providerId + " " + provider.status()
+                : placeholders != null ? "PlaceholderAPI " + (available() ? "就绪" : "未就绪") : "本地";
+        lines.add("伤害模式 " + mode.name().toLowerCase(Locale.ROOT) + "  战斗服务 " + service);
+        if (!available()) lines.add("基础战斗服务未就绪，暂停所有施法");
+        for (String key : new TreeSet<>(mapping.keySet())) lines.add(key + "  " + origin(key));
+        lines.addAll(routes.describe(skills, builtin()));
+        return lines;
     }
 
     PlaceholderAttributes placeholders() { return placeholders; }

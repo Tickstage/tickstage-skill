@@ -198,6 +198,37 @@ class CombatBridgeTest {
         assertEquals(100, bridge.attribute(caster, "power", (id, key) -> fail()));
     }
 
+    @Test void diagnosticsReportOnlyAffectedSkillsAndTrackFailuresWithoutReadingAnyValue() {
+        var gear = new Provider("gear");
+        gear.onRead = () -> fail("Listing routes must not read values");
+        register("Equipment", gear);
+        var bridge = mixed("internal", """
+                attribute-sources:
+                  power: {service: gear, key: stats.Defense, scale: 2, offset: 1}
+                  magic_defense: {service: tank, key: stats.Defense}
+                """);
+        var primary = spell("caster.power", "physical");
+        var magic = new Skill("magic", "Magic", 8, 0, true, 0,
+                List.of(new Action.Damage(Formula.compile("1"), "magic")));
+        var spells = List.of(magic, primary);
+        var report = bridge.describe(spells);
+        assertTrue(report.stream().anyMatch(line -> line.contains("未注册") && line.contains("tank")));
+        assertTrue(report.contains("依赖 magic_defense 的技能 [magic]"));
+        assertTrue(report.stream().anyMatch(line -> line.contains("就绪 Equipment") && line.contains("读取 0")));
+        assertTrue(bridge.keys().containsAll(List.of("power", "attack", "magic_defense")));
+        var values = new Attributes((id, key) -> bridge.attribute(id, key, (a, k) -> fail()));
+        gear.onRead = () -> values.get(caster, "power");
+        assertThrows(IllegalStateException.class, () -> values.inspect(caster, "power"));
+        gear.onRead = () -> {};
+        values.replace(caster, "buff", List.of(new dev.tickstage.skill.core.combat.Modifier("power", 3, 1.5)));
+        assertEquals(new Attributes.Reading(201, 3, 1.5, 306), values.inspect(caster, "power"));
+        register("Other", new Provider("gear"));
+        refresh(bridge);
+        report = bridge.describe(spells);
+        assertTrue(report.stream().anyMatch(line -> line.contains("同名冲突") && line.contains("读取 2  异常 1")));
+        assertTrue(report.contains("依赖 power 的技能 [hit]"));
+    }
+
     @Test void selectingTheExistingProviderReusesItsSingleRegistration() {
         register("Stats", new Provider("combat"));
         var bridge = mixed("mapped", "attribute-sources: {power: {service: combat, key: stats.Defense}}");

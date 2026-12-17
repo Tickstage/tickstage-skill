@@ -254,7 +254,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         if (args.length == 0) return false;
         String action = args[0].toLowerCase(Locale.ROOT);
         boolean adminCommand = action.equals("castas") || action.equals("reload") || action.equals("performance")
-                || action.equals("actions");
+                || action.equals("actions") || action.equals("attributes");
         if (!sender.hasPermission(adminCommand ? ADMIN : USE)) {
             sender.sendMessage("没有执行该命令的权限");
             return true;
@@ -263,6 +263,11 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
             case "list" -> sender.sendMessage("已加载技能 " + catalog.skills().keySet());
             case "reload" -> reloadSkills(sender);
             case "effects" -> sender.sendMessage("已加载 Studio 特效 " + catalog.effects().keySet());
+            case "attributes" -> {
+                if (args.length == 1) bridge.describe(catalog.skills().values()).forEach(sender::sendMessage);
+                else if (args.length == 3) inspectAttribute(sender, args[1], args[2]);
+                else return false;
+            }
             case "actions" -> {
                 if (args.length == 1) actions.describe(catalog.skills().values()).forEach(sender::sendMessage);
                 else if (args.length == 2 && args[1].equalsIgnoreCase("export")) exportActions(sender);
@@ -479,6 +484,26 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         }
     }
 
+    private void inspectAttribute(CommandSender sender, String name, String key) {
+        if (!bridge.keys().contains(key)) {
+            sender.sendMessage("未知属性 " + key);
+            return;
+        }
+        var actor = resolve(name);
+        if (!PaperTargets.usable(actor)) {
+            sender.sendMessage("找不到可用的实体 " + name);
+            return;
+        }
+        try {
+            var reading = engine.attributes().inspect(actor.getUniqueId(), key);
+            sender.sendMessage(name + "  " + key + "  " + bridge.origin(key));
+            sender.sendMessage("换算后基础值 " + reading.base() + "  状态加成 " + reading.addition()
+                    + "  状态倍率 " + reading.multiplier() + "  最终值 " + reading.value());
+        } catch (RuntimeException | LinkageError failure) {
+            sender.sendMessage("无法读取属性 " + key + "，请检查服务、占位符或实体属性");
+        }
+    }
+
     private void exportActions(CommandSender sender) {
         if (export != null) {
             sender.sendMessage("正在导出扩展动作清单");
@@ -547,7 +572,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         boolean admin = sender.hasPermission(ADMIN);
         if (!sender.hasPermission(USE)) return List.of();
         var choices = switch (args.length) {
-            case 1 -> admin ? List.of("list", "effects", "combo", "cast", "release", "interrupt", "resources", "reload", "castas", "performance", "actions")
+            case 1 -> admin ? List.of("list", "effects", "combo", "cast", "release", "interrupt", "resources", "reload", "castas", "performance", "actions", "attributes")
                             : List.of("list", "effects", "combo", "cast", "release", "interrupt", "resources");
             case 2 -> switch (args[0].toLowerCase(Locale.ROOT)) {
                 case "actions" -> admin ? List.of("export") : List.<String>of();
@@ -555,7 +580,11 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
                 case "cast" -> catalog.skills().keySet();
                 default -> List.<String>of();
             };
-            case 3 -> admin && args[0].equalsIgnoreCase("castas") ? catalog.skills().keySet() : List.<String>of();
+            case 3 -> switch (args[0].toLowerCase(Locale.ROOT)) {
+                case "attributes" -> admin ? bridge.keys() : List.<String>of();
+                case "castas" -> admin ? catalog.skills().keySet() : List.<String>of();
+                default -> List.<String>of();
+            };
             default -> List.<String>of();
         };
         return choices.stream().filter(s -> s.startsWith(args[args.length - 1])).toList();

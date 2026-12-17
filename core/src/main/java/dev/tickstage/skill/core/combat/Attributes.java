@@ -26,9 +26,27 @@ public final class Attributes {
         Objects.requireNonNull(actor);
         Objects.requireNonNull(key);
         double value = finite(base.get(actor, key));
+        return apply(value, total(actor, key));
+    }
+
+    /** One live base read with the same aggregation and rounding as ordinary formula evaluation. */
+    public record Reading(double base, double addition, double multiplier, double value) {}
+
+    public Reading inspect(UUID actor, String key) {
+        Objects.requireNonNull(actor);
+        Objects.requireNonNull(key);
+        double value = finite(base.get(actor, key));
+        var total = total(actor, key);
+        return total == null ? new Reading(value, 0, 1, value)
+                : new Reading(value, total.add(), total.multiplier(), apply(value, total));
+    }
+
+    private Modifier total(UUID actor, String key) {
         State state = actors.get(actor);
-        if (state == null) return value;
-        Modifier total = state.totals.computeIfAbsent(key, state::combine);
+        return state == null ? null : state.totals.computeIfAbsent(key, state::combine);
+    }
+
+    private static double apply(double value, Modifier total) {
         return total == null ? value : finite((value + total.add()) * total.multiplier());
     }
 

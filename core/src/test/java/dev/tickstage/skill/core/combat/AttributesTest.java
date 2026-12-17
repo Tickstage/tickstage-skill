@@ -27,6 +27,19 @@ class AttributesTest {
         assertEquals(20, attributes.get(actor, "health"));
     }
 
+    @Test void inspectionReadsTheProviderExactlyOnceAndNeverReusesItsLastResult() {
+        var values = new Attributes((id, key) -> base++);
+        assertEquals(new Attributes.Reading(10, 0, 1, 10), values.inspect(actor, "attack"));
+        values.replace(actor, "buff", List.of(new Modifier("attack", -1, 2)));
+        assertEquals(new Attributes.Reading(11, -1, 2, 20), values.inspect(actor, "attack"));
+        values.replace(actor, "second", List.of(new Modifier("attack", 1, 1.5)));
+        assertEquals(new Attributes.Reading(12, 0, 3, 36), values.inspect(actor, "attack"));
+        assertEquals(39, values.get(actor, "attack"));
+        assertEquals(14, base);
+        base = Double.NaN;
+        assertThrows(ArithmeticException.class, () -> values.inspect(actor, "attack"));
+    }
+
     @Test void replacementInvalidatesOldAndNewKeysAndPreservesOtherSources() {
         var boost = new Modifier("attack", 2, 1);
         attributes.replace(actor, "a", List.of(boost));

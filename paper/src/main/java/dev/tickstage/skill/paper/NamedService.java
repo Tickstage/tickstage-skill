@@ -22,6 +22,7 @@ final class NamedService<T> implements Listener {
     private final Function<T, String> identify;
     private RegisteredServiceProvider<T> selected;
     private String owner;
+    private String problem;
     private volatile boolean dirty;
     private boolean refreshing;
     private boolean closed;
@@ -39,6 +40,13 @@ final class NamedService<T> implements Listener {
 
     boolean available() {
         return current() != null;
+    }
+
+    String status() {
+        if (closed) return "已关闭";
+        if (current() != null) return "就绪 " + owner;
+        if (dirty || refreshing) return "变更中";
+        return problem == null ? "插件已禁用" : problem;
     }
 
     T require() {
@@ -82,6 +90,7 @@ final class NamedService<T> implements Listener {
     private void refresh() {
         dirty = false;
         selected = null;
+        problem = "未注册";
         refreshing = true;
         try {
             RegisteredServiceProvider<T> match = null;
@@ -94,6 +103,7 @@ final class NamedService<T> implements Listener {
                     continue;
                 }
                 if (match != null) {
+                    problem = "同名冲突";
                     logger.warning(type.getSimpleName() + " 服务 ID 冲突，暂停使用 " + id);
                     return;
                 }
@@ -105,12 +115,14 @@ final class NamedService<T> implements Listener {
             }
             String name = match.getPlugin().getName();
             if (owner != null && !owner.equals(name)) {
+                problem = "所有者已变更";
                 logger.warning(type.getSimpleName() + " 服务 " + id + " 拒绝从 " + owner + " 切换到 " + name);
                 return;
             }
             // An external ID callback may change registrations or close this selector.
             if (closed || dirty) return;
             owner = name;
+            problem = null;
             selected = match;
         } finally {
             refreshing = false;
