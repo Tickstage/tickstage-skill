@@ -25,6 +25,7 @@ export type Immediate =
   | { knockback: Motion }
   | { pull: Motion }
   | { call: string }
+  | { use: string }
   | { damage: Formula | ({ amount: Formula } & DamageOptions) }
   | { heal: Formula | { amount: Formula; target?: Target } }
   | { fx: string | { id: string; at?: FxAnchor } }
@@ -85,6 +86,12 @@ export type Action =
   | { delay: Duration }
   | { repeat: { count: number; interval: Duration; effects: readonly RepeatEffect[] } }
   | { chain: Chain };
+
+/** One named, shared action list per file. */
+export interface Fragment {
+  id: string;
+  effects: readonly Action[];
+}
 
 export interface Skill {
   id: string;

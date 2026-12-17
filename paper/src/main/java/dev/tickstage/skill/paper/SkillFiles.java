@@ -37,10 +37,12 @@ final class SkillFiles {
                 key -> mapped.contains(key) || PaperCombatWorld.supports(key),
                 type -> type.equals("magic") || type.equals("physical"), id -> id.equals("lightning_arc")
                         || id.equals("tickstage:guard_ring") || effects.containsKey(id));
-        var compiler = new SkillCompiler(loadStatuses(statuses, validation), id -> {
+        var base = new SkillCompiler(loadStatuses(statuses, validation), id -> {
             var data = effects.get(id);
             return data == null ? null : new StudioAsset(data);
         });
+        Path fragments = directory.resolveSibling("fragments");
+        var compiler = Files.notExists(fragments) ? base : base.withLibrary(fragments, validation);
         var skills = DefinitionFiles.load(directory, "技能", (source, yaml) -> {
             Skill skill = compiler.compile(source, yaml);
             validation.check(source, skill);

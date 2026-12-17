@@ -1,9 +1,10 @@
 import { defineBindings, defineCombo } from "./combo.ts";
 import { definePassives, defineResources, defineStatus } from "./definitions.ts";
+import { identifier } from "./validation.ts";
 import type { Condition, Formula } from "./condition.ts";
 import type {
-  Action, Area, Chain, Combo, Cue, DamageOptions, Duration, FxAnchor, Immediate, InputBinding, Motion, Passive, Projectile, RepeatEffect,
-  ResourceChange, Resources, Skill, StatusDefinition, StatusRef, Target, TimelineEffect, Zone,
+  Action, Area, Chain, Combo, Cue, DamageOptions, Duration, Fragment, FxAnchor, Immediate, InputBinding, Motion, Passive,
+  Projectile, RepeatEffect, ResourceChange, Resources, Skill, StatusDefinition, StatusRef, Target, TimelineEffect, Zone,
 } from "./types.ts";
 
 export * from "./condition.ts";
@@ -23,6 +24,20 @@ export function defineSkill(skill: Skill): Skill {
 /** Inline a skill-local action list. The compiler checks scope and references at each call site. */
 export function call(id: string) {
   return { call: id };
+}
+
+/** Resolve a shared fragment in the global library, even if a local fragment has the same name. */
+export function use(id: string) {
+  identifier(id);
+  return { use: id };
+}
+
+export function defineFragment(fragment: Fragment): Fragment {
+  identifier(fragment.id);
+  if (!Array.isArray(fragment.effects) || fragment.effects.length < 1 || fragment.effects.length > 64) {
+    throw new RangeError("Expected 1..64 fragment actions");
+  }
+  return fragment;
 }
 
 export function damage(amount: Formula, options?: string | DamageOptions): Immediate {
@@ -138,7 +153,11 @@ export function serializePassives(passives: readonly Passive[]): string {
   return encode(definePassives(passives));
 }
 
-function encode(document: Skill | Combo | readonly InputBinding[] | StatusDefinition | Resources | readonly Passive[]): string {
+export function serializeFragment(fragment: Fragment): string {
+  return encode(defineFragment(fragment));
+}
+
+function encode(document: Skill | Combo | Fragment | readonly InputBinding[] | StatusDefinition | Resources | readonly Passive[]): string {
   const json = JSON.stringify(document, (_key, value) => {
     if (typeof value === "number" && (!Number.isFinite(value) || /e/i.test(String(value)))) {
       throw new RangeError("Expected a finite decimal without exponent");

@@ -1,4 +1,7 @@
-# 更改后重启服务器。/tskill reload 更新技能、状态、特效、连招、被动和输入绑定。
+# 更改后重启服务器。/tskill reload 更新技能、共享片段、状态、特效、连招、被动和输入绑定。
+# 每个 fragments/*.yml 定义一段可复用动作，例如 {id: magic_hit, effects: [{damage: 4}]}。
+# 在技能动作列表中用 - use: magic_hit 引用。call 仍然只查找技能内的局部片段。
+#
 # vanilla   将公式结果交给游戏处理，保留原版伤害事件。
 # internal  先应用内置暴击、穿透、防御与减伤，再交给游戏处理。
 # mapped    从指定服务读取映射属性，使用 internal 的结算流程。

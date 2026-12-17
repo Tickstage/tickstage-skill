@@ -10,7 +10,9 @@ import dev.tickstage.skill.core.motion.MotionSpec;
 import dev.tickstage.skill.core.projectile.ProjectileSpec;
 import dev.tickstage.skill.core.status.StatusDefinition;
 import dev.tickstage.skill.core.zone.ZoneSpec;
+import java.io.IOException;
 import java.math.BigDecimal;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -25,6 +27,7 @@ public final class SkillCompiler {
 
     private final Map<String, StatusDefinition> statuses;
     private final Function<String, Action.Fx.Asset> assets;
+    private final Map<String, FragmentLibrary.Fragment> library;
 
     public SkillCompiler() {
         this(Map.of());
@@ -35,11 +38,29 @@ public final class SkillCompiler {
     }
 
     public SkillCompiler(Map<String, StatusDefinition> statuses, Function<String, Action.Fx.Asset> assets) {
+        this.library = Map.of();
         this.assets = java.util.Objects.requireNonNull(assets);
         this.statuses = Map.copyOf(statuses);
         this.statuses.forEach((id, definition) -> {
             if (!id.equals(definition.id())) throw new IllegalArgumentException("Mismatched status id: " + id);
         });
+    }
+
+    private SkillCompiler(SkillCompiler base, Map<String, FragmentLibrary.Fragment> library) {
+        this.statuses = base.statuses;
+        this.assets = base.assets;
+        this.library = library;
+    }
+
+    /** Replace the shared fragment catalog. The original compiler and previously compiled skills stay valid. */
+    public SkillCompiler withLibrary(Path directory, SkillValidation validation) throws IOException {
+        return new SkillCompiler(this, new FragmentLibrary(this, directory, validation).load());
+    }
+
+    FragmentLibrary.Fragment compileShared(YamlValue effects, FragmentLibrary loader) {
+        var compiler = new ActionCompiler(loader);
+        var actions = compiler.actions(effects, Scope.RELEASE);
+        return new FragmentLibrary.Fragment(actions, Set.copyOf(compiler.topLevelKeys), compiler.depth, compiler.expanded);
     }
 
     public Skill compile(String sourceName, String yaml) {
@@ -105,15 +126,18 @@ public final class SkillCompiler {
         RELEASE, TIMELINE, REPEAT, IMMEDIATE;
 
         void validateAction(YamlValue key) {
-            boolean allowed = switch (key.string()) {
-                case "call", "if", "then", "else", "damage", "heal", "fx", "status", "removeStatus",
+            if (!allows(key.string())) throw key.error("unknown field");
+        }
+
+        boolean allows(String key) {
+            return switch (key) {
+                case "use", "call", "if", "then", "else", "damage", "heal", "fx", "status", "removeStatus",
                         "resource", "knockback", "pull" -> true;
                 case "projectile" -> this != IMMEDIATE;
                 case "area", "dash" -> this == RELEASE || this == TIMELINE;
                 case "delay", "repeat", "chain", "zone", "timeline" -> this == RELEASE;
-                default -> throw key.error("unknown field");
+                default -> false;
             };
-            if (!allowed) throw key.error("unknown field");
         }
     }
 
@@ -124,8 +148,21 @@ public final class SkillCompiler {
         private final List<String> active = new ArrayList<>();
         private final Set<String> checked = new HashSet<>();
         private int expanded;
+        private final FragmentLibrary loader;
+        private final Set<String> topLevelKeys;
+        private int depth;
+
+        ActionCompiler(FragmentLibrary loader) {
+            this.loader = loader;
+            topLevelKeys = new HashSet<>();
+            depth = 1;
+            marks = Map.of();
+            fragments = Map.of();
+        }
 
         ActionCompiler(YamlValue.Fields root) {
+            loader = null;
+            topLevelKeys = Set.of();
             marks = TimelineCompiler.marks(root.get("marks"));
             var definitions = root.get("fragments");
             fragments = definitions == null ? Map.of() : definitions.fields(SkillCompiler::identifier).values();
@@ -156,6 +193,25 @@ public final class SkillCompiler {
             }
         }
 
+        private List<Action> use(YamlValue reference, Scope scope) {
+            String id = identifier(reference);
+            var fragment = loader == null ? library.get(id) : loader.resolve(id, reference);
+            if (fragment == null) throw reference.error("unknown shared fragment: " + id);
+            for (var key : fragment.topLevelKeys()) {
+                if (!scope.allows(key)) throw reference.error("shared fragment " + id + " cannot use " + key + " here");
+            }
+            // Count each use even when the compiled actions are shared by many callers.
+            int path = (loader == null ? active.size() : 1) + fragment.depth();
+            if (path > 16) throw reference.error("fragment call depth exceeds 16");
+            if (loader != null) {
+                depth = Math.max(depth, path);
+                if (scope == Scope.RELEASE) topLevelKeys.addAll(fragment.topLevelKeys());
+            }
+            expanded += fragment.cost();
+            if (expanded > 1024) throw reference.error("fragment expansion exceeds 1024 actions");
+            return fragment.actions();
+        }
+
         private List<Action> actions(YamlValue value, Scope scope) {
             int limit = scope == Scope.RELEASE ? 64 : 16;
             var sequence = value.sequence(limit);
@@ -163,13 +219,18 @@ public final class SkillCompiler {
             for (var entry : sequence) {
                 var fields = entry.fields(scope::validateAction);
                 var call = fields.get("call");
-                if (call != null) {
+                var shared = fields.get("use");
+                if (call != null || shared != null) {
                     if (fields.values().size() != 1) throw entry.error("expected exactly one action");
-                    actions.addAll(expand(identifier(call), call, scope));
-                    if (actions.size() > limit) throw call.error("expanded sequence exceeds " + limit + " actions");
+                    if (call != null && loader != null) throw call.error("shared fragments cannot call local fragments");
+                    var reference = call != null ? call : shared;
+                    actions.addAll(call != null ? expand(identifier(call), call, scope) : use(shared, scope));
+                    if (actions.size() > limit) throw reference.error("expanded sequence exceeds " + limit + " actions");
                     continue;
                 }
-                if (!active.isEmpty() && ++expanded > 1024)
+                // Retain source-level restrictions, including a timeline lowered to only immediate actions.
+                if (loader != null && scope == Scope.RELEASE) topLevelKeys.addAll(fields.values().keySet());
+                if ((loader != null || !active.isEmpty()) && ++expanded > 1024)
                     throw entry.error("fragment expansion exceeds 1024 actions");
                 if (fields.get("if") != null) {
                     var branch = entry.fields("if", "then", "else");

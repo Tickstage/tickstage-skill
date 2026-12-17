@@ -84,6 +84,20 @@ class CheckTest {
         assertTrue(stderr.toString(StandardCharsets.UTF_8).contains("mana"));
     }
 
+    @Test void loadsSharedFragmentsAndValidatesEvenUnusedDependencies() throws IOException {
+        var fragments = Files.createDirectory(temp.resolve("fragments")).toString();
+        var skill = write("echo.yml", "id: echo\nrelease: [{use: common:blast}]");
+        assertEquals(1, run(skill));
+        write("fragments/blast.yml", "id: common:blast\neffects: [{damage: skill.level}]");
+        assertEquals(0, run(skill, "--fragments", fragments));
+        assertTrue(stdout.toString(StandardCharsets.UTF_8).contains("OK fragments"));
+        write("fragments/reward.yml", "id: reward\neffects: [{resource: {id: missing, add: 1}}]");
+        var resources = write("resources.yml", "mana: {max: 10}");
+        assertEquals(1, run("--fragments", fragments, "--resources", resources, skill));
+        assertTrue(stderr.toString(StandardCharsets.UTF_8).contains("missing"));
+        assertEquals(2, run("--fragments", fragments, "--fragments", fragments, skill));
+    }
+
     @Test void linksPassivesToSuccessfullyCompiledSkills() throws IOException {
         var skill = write("arc.yml", "id: arc\nrelease: [{damage: 2}]");
         var rules = write("passives.yml", "[{id: shock, trigger: melee_hit, skill: arc}]");

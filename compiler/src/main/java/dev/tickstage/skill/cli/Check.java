@@ -10,7 +10,6 @@ import dev.tickstage.skill.compiler.StatusCompiler;
 import dev.tickstage.skill.compiler.SkillValidation;
 import dev.tickstage.skill.core.Skill;
 import dev.tickstage.skill.core.combo.Combo;
-import dev.tickstage.skill.core.resource.ResourceDefinition;
 import dev.tickstage.skill.core.status.StatusDefinition;
 
 import java.io.IOException;
@@ -18,7 +17,6 @@ import java.io.PrintStream;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.Map;
 import java.util.Set;
 
 import static dev.tickstage.skill.compiler.DefinitionFiles.read;
@@ -26,7 +24,7 @@ import static dev.tickstage.skill.compiler.DefinitionFiles.read;
 public final class Check {
     private static final String ITEMS = "离线仅校验材料键格式，物品是否已注册由 Paper 在加载时校验。";
     private static final String USAGE = "java -jar skill-check.jar [--statuses <目录>] [--resources <文件>] "
-            + "[--passives <文件>] [--combos <目录>] [--bindings <文件>] <技能.yml...>\n" + ITEMS;
+            + "[--fragments <目录>] [--passives <文件>] [--combos <目录>] [--bindings <文件>] <技能.yml...>\n" + ITEMS;
 
     private Check() {}
 
@@ -45,7 +43,7 @@ public final class Check {
                         out.println(USAGE);
                         return 0;
                     }
-                    case "--statuses", "--resources", "--passives", "--combos", "--bindings" -> {
+                    case "--statuses", "--resources", "--passives", "--fragments", "--combos", "--bindings" -> {
                         if (++i == args.length || args[i].startsWith("-") || args[i].isBlank())
                             throw new IllegalArgumentException(arg + " 缺少路径");
                         if (options.putIfAbsent(arg, Path.of(args[i])) != null)
@@ -65,13 +63,19 @@ public final class Check {
         }
 
         SkillCompiler compiler;
-        Map<String, ResourceDefinition> definitions;
+        SkillValidation checks;
         try {
             var statuses = options.get("--statuses");
             compiler = statuses == null ? new SkillCompiler() : new SkillCompiler(DefinitionFiles.load(
                     statuses, "状态", new StatusCompiler()::compile, StatusDefinition::id));
             var resources = options.get("--resources");
-            definitions = resources == null ? null : new ResourceCompiler().compile(resources.toString(), read(resources));
+            var definitions = resources == null ? null : new ResourceCompiler().compile(resources.toString(), read(resources));
+            checks = definitions == null ? null : new SkillValidation(definitions, key -> true, type -> true, id -> true);
+            var library = options.get("--fragments");
+            if (library != null) {
+                compiler = compiler.withLibrary(library, checks);
+                out.println("OK fragments " + library);
+            }
         } catch (IllegalArgumentException | IOException error) {
             err.println(error.getMessage());
             return 1;
@@ -79,7 +83,6 @@ public final class Check {
 
         var sources = new HashMap<String, Path>();
         var skills = new HashMap<String, Skill>();
-        var checks = definitions == null ? null : new SkillValidation(definitions, key -> true, type -> true, id -> true);
         int result = 0;
         for (Path file : files) {
             try {

@@ -7,9 +7,11 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { chainLightning, swordRain } from "../examples/skills.ts";
 import {
-  area, at, call, comboStep, compare, damage, dash, defineBindings, defineCombo, definePassives, defineResources,
+  area, at, call, comboStep, compare, damage, dash, defineBindings, defineCombo, defineFragment, definePassives,
+  defineResources,
   defineSkill, defineStatus, delay, fx, heal, knockback, not, or, pull, removeStatus, resource, serialize,
-  serializeBindings, serializePassives, serializeResources, serializeStatus, status, timeline, when, zone,
+  serializeBindings, serializeFragment, serializePassives, serializeResources, serializeStatus, status, timeline, use, when, zone,
+  type Skill,
 } from "../src/index.ts";
 
 const jar = fileURLToPath(new URL("../../compiler/target/skill-check.jar", import.meta.url));
@@ -170,4 +172,39 @@ test("the Java checker links generated skills, statuses, resources, passives, co
   const badResource = check(drainFile);
   assert.equal(badResource.status, 1);
   assert.match(badResource.stderr, /resources\.yml:.*\$\.mana\.initial/);
+});
+
+test("shared fragments resolve across files and enforce scope at each use", t => {
+  const dir = mkdtempSync(join(tmpdir(), "skill-fragments-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const library = join(dir, "fragments");
+  mkdirSync(library);
+  const spark = defineFragment({ id: "storm:spark", effects: [fx("lightning_arc", "target"), damage(2)] });
+  const burst = defineFragment({ id: "burst", effects: [use(spark.id), delay("2t"), use(spark.id)] });
+  writeFileSync(join(library, "burst.yml"), serializeFragment(burst));
+  writeFileSync(join(library, "spark.yaml"), serializeFragment(spark));
+
+  function check(skill: Skill) {
+    const path = join(dir, "skill.yml");
+    writeFileSync(path, serialize(skill));
+    const run = spawnSync("java", ["-jar", jar, "--fragments", library, path], { encoding: "utf8" });
+    if (run.error) throw run.error;
+    return run;
+  }
+
+  const valid = check({
+    id: "storm", fragments: { burst: [heal(1)] },
+    release: [call("burst"), use("burst"), damage(1, { onDamage: [use(spark.id)] })],
+  });
+  assert.equal(valid.status, 0, valid.stderr);
+  assert.match(valid.stdout, /OK fragments /);
+  assert.match(valid.stdout, /OK storm /);
+
+  const missing = check({ id: "storm", fragments: { local: [damage(1)] }, release: [use("local")] });
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /\$\.release\[0\]\.use: unknown shared fragment: local/);
+
+  const badScope = check({ id: "storm", release: [damage(1, { onDamage: [use("burst")] })] });
+  assert.equal(badScope.status, 1);
+  assert.match(badScope.stderr, /onDamage\[0\]\.use: shared fragment burst cannot use delay here/);
 });

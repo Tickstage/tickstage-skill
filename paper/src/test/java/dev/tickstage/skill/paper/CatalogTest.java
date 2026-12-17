@@ -11,6 +11,23 @@ import org.junit.jupiter.api.io.TempDir;
 import static org.junit.jupiter.api.Assertions.*;
 
 class CatalogTest {
+    @Test void sharedActionsAreReplacedTogetherWithTheirCallers(@TempDir Path root) throws IOException {
+        var skills = Files.createDirectory(root.resolve("skills"));
+        var fragments = Files.createDirectory(root.resolve("fragments"));
+        Files.writeString(root.resolve("bindings.yml"), "[]");
+        Files.writeString(skills.resolve("arc.yml"), "id: arc\nrelease: [{use: hit}]");
+        var hit = fragments.resolve("hit.yml");
+        Files.writeString(hit, "id: hit\neffects: [{fx: lightning_arc}]");
+        var old = TickstageSkillPlugin.Catalog.load(skills, Map.of(), Set.of());
+        Files.writeString(hit, "id: hit\neffects: [{fx: missing}]");
+        assertThrows(IllegalArgumentException.class,
+                () -> TickstageSkillPlugin.Catalog.load(skills, Map.of(), Set.of()));
+        Files.writeString(hit, "id: hit\neffects: [{fx: lightning_arc}, {damage: 1}]");
+        var current = TickstageSkillPlugin.Catalog.load(skills, Map.of(), Set.of());
+        assertEquals(1, old.skills().get("arc").release().size());
+        assertEquals(2, current.skills().get("arc").release().size());
+    }
+
     @Test void invalidPassiveCannotReplaceTheCurrentCatalog(@TempDir Path root) throws IOException {
         var skills = Files.createDirectory(root.resolve("skills"));
         Files.writeString(skills.resolve("bolt.yml"), "id: bolt\nrelease: [{damage: 1}]");
