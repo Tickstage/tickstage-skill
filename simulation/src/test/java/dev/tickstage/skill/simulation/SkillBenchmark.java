@@ -51,12 +51,17 @@ public final class SkillBenchmark {
     }
 
     record Result(int ticks, int attempts, int accepted, int hits, int heals, double restored, int errors, Timing timing,
+                  int submissionTicks, Timing submissionTiming, long motionSteps, double distance,
                   State beforeClose, State afterClose) {
         void print(String phase) {
             System.out.printf(Locale.ROOT,
                     "%s ticks=%d attempts=%d accepted=%d hits=%d heals=%d restored=%.2f errors=%d tick_ms p50=%.6f p95=%.6f p99=%.6f max=%.6f%n",
                     phase, ticks, attempts, accepted, hits, heals, restored, errors, timing.p50 / 1e6, timing.p95 / 1e6,
                     timing.p99 / 1e6, timing.max / 1e6);
+            System.out.printf(Locale.ROOT,
+                    "%s submission_ticks=%d motion_steps=%d moved_blocks=%.3f submission_tick_ms p50=%.6f p95=%.6f p99=%.6f max=%.6f%n",
+                    phase, submissionTicks, motionSteps, distance, submissionTiming.p50 / 1e6, submissionTiming.p95 / 1e6,
+                    submissionTiming.p99 / 1e6, submissionTiming.max / 1e6);
             System.out.println(phase + " beforeClose=" + beforeClose + " afterClose=" + afterClose);
             if (attempts > 0 && accepted == 0)
                 throw new IllegalStateException("No cast was accepted. Check target, resources and prerequisite skills.");
@@ -131,6 +136,8 @@ public final class SkillBenchmark {
     static Result run(Scenario scenario, int ticks, boolean burst) {
         if (ticks < 1) throw new IllegalArgumentException("Expected a positive tick count");
         var samples = new long[ticks];
+        int interval = burst ? PERIOD : PERIOD / CASTERS;
+        var submissions = new long[Math.ceilDiv(ticks, interval)];
         var sim = new SkillSimulation(scenario.resources);
         var engine = sim.engine();
         int attempts = 0, accepted = 0;
@@ -150,7 +157,7 @@ public final class SkillBenchmark {
             for (int tick = 0; tick < ticks; tick++) {
                 long start = System.nanoTime();
                 int phase = tick % PERIOD;
-                if (burst ? phase == 0 : phase % (PERIOD / CASTERS) == 0) {
+                if (tick % interval == 0) {
                     int first = burst ? 0 : phase / (PERIOD / CASTERS);
                     int end = burst ? CASTERS : first + 1;
                     for (int i = first; i < end; i++) {
@@ -166,12 +173,16 @@ public final class SkillBenchmark {
                 }
                 engine.tick();
                 samples[tick] = System.nanoTime() - start;
+                // Include the same engine tick as the overall measurement. A burst can occur
+                // less than 1% of the time, so the overall P99 can omit every submission.
+                if (tick % interval == 0) submissions[tick / interval] = samples[tick];
             }
             before = State.read(engine);
         }
         var heals = sim.heals();
         double restored = heals.stream().mapToDouble(SkillSimulation.Heal::restored).sum();
         return new Result(ticks, attempts, accepted, sim.hits().size(), heals.size(), restored, sim.errors().size(),
-                Timing.measure(samples), before, State.read(engine));
+                Timing.measure(samples), submissions.length, Timing.measure(submissions),
+                sim.motionWorld().steps(), sim.motionWorld().distance(), before, State.read(engine));
     }
 }

@@ -113,10 +113,14 @@ class AimIntegrationTest {
         assertEquals(4, sim.point(caster).z(), 1e-10);
         assertEquals(0, sim.point(caster).y());
         assertEquals(22, sim.engine().balance(caster, "mana"));
+        assertEquals(4, sim.motionWorld().steps());
+        assertEquals(5, sim.motionWorld().distance(), 1e-10);
         sim.projectileWorld().addObstacle(new Aabb(new Vec3(1.9, -1, 3), new Vec3(2, 1, 5)));
         assertEquals(ACCEPTED, sim.engine().cast(caster, null, step));
         sim.advance(4);
         assertEquals(3, sim.point(caster).x(), 1e-10);
+        assertEquals(4, sim.motionWorld().steps());
+        assertEquals(5, sim.motionWorld().distance(), 1e-10);
         assertEquals(0, sim.engine().activeMotions());
         assertTrue(sim.errors().isEmpty());
     }

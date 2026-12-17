@@ -56,7 +56,8 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
     }
 
     private final SimulationAreas areas = new SimulationAreas(this);
-    @Override public SimulationMotion motionWorld() { return new SimulationMotion(this); }
+    private final SimulationMotion motion = new SimulationMotion(this);
+    @Override public SimulationMotion motionWorld() { return motion; }
     @Override public SimulationAreas areas() { return areas; }
 
     private final SimulationProjectiles projectileWorld = new SimulationProjectiles(this);

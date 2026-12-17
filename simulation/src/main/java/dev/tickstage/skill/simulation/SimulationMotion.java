@@ -12,6 +12,12 @@ public final class SimulationMotion implements MotionWorld {
     private static final UUID WORLD = new UUID(0, 0);
     private final SkillSimulation simulation;
     private final double clearance;
+    private long steps;
+    private double distance;
+
+    /** Track actual motion accepted by the world, excluding host repositioning and blocked steps. */
+    public long steps() { return steps; }
+    public double distance() { return distance; }
 
     /** Preserve a heading for aimed follow-up attacks. Use zero for strict point contact. */
     public SimulationMotion(SkillSimulation simulation) {
@@ -42,6 +48,8 @@ public final class SimulationMotion implements MotionWorld {
         var to = from.add(delta);
         if (!simulation.projectileWorld().clearLine(from, to)) return false;
         simulation.move(mover, to.x(), to.y(), to.z());
+        steps++;
+        distance += to.subtract(from).length();
         return true;
     }
 

@@ -34,6 +34,21 @@ class SkillBenchmarkTest {
         assertTrue(group.beforeClose().empty());
     }
 
+    @Test void burstReportsSubmissionTicksSeparatelyAndCountsCompletedDashSteps() throws Exception {
+        var dash = scenario("gale_step");
+        var result = SkillBenchmark.run(dash, 401, true);
+        assertEquals(3, result.submissionTicks());
+        assertEquals(300, result.accepted());
+        assertEquals(900, result.motionSteps());
+        assertEquals(100 * (10 + 5 * .4375), result.distance(), 1e-8);
+        assertTrue(result.submissionTiming().max() <= result.timing().max());
+        assertEquals(100, result.beforeClose().motions());
+        assertTrue(result.afterClose().empty());
+        var staggered = SkillBenchmark.run(dash, 401, false);
+        assertEquals(201, staggered.submissionTicks());
+        assertEquals(201, staggered.accepted());
+    }
+
     @Test void repeatedRunsResetTheWorldAndCleanPendingWork() throws Exception {
         var mix = scenario(null);
         var first = SkillBenchmark.run(mix, 400, false);
