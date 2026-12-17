@@ -206,6 +206,24 @@ class CombatBridgeTest {
         assertTrue(paper.isEmpty());
     }
 
+    @Test void mappedReadsFollowSameOwnerReplacementsAndFailClosedAfterDisable() {
+        register("Stats", new Provider("combat"));
+        var bridge = bridge("mapped");
+        assertEquals(100, bridge.attribute(target, "physical_defense", (id, key) -> fail()));
+        registrations.clear();
+        bridge.serviceChanged(SkillCombatProvider.class, false);
+        assertEquals(2, scans);
+        assertThrows(IllegalStateException.class, () -> bridge.attribute(target, "physical_defense", (id, key) -> fail()));
+        var changed = new Provider("combat");
+        changed.defense = 45;
+        register("Stats", changed);
+        bridge.serviceChanged(SkillCombatProvider.class, true);
+        assertEquals(2, scans);
+        assertEquals(45, bridge.attribute(target, "physical_defense", (id, key) -> fail()));
+        bridge.close();
+        assertThrows(IllegalStateException.class, () -> bridge.attribute(target, "physical_defense", (id, key) -> fail()));
+    }
+
     @Test void missingProviderCannotSubstituteLocalMappedValuesOrCommitDirectly() {
         var bridge = bridge("mapped");
         assertThrows(IllegalStateException.class, () -> bridge.attribute(target, "physical_defense", (a, k) -> 10));
