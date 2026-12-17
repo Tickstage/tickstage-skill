@@ -46,25 +46,30 @@ public final class SimulationProjectiles implements ProjectileWorld {
 
     @Override
     public Optional<Collision> trace(UUID owner, Vec3 from, Vec3 to, double radius, Set<UUID> excluded) {
-        Collision best = null;
+        if (!Double.isFinite(radius) || radius < 0) throw new IllegalArgumentException("Invalid radius");
+        class FirstContact {
+            Collision best;
+
+            void offer(UUID id, Vec3 point) {
+                if (excluded.contains(id)) return;
+                var contact = new Aabb(point, point).expand(radius).intersect(from, to);
+                if (contact.isEmpty()) return;
+                double fraction = contact.getAsDouble();
+                if (best != null && fraction > best.fraction()) return;
+                // Terrain wins equal distances, then actor spawn order.
+                if (best != null && fraction == best.fraction()
+                        && (best.target() == null || id.compareTo(best.target()) >= 0)) return;
+                best = Collision.hit(fraction, id);
+            }
+        }
+        var first = new FirstContact();
         for (Aabb box : obstacles) {
             var contact = box.expand(radius).intersect(from, to);
-            if (contact.isPresent() && (best == null || contact.getAsDouble() < best.fraction()))
-                best = Collision.block(contact.getAsDouble());
+            if (contact.isPresent() && (first.best == null || contact.getAsDouble() < first.best.fraction()))
+                first.best = Collision.block(contact.getAsDouble());
         }
-        for (UUID id : simulation.actorIds()) {
-            if (excluded.contains(id) || !simulation.enemies(owner, id)) continue;
-            Vec3 point = simulation.point(id);
-            var contact = new Aabb(point, point).expand(radius).intersect(from, to);
-            if (contact.isEmpty()) continue;
-            double fraction = contact.getAsDouble();
-            if (best != null && fraction > best.fraction()) continue;
-            // Terrain wins equal distances, then actor spawn order.
-            if (best != null && fraction == best.fraction()
-                    && (best.target() == null || id.compareTo(best.target()) >= 0)) continue;
-            best = Collision.hit(fraction, id);
-        }
-        return Optional.ofNullable(best);
+        simulation.visitEnemies(owner, from, to, radius, first::offer);
+        return Optional.ofNullable(first.best);
     }
 
     @Override

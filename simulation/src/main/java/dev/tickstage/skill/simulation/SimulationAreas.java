@@ -18,11 +18,11 @@ public final class SimulationAreas implements AreaQuery {
     public List<UUID> enemies(UUID caster, UUID center, UUID aim, AreaShape shape, int limit, boolean sight) {
         if (!simulation.active(caster) || !simulation.active(center) || !simulation.active(aim)) return List.of();
         Vec3 direction = simulation.point(aim).subtract(simulation.point(caster));
-        var nearest = new Nearest(simulation.point(center), direction, shape, limit,
+        Vec3 origin = simulation.point(center);
+        var nearest = new Nearest(origin, direction, shape, limit,
                 sight ? simulation.projectileWorld()::clearLine : null);
-        for (UUID id : simulation.actorIds()) {
-            if (simulation.enemies(caster, id)) nearest.offer(id, simulation.point(id));
-        }
+        var bounds = shape.bounds(origin, direction);
+        simulation.visitEnemies(caster, bounds.min(), bounds.max(), 0, nearest::offer);
         return nearest.result();
     }
 }

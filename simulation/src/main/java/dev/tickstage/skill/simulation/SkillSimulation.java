@@ -17,6 +17,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 
 /**
  * In-memory test world for one SkillEngine. Actors are points with teams and health.
@@ -28,28 +30,23 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
     public record Fx(long tick, String id, UUID from, UUID target) {}
     public record Failure(long tick, UUID caster, String skillId, RuntimeException cause) {}
 
-    private record Position(double x, double y, double z) {
-        Position {
-            if (!Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(z))
-                throw new IllegalArgumentException("Coordinates must be finite");
-        }
-
-        double distanceSquared(Position other) {
-            double dx = x - other.x, dy = y - other.y, dz = z - other.z;
-            return dx * dx + dy * dy + dz * dz;
-        }
+    private static double distanceSquared(Vec3 a, Vec3 b) {
+        double dx = a.x() - b.x(), dy = a.y() - b.y(), dz = a.z() - b.z();
+        return dx * dx + dy * dy + dz * dz;
     }
 
     private static final class Actor {
+        final UUID id;
         final String team;
         final double maxHealth;
         final Map<String, Double> attributes = new HashMap<>();
         double health;
-        Position position;
+        Vec3 position;
 
-        Actor(String team, double health, Position position) {
+        Actor(UUID id, String team, double health, Vec3 position) {
             if (team.isBlank() || !Double.isFinite(health) || health <= 0)
                 throw new IllegalArgumentException("Expected team and positive finite health");
+            this.id = id;
             this.team = team;
             this.health = maxHealth = health;
             this.position = position;
@@ -88,7 +85,9 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
         return new DamagePipeline(DamagePipeline.builtin(attributes, rolls::nextDouble), this::damage);
     }
 
+    private static final int INDEX_THRESHOLD = 64;
     private final Map<UUID, Actor> actors = new HashMap<>();
+    private SpatialIndex<Actor> index;
     private final List<Hit> hits = new ArrayList<>();
     private final List<Fx> effects = new ArrayList<>();
     private final List<Failure> errors = new ArrayList<>();
@@ -106,15 +105,26 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
 
     /** UUID order follows spawn order, including after removals. */
     public UUID spawn(String team, double health, double x, double y, double z) {
-        Actor actor = new Actor(team, health, new Position(x, y, z));
-        UUID id = new UUID(0, ++nextId);
+        UUID id = new UUID(0, nextId + 1);
+        Actor actor = new Actor(id, team, health, new Vec3(x, y, z));
+        nextId++;
         actors.put(id, actor);
+        if (index != null) {
+            index.add(actor, actor.position);
+        } else if (actors.size() >= INDEX_THRESHOLD) {
+            index = new SpatialIndex<>();
+            actors.values().forEach(existing -> index.add(existing, existing.position));
+        }
         return id;
     }
 
     public void remove(UUID id) {
         engine.forget(id);
-        actors.remove(id);
+        Actor removed = actors.remove(id);
+        if (removed == null || index == null) return;
+        // Avoid repeatedly rebuilding the index as actors join and leave near the threshold.
+        if (actors.size() < INDEX_THRESHOLD / 2) index = null;
+        else index.remove(removed, removed.position);
     }
 
     private Actor actor(UUID id) {
@@ -124,7 +134,10 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
     }
 
     public void move(UUID id, double x, double y, double z) {
-        actor(id).position = new Position(x, y, z);
+        Actor actor = actor(id);
+        var next = new Vec3(x, y, z);
+        if (index != null) index.move(actor, actor.position, next);
+        actor.position = next;
     }
 
     public double health(UUID id) {
@@ -159,11 +172,15 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
 
     public SimulationProjectiles projectileWorld() { return projectileWorld; }
 
-    Set<UUID> actorIds() { return actors.keySet(); }
+    Vec3 point(UUID id) { return actor(id).position; }
 
-    Vec3 point(UUID id) {
-        Position point = actor(id).position;
-        return new Vec3(point.x(), point.y(), point.z());
+    void visitEnemies(UUID caster, Vec3 from, Vec3 to, double radius, BiConsumer<UUID, Vec3> offer) {
+        Actor source = actors.get(caster);
+        if (source == null || source.health <= 0) return;
+        Consumer<Actor> visit = actor -> {
+            if (actor.health > 0 && !source.team.equals(actor.team)) offer.accept(actor.id, actor.position);
+        };
+        if (index == null || !index.visit(from, to, radius, visit)) actors.values().forEach(visit);
     }
 
     boolean enemies(UUID caster, UUID target) {
@@ -173,24 +190,28 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
     @Override
     public boolean canTarget(UUID caster, UUID from, UUID target, double range) {
         return enemies(caster, target) && active(from) && range >= 0
-                && actor(from).position.distanceSquared(actor(target).position) <= range * range;
+                && distanceSquared(point(from), point(target)) <= range * range;
     }
 
     @Override
     public Optional<UUID> nearestEnemy(UUID caster, UUID from, double radius, Set<UUID> excluded) {
         if (!active(from) || !active(caster) || !(radius >= 0)) return Optional.empty();
-        Position origin = actor(from).position;
-        UUID best = null;
-        double limit = radius * radius;
-        for (var entry : actors.entrySet()) {
-            UUID id = entry.getKey();
-            if (excluded.contains(id) || !enemies(caster, id)) continue;
-            double distance = origin.distanceSquared(entry.getValue().position);
-            if (distance > limit || (distance == limit && best != null && id.compareTo(best) >= 0)) continue;
-            best = id;
-            limit = distance;
+        Vec3 origin = point(from);
+        class Nearest {
+            UUID best;
+            double limit = radius * radius;
+
+            void offer(UUID id, Vec3 position) {
+                if (excluded.contains(id)) return;
+                double distance = distanceSquared(origin, position);
+                if (distance > limit || (distance == limit && best != null && id.compareTo(best) >= 0)) return;
+                best = id;
+                limit = distance;
+            }
         }
-        return Optional.ofNullable(best);
+        var nearest = new Nearest();
+        visitEnemies(caster, origin, origin, radius, nearest::offer);
+        return Optional.ofNullable(nearest.best);
     }
 
     @Override
