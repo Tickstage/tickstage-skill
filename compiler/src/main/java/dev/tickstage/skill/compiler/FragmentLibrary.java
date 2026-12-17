@@ -54,7 +54,7 @@ final class FragmentLibrary {
             try {
                 // Apply the same weighted action and nesting limits even to unused definitions.
                 var skill = new Skill(id, id, 1, 0, true, 0, fragment.actions());
-                if (validation != null) validation.check(effects.source(), skill);
+                if (validation != null) validation.check("共享片段 " + id, skill);
             } catch (IllegalArgumentException error) {
                 throw effects.error(error.getMessage());
             }
