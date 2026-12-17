@@ -1,0 +1,85 @@
+package dev.tickstage.skill.compiler;
+
+import dev.tickstage.skill.core.Action;
+import dev.tickstage.skill.core.Skill;
+import dev.tickstage.skill.core.resource.ResourceDefinition;
+import dev.tickstage.skill.core.status.StatusDefinition;
+
+import java.util.List;
+import java.util.Map;
+import java.util.function.Predicate;
+
+/** Static linking checks. Walk every branch once, including currently unreachable effects. */
+public final class SkillValidation {
+    private final Map<String, ResourceDefinition> resources;
+    private final Predicate<String> attribute;
+    private final Predicate<String> damageType;
+    private final Predicate<String> fx;
+
+    public SkillValidation(Map<String, ResourceDefinition> resources, Predicate<String> attribute,
+                           Predicate<String> damageType, Predicate<String> fx) {
+        this.resources = Map.copyOf(resources);
+        this.attribute = attribute;
+        this.damageType = damageType;
+        this.fx = fx;
+    }
+
+    public void check(String source, Skill skill) {
+        skill.cost().forEach((id, price) -> {
+            var resource = resources.get(id);
+            if (resource == null) throw new IllegalArgumentException(source + " 未定义的资源 " + id);
+            if (price > resource.max()) throw new IllegalArgumentException(source + " 消耗超过资源上限 " + id);
+        });
+        check(source, skill.release());
+    }
+
+    public void check(String source, StatusDefinition status) {
+        for (var modifier : status.modifiers()) checkAttribute(source, modifier.key());
+        if (status.periodic() != null) check(source, List.of(status.periodic()));
+        if (status.onFull() != null) check(source, List.of(status.onFull()));
+    }
+
+    private void checkAttribute(String source, String key) {
+        if (!attribute.test(key)) throw new IllegalArgumentException(source + " 不支持的属性 " + key);
+    }
+
+    private void check(String source, List<Action> actions) {
+        for (var action : actions) {
+            switch (action) {
+                case Action.Branch branch -> {
+                    branch.condition().attributes().forEach(key -> checkAttribute(source, key));
+                    check(source, branch.thenActions());
+                    check(source, branch.elseActions());
+                }
+                case Action.Zone zone -> {
+                    var spec = zone.spec();
+                    check(source, spec.onEnter());
+                    check(source, spec.onExit());
+                    check(source, spec.onPulse());
+                    check(source, spec.onExpire());
+                }
+                case Action.Area area -> check(source, area.effects());
+                case Action.Projectile p -> check(source, p.onHit());
+                case Action.Chain chain -> check(source, chain.effects());
+                case Action.Repeat repeat -> check(source, repeat.effects());
+                case Action.Resource change -> {
+                    if (!resources.containsKey(change.id()))
+                        throw new IllegalArgumentException(source + " 未定义的资源 " + change.id());
+                }
+                case Action.Delay ignored -> {}
+                case Action.Status ignored -> {}
+                case Action.RemoveStatus ignored -> {}
+                case Action.Fx effect -> {
+                    if (!fx.test(effect.id())) throw new IllegalArgumentException(source + " 不支持的特效 " + effect.id());
+                }
+                case Action.Heal heal -> heal.amount().attributes().forEach(key -> checkAttribute(source, key));
+                case Action.Damage damage -> {
+                    if (!damageType.test(damage.type()))
+                        throw new IllegalArgumentException(source + " 不支持的伤害类型 " + damage.type());
+                    damage.amount().attributes().forEach(key -> checkAttribute(source, key));
+                    check(source, damage.onDamage());
+                }
+            }
+        }
+    }
+}

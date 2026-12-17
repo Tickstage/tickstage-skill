@@ -3,7 +3,7 @@ package dev.tickstage.skill.cli;
 import dev.tickstage.skill.compiler.ResourceCompiler;
 import dev.tickstage.skill.compiler.SkillCompiler;
 import dev.tickstage.skill.compiler.StatusCompiler;
-import dev.tickstage.skill.core.Action;
+import dev.tickstage.skill.compiler.SkillValidation;
 import dev.tickstage.skill.core.Skill;
 import dev.tickstage.skill.core.resource.ResourceDefinition;
 import dev.tickstage.skill.core.status.StatusDefinition;
@@ -15,7 +15,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 
 public final class Check {
@@ -73,11 +72,12 @@ public final class Check {
         }
 
         var sources = new HashMap<String, Path>();
+        var checks = definitions == null ? null : new SkillValidation(definitions, key -> true, type -> true, id -> true);
         int result = 0;
         for (Path file : files) {
             try {
                 Skill skill = compiler.compile(file.toString(), read(file));
-                if (definitions != null) validate(file, skill, definitions);
+                if (checks != null) checks.check(file.toString(), skill);
                 Path previous = sources.putIfAbsent(skill.id(), file);
                 if (previous != null)
                     throw new IllegalArgumentException(file + " 与 " + previous + " 重复的技能 ID " + skill.id());
@@ -114,42 +114,5 @@ public final class Check {
             }
         }
         return statuses;
-    }
-
-    private static void validate(Path file, Skill skill, Map<String, ResourceDefinition> definitions) {
-        skill.cost().forEach((id, price) -> {
-            var resource = definitions.get(id);
-            if (resource == null) throw new IllegalArgumentException(file + " 未定义的资源 " + id);
-            if (price > resource.max()) throw new IllegalArgumentException(file + " 消耗超过资源上限 " + id);
-        });
-        validateActions(file, skill.release(), definitions);
-    }
-
-    private static void validateActions(Path file, List<Action> actions, Map<String, ResourceDefinition> definitions) {
-        for (Action action : actions) {
-            switch (action) {
-                case Action.Resource resource -> {
-                    if (!definitions.containsKey(resource.id()))
-                        throw new IllegalArgumentException(file + " 未定义的资源 " + resource.id());
-                }
-                case Action.Damage hit -> validateActions(file, hit.onDamage(), definitions);
-                case Action.Zone zone -> {
-                    var spec = zone.spec();
-                    validateActions(file, spec.onEnter(), definitions);
-                    validateActions(file, spec.onExit(), definitions);
-                    validateActions(file, spec.onPulse(), definitions);
-                    validateActions(file, spec.onExpire(), definitions);
-                }
-                case Action.Area area -> validateActions(file, area.effects(), definitions);
-                case Action.Projectile projectile -> validateActions(file, projectile.onHit(), definitions);
-                case Action.Repeat repeat -> validateActions(file, repeat.effects(), definitions);
-                case Action.Chain chain -> validateActions(file, chain.effects(), definitions);
-                case Action.Branch branch -> {
-                    validateActions(file, branch.thenActions(), definitions);
-                    validateActions(file, branch.elseActions(), definitions);
-                }
-                default -> {}
-            }
-        }
     }
 }
