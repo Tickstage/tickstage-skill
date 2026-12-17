@@ -104,6 +104,19 @@ class PaperPartyTest {
         return areas.allies(caster.id, caster.id, caster.id, shape, 8, false, self);
     }
 
+    @Test void unavailablePartyNeverFallsBackToScoreboardOrGrantsSelfBenefits() {
+        team(caster, target);
+        var offline = new PaperParty() {
+            @Override public Predicate<Player> members(Player source) { return fail("Unavailable"); }
+            @Override public boolean available() { return false; }
+        };
+        var query = new PaperCombatWorld(server, null, null, null, null, null, false, offline).areas();
+        assertFalse(query.allied(caster.id, target.id));
+        assertFalse(query.allied(caster.id, caster.id));
+        assertTrue(query.allies(caster.id, caster.id, caster.id, shape, 5, false, true).isEmpty());
+        assertEquals(0, teamReads);
+    }
+
     @Test void unteamedPlayersOnlySeeThemselvesWhenRequested() {
         assertFalse(areas.allied(caster.id, target.id));
         assertTrue(areas.allied(caster.id, caster.id));

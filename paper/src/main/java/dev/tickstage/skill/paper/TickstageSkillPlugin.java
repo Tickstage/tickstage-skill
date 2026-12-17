@@ -50,6 +50,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
     private SkillFeedback feedback;
     private PassiveListener passives;
     private PlayerSkillLevels levels;
+    private ExternalParty externalParty;
     private ControlListener controls;
     private CombatBridge bridge;
     private boolean enemyCastersTargetPlayers;
@@ -116,9 +117,16 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
             getServer().getPluginManager().registerEvents(external.selector(), this);
             accounts = external;
         }
+        PaperParty party = PaperParty::scoreboard;
+        String partyProvider = getConfig().getString("party-provider", "");
+        if (!partyProvider.isBlank()) {
+            externalParty = new ExternalParty(getServer().getServicesManager(), getLogger(), partyProvider);
+            getServer().getPluginManager().registerEvents(externalParty.selector(), this);
+            party = externalParty;
+        }
         enemyCastersTargetPlayers = getConfig().getBoolean("enemy-casters-target-players", false);
         engine = new SkillEngine(new PaperCombatWorld(getServer(), getLogger(), bridge, effects,
-                playback, this::syncControls, enemyCastersTargetPlayers),
+                playback, this::syncControls, enemyCastersTargetPlayers, party),
                 accounts, limits);
         casts = new CastMetrics(engine, SAMPLE_WINDOW);
         feedback = new SkillFeedback(getServer(), engine, resources.containsKey("mana"),
@@ -157,6 +165,10 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         if (feedback != null) feedback.close();
         if (passives != null) passives.close();
         if (levels != null) levels.close();
+        if (externalParty != null) {
+            externalParty.close();
+            externalParty = null;
+        }
         if (controls != null) {
             controls.close();
             controls = null;

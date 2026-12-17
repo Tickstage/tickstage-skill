@@ -14,8 +14,11 @@ damage-mode: vanilla
 # 只在允许 PvP 的世界生效。玩家的自动索敌仍只选择敌怪。
 enemy-casters-target-players: false
 
-# 友方范围技能使用主记分板队伍，要求双方为同世界、在线且存活的生存或冒险玩家。
+# 友方范围技能默认使用主记分板队伍，要求双方为同世界、在线且存活的生存或冒险玩家。
 # 例如 /team add healers 和 /team join healers 玩家名。检查队伍关系时不依赖世界 PvP 开关。
+# 指定 SkillPartyProvider 的 ID 后只读该服务。服务缺失或冲突时拒绝新的友方范围技能，
+# 已释放的区域暂停提供友方效果。其他技能的敌对选区仍沿用原有规则。
+party-provider: ""
 
 # 留空时玩家默认使用 1 级。指定 SkillLevelProvider 的 ID 后，玩家命令、按键、连招和被动
 # 每次施法都会查询已学等级。0 表示未解锁，服务不可用或等级超过 maxLevel 时拒绝施法。

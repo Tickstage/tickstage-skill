@@ -49,6 +49,11 @@ final class PaperCombatWorld implements CombatWorld {
 
     PaperCombatWorld(Server server, Logger logger, CombatBridge bridge, PaperEffects effects,
                      EmbeddedFx playback, Runnable syncControls, boolean enemyCastersTargetPlayers) {
+        this(server, logger, bridge, effects, playback, syncControls, enemyCastersTargetPlayers, PaperParty::scoreboard);
+    }
+
+    PaperCombatWorld(Server server, Logger logger, CombatBridge bridge, PaperEffects effects,
+                     EmbeddedFx playback, Runnable syncControls, boolean enemyCastersTargetPlayers, PaperParty party) {
         this.enemyCastersTargetPlayers = enemyCastersTargetPlayers;
         this.syncControls = syncControls;
         this.playback = playback;
@@ -56,7 +61,7 @@ final class PaperCombatWorld implements CombatWorld {
         this.bridge = bridge;
         this.server = server;
         this.logger = logger;
-        areas = new PaperAreas(this);
+        areas = new PaperAreas(this, party);
     }
 
     @Override
