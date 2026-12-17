@@ -5,11 +5,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { chainLightning, healingCircle, swordRain } from "../examples/skills.ts";
+import { chainLightning, healingCircle, healingTouch, swordRain } from "../examples/skills.ts";
 import {
-  area, at, balance, call, comboStep, compare, damage, dash, defineBindings, defineCombo, defineFragment, definePassives,
+  area, at, balance, call, chain, comboStep, compare, damage, dash, defineBindings, defineCombo, defineFragment, definePassives,
   defineResources,
-  defineSkill, defineStatus, delay, endZone, fx, heal, knockback, not, or, pull, removeStatus, repeat, resource, serialize,
+  defineSkill, defineStatus, delay, endZone, fx, heal, knockback, not, or, projectile, pull, removeStatus, repeat, resource, serialize,
   serializeBindings, serializeFragment, serializePassives, serializeResources, serializeStatus, stacks, status, timeline, use, when, zone,
   type Skill,
 } from "../src/index.ts";
@@ -110,7 +110,16 @@ test("the Java checker links generated skills, statuses, resources, passives, co
         onEnter: [fx("lightning_arc", "target")], onExpire: [removeStatus({ id: "boost", target: "target" })] }),
     ],
   });
-  const skills = [chainLightning, swordRain(), healingCircle, support, drain, ward, shot, move, ranked, lookup];
+  const nearbySupport = defineSkill({
+    id: "nearby_support", target: { type: "ally" },
+    release: [
+      area({ at: "target", target: "allies", radius: 4, effects: [heal(2, "target")] }),
+      area({ at: "target", target: "party", radius: 4, effects: [heal(1, "target")] }),
+    ],
+  });
+  const explicitEnemy = defineSkill({ id: "enemy_hit", target: { type: "enemy", range: 8 }, release: [damage(1)] });
+  const skills = [chainLightning, swordRain(), healingCircle, healingTouch, nearbySupport, explicitEnemy,
+    support, drain, ward, shot, move, ranked, lookup];
   const files = skills.map(skill => write(skill.id + ".yml", serialize(skill)));
   const passives = definePassives([
     { id: "thorns", trigger: "damaged", skill: "ward" },
@@ -136,7 +145,9 @@ test("the Java checker links generated skills, statuses, resources, passives, co
   assert.match(valid.stdout, /OK bindings 5 /);
   assert.match(valid.stdout, /Paper/);
   for (const skill of skills) assert.ok(valid.stdout.includes("OK " + skill.id + " "), valid.stdout);
-  for (const [skill, reason] of [["missing", /unknown skill/], ["shot", /charged skill/]] as const) {
+  for (const [skill, reason] of [
+    ["missing", /unknown skill/], ["shot", /charged skill/], [healingTouch.id, /ally skill/],
+  ] as const) {
     write("passives.yml", serializePassives([{ id: "counter", trigger: "damaged", skill }]));
     const rejected = check("--passives", passiveFile, ...files);
     assert.equal(rejected.status, 1);
@@ -166,6 +177,25 @@ test("the Java checker links generated skills, statuses, resources, passives, co
   for (const [index, file] of unsafeFiles.entries()) {
     const path = index % 2 === 0 ? "$.release[0].area.effects" : "$.release[0].zone.onPulse";
     assert.ok(badSupport.stderr.split("\n").some(line => line.includes(file) && line.includes(path)), badSupport.stderr);
+  }
+
+  const forbiddenForAlly = [
+    damage(1), dash(1), knockback(1), pull(1),
+    area({ radius: 3, effects: [heal(1, "target")] }),
+    area({ target: "enemies", radius: 3, effects: [heal(1, "target")] }),
+    zone({ target: "allies", radius: 4, duration: "1s", interval: "1t", onPulse: [heal(1, "target")] }),
+    endZone("field"), projectile({ range: 8, speed: 20, onHit: [heal(1, "target")] }),
+    chain({ maxTargets: 2, radius: 4, interval: "1t", effects: [heal(1, "target")] }),
+    repeat(2, "1s", [damage(1)]), when(condition, [heal(1, "target")], [damage(1)]),
+  ];
+  const invalidAllyFiles = forbiddenForAlly.map((action, index) =>
+    write("bad-ally-" + index + ".yml", serialize({
+      id: "bad_ally_" + index, target: { type: "ally", range: 16 }, release: [action],
+    })));
+  const badAlly = check(...invalidAllyFiles);
+  assert.equal(badAlly.status, 1);
+  for (const file of invalidAllyFiles) {
+    assert.ok(badAlly.stderr.split("\n").some(line => line.includes(file) && line.includes("$.release")), badAlly.stderr);
   }
 
   const missingCombo = check("--bindings", bindingFile, ...files);

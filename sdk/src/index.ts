@@ -13,7 +13,17 @@ export * from "./definitions.ts";
 export type * from "./types.ts";
 
 export function defineSkill(skill: Skill): Skill {
-  const { maxLevel = 1 } = skill;
+  const { maxLevel = 1, target } = skill;
+  if (target !== undefined && target !== "self") {
+    if (typeof target !== "object" || target === null || Array.isArray(target) ||
+        Object.keys(target).some(key => key !== "type" && key !== "range") ||
+        (target.type !== undefined && target.type !== "enemy" && target.type !== "ally")) {
+      throw new TypeError("Expected skill target self or a mapping with type enemy or ally and optional range");
+    }
+    if (target.range !== undefined && (!Number.isFinite(target.range) || target.range <= 0 || target.range > 64)) {
+      throw new RangeError("Expected skill target range in (0, 64]");
+    }
+  }
   if (!Number.isInteger(maxLevel) || maxLevel < 1 || maxLevel > 1000) {
     throw new RangeError("Expected maxLevel to be an integer in [1,1000]");
   }
@@ -48,7 +58,7 @@ export function damage(amount: Formula, options?: string | DamageOptions): Immed
   return { damage: { amount, ...options } };
 }
 
-/** Defaults to the caster. Use "target" to heal each actor selected by an area or zone. */
+/** Defaults to the caster. Use "target" for the selected ally or each recipient of an area or zone. */
 export function heal(amount: Formula, target?: Target): Immediate {
   return { heal: target === undefined ? amount : { amount, target } };
 }

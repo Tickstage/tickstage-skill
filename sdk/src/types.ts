@@ -105,7 +105,8 @@ export interface Skill {
   /** Integer from 1 to 1000. The compiler defaults omitted levels to 1. */
   maxLevel?: number;
   name?: string;
-  target?: "self" | { range?: number };
+  /** Defaults to enemy. Ally selects another player on the caster's team, excluding the caster. */
+  target?: "self" | { type?: "enemy" | "ally"; range?: number };
   cast?: { duration?: Duration; interruptible?: boolean; fx?: Fx };
   charge?: { min?: Duration; max: Duration; maxScale?: number };
   recovery?: { duration: Duration };

@@ -1,5 +1,5 @@
 import {
-  and, area, at, chain, compare, damage, defineSkill, fx, heal, projectile, repeat,
+  and, area, at, chain, compare, damage, defineSkill, delay, fx, heal, projectile, repeat,
   sequence, timeline, when, zone,
 } from "../src/index.ts";
 import type { Skill } from "../src/index.ts";
@@ -49,4 +49,11 @@ export const healingCircle = defineSkill({
       onPulse: [when(compare("target.health", "<", "target.max_health"), [heal(2, "target")])],
     }),
   ],
+});
+
+/** Aim at another teammate. Each heal explicitly targets that player. */
+export const healingTouch = defineSkill({
+  id: "healing_touch", name: "愈合之触", target: { type: "ally", range: 16 },
+  cost: { mana: 10 }, cooldown: "5s", cast: { duration: "10t" },
+  release: [heal(4, "target"), delay("1s"), repeat(2, "1s", [heal(2, "target")])],
 });

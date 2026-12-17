@@ -52,7 +52,7 @@ class BundledSkillsTest {
         var resources = new ResourceCompiler().compile("resources.yml", Files.readString(resource("resources.yml")));
         try (var sim = new SkillSimulation(resources)) {
             var actor = sim.spawn("blue", 100, 0, 0, 0);
-            var target = sim.spawn("red", 1000, 4, 0, 0);
+            var target = sim.spawn(skill.allyTarget() ? "blue" : "red", 1000, 4, 0, 0);
             sim.setAttribute(actor, "attack", 4);
             if (skill.id().equals("frost_break")) {
                 assertEquals(CastResult.NO_ZONE, sim.engine().cast(actor, null, skill));
@@ -68,6 +68,30 @@ class BundledSkillsTest {
             assertEquals(0, sim.engine().activeProjectiles());
             assertEquals(0, sim.engine().activeZones());
             assertEquals(0, sim.engine().pendingTasks());
+        }
+    }
+
+    @Test void healingTouchNeverDamagesOrHealsTheCasterInsteadOfTheSelectedTeammate() throws Exception {
+        var ability = skills().filter(skill -> skill.id().equals("healing_touch")).findFirst().orElseThrow();
+        var resources = new ResourceCompiler().compile("resources.yml", Files.readString(resource("resources.yml")));
+        try (var sim = new SkillSimulation(resources)) {
+            var owner = sim.spawn("blue", 20, 0, 0, 0);
+            var ally = sim.spawn("blue", 20, 5, 0, 0);
+            var enemy = sim.spawn("red", 20, 5, 0, 1);
+            for (var actor : java.util.List.of(owner, ally))
+                sim.damage(new dev.tickstage.skill.core.DamageRequest(enemy, actor, "hit", 14, "physical"));
+            assertEquals(CastResult.INVALID_TARGET, sim.engine().cast(owner, enemy, ability));
+            assertEquals(CastResult.ACCEPTED, sim.engine().cast(owner, ally, ability));
+            sim.advance(9);
+            assertEquals(6, sim.health(ally));
+            sim.advance(1);
+            assertEquals(10, sim.health(ally));
+            sim.advance(20);
+            assertEquals(12, sim.health(ally));
+            sim.advance(20);
+            assertEquals(14, sim.health(ally));
+            assertEquals(6, sim.health(owner));
+            assertTrue(sim.errors().isEmpty());
         }
     }
 
