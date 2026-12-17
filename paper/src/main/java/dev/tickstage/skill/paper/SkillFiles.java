@@ -21,14 +21,14 @@ final class SkillFiles {
     }
 
     static Map<String, Skill> load(Path directory, Path statuses, Map<String, ResourceDefinition> resources) throws IOException {
-        return load(directory, statuses, resources, Set.of());
+        return load(directory, statuses, resources, Set.of(), Set.of());
     }
 
     static Map<String, Skill> load(Path directory, Path statuses, Map<String, ResourceDefinition> resources,
-                                   Set<String> mapped) throws IOException {
+                                   Set<String> mapped, Set<String> effects) throws IOException {
         var validation = new SkillValidation(resources,
                 key -> mapped.contains(key) || PaperCombatWorld.supports(key),
-                type -> type.equals("magic") || type.equals("physical"), "lightning_arc"::equals);
+                type -> type.equals("magic") || type.equals("physical"), id -> id.equals("lightning_arc") || effects.contains(id));
         var compiler = new SkillCompiler(loadStatuses(statuses, validation));
         var skills = new LinkedHashMap<String, Skill>();
         var sources = new LinkedHashMap<String, String>();

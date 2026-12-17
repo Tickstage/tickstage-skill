@@ -17,6 +17,7 @@ import org.bukkit.entity.Entity;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 
+import java.util.function.BiConsumer;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -31,11 +32,14 @@ final class PaperCombatWorld implements CombatWorld {
 
     private final CombatBridge bridge;
     private final PaperEffects effects;
+    private final BiConsumer<String, UUID> playback;
     private final Server server;
     private final Logger logger;
     private final PaperAreas areas;
 
-    PaperCombatWorld(Server server, Logger logger, CombatBridge bridge, PaperEffects effects) {
+    PaperCombatWorld(Server server, Logger logger, CombatBridge bridge, PaperEffects effects,
+                     BiConsumer<String, UUID> playback) {
+        this.playback = playback;
         this.effects = effects;
         this.bridge = bridge;
         this.server = server;
@@ -176,6 +180,7 @@ final class PaperCombatWorld implements CombatWorld {
     @Override
     public void fx(String id, UUID from, UUID target) {
         if (id.equals("lightning_arc")) effects.lightning(from, target);
+        else playback.accept(id, target);
     }
 
     @Override

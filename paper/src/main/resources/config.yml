@@ -22,3 +22,12 @@ limits:
   # 每刻按粒子实际接收人数计费。任一项为 0 时关闭闪电粒子和投射物拖尾。
   particles-per-viewer: 256
   particles-total: 8192
+  # Studio 特效按同时播放实例、每个锚点实例和展示实体声明数独立限流。
+  fx-instances: 128
+  fx-per-anchor: 8
+  fx-displays: 512
+
+# 将 Studio 导出的 *.fxp.json 放在 effects/，使用 fx: <特效ID> 播放。
+# 服务器另行提供配套资源包。填写 SHA-1 后拒绝与资源包不匹配的播放文件。
+resource-pack:
+  sha1: ""

@@ -9,6 +9,9 @@ import dev.tickstage.skill.core.Skill;
 import dev.tickstage.skill.core.SkillEngine;
 import dev.tickstage.skill.paper.api.TickstageSkillApi;
 import org.bukkit.plugin.ServicePriority;
+import studio.fx.player.bukkit.EmbeddedFx;
+import studio.fx.player.bukkit.PlaybackLibrary;
+import studio.fx.player.format.Playback;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Entity;
@@ -42,6 +45,8 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
     private PaperSkillService service;
     private CombatBridge bridge;
     private PaperEffects effects;
+    private PlaybackLibrary library;
+    private EmbeddedFx playback;
     private final TickSamples samples = new TickSamples(1200);
     private Set<String> mapped;
     private BukkitTask ticker;
@@ -52,18 +57,19 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
     private record PendingReload(CommandSender sender, FutureTask<Catalog> task) {}
 
     // Publish skills and the inputs referring to them in a single main-thread swap.
-    record Catalog(Map<String, Skill> skills, InputBindings bindings) {
-        static final Catalog EMPTY = new Catalog(Map.of(), InputBindings.EMPTY);
+    record Catalog(Map<String, Skill> skills, InputBindings bindings, Map<String, Playback> effects) {
+        static final Catalog EMPTY = new Catalog(Map.of(), InputBindings.EMPTY, Map.of());
 
         static Catalog load(Path folder, Map<String, ResourceDefinition> resources, Set<String> items) throws IOException {
-            return load(folder, resources, items, Set.of());
+            return load(folder, resources, items, Set.of(), null);
         }
 
         static Catalog load(Path folder, Map<String, ResourceDefinition> resources, Set<String> items,
-                            Set<String> mapped) throws IOException {
-            var skills = SkillFiles.load(folder, folder.resolveSibling("statuses"), resources, mapped);
+                            Set<String> mapped, PlaybackLibrary library) throws IOException {
+            Map<String, Playback> effects = library == null ? Map.of() : library.load(folder.resolveSibling("effects"));
+            var skills = SkillFiles.load(folder, folder.resolveSibling("statuses"), resources, mapped, effects.keySet());
             var bindings = InputBindings.load(folder.resolveSibling("bindings.yml"), skills.keySet(), items);
-            return new Catalog(skills, bindings);
+            return new Catalog(skills, bindings, effects);
         }
     }
 
@@ -105,8 +111,12 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         bridge = new CombatBridge(getServer().getServicesManager(), getLogger(), mode,
                 getConfig().getString("combat-provider", ""), Map.copyOf(mapping));
         getServer().getPluginManager().registerEvents(bridge, this);
+        library = PlaybackLibrary.capture(getServer().getMinecraftVersion(),
+                getConfig().getString("resource-pack.sha1", "").trim());
+        playback = new EmbeddedFx(this, getConfig().getInt("limits.fx-instances", 128),
+                getConfig().getInt("limits.fx-per-anchor", 8), getConfig().getInt("limits.fx-displays", 512));
         try {
-            catalog = Catalog.load(directory, resources, items, mapped);
+            catalog = Catalog.load(directory, resources, items, mapped, library);
             getLogger().info("已加载技能 " + catalog.skills().keySet());
         } catch (IOException | RuntimeException error) {
             getLogger().severe("技能加载失败，修复后可执行 /tskill reload。 " + error.getMessage());
@@ -116,7 +126,8 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
                 getConfig().getInt("limits.zones", CombatLimits.DEFAULT.zones()));
         effects = new PaperEffects(getServer(), getConfig().getInt("limits.particles-per-viewer", 256),
                 getConfig().getInt("limits.particles-total", 8192));
-        engine = new SkillEngine(new PaperCombatWorld(getServer(), getLogger(), bridge, effects),
+        engine = new SkillEngine(new PaperCombatWorld(getServer(), getLogger(), bridge, effects,
+                (id, anchor) -> playback.play(catalog.effects().get(id), anchor)),
                 new ResourcePool(resources), limits);
         service = new PaperSkillService(engine, () -> catalog.skills(), getServer()::isPrimaryThread);
         getServer().getServicesManager().register(TickstageSkillApi.class, service, this, ServicePriority.Normal);
@@ -135,6 +146,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         }
         if (ticker != null) ticker.cancel();
         if (engine != null) engine.close();
+        if (playback != null) playback.close();
         if (bridge != null) bridge.close();
         catalog = Catalog.EMPTY;
         if (reload != null) reload.task().cancel(false);
@@ -144,17 +156,20 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
     @EventHandler
     public void quit(PlayerQuitEvent event) {
         engine.detach(event.getPlayer().getUniqueId());
+        playback.detach(event.getPlayer().getUniqueId());
     }
 
     @EventHandler
     public void changedWorld(PlayerChangedWorldEvent event) {
         engine.detach(event.getPlayer().getUniqueId());
+        playback.detach(event.getPlayer().getUniqueId());
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void death(EntityDeathEvent event) {
         if (event.getEntity() instanceof Player) engine.detach(event.getEntity().getUniqueId());
         else engine.forget(event.getEntity().getUniqueId());
+        playback.detach(event.getEntity().getUniqueId());
     }
 
     @Override
@@ -169,7 +184,10 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         switch (action) {
             case "list" -> sender.sendMessage("已加载技能 " + catalog.skills().keySet());
             case "reload" -> reloadSkills(sender);
+            case "effects" -> sender.sendMessage("已加载 Studio 特效 " + catalog.effects().keySet());
             case "performance" -> {
+                sender.sendMessage("Studio 特效 " + playback.size() + "  已预留展示实体 " + playback.reservedDisplays()
+                        + "  累计跳过 " + playback.skipped());
                 var stats = samples.snapshot();
                 sender.sendMessage(String.format(Locale.ROOT,
                         "引擎推进耗时（最近 %d 刻，毫秒） P50 %.3f  P95 %.3f  P99 %.3f  最大 %.3f",
@@ -272,7 +290,8 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         var definitions = resources;
         var materials = items;
         var attributes = mapped;
-        var read = new FutureTask<>(() -> Catalog.load(path, definitions, materials, attributes));
+        var loader = library;
+        var read = new FutureTask<>(() -> Catalog.load(path, definitions, materials, attributes, loader));
         reload = new PendingReload(sender, read);
         getServer().getScheduler().runTaskAsynchronously(this, read);
     }
@@ -290,6 +309,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         }
         long started = System.nanoTime();
         engine.tick();
+        playback.tick();
         samples.record(System.nanoTime() - started);
     }
 
@@ -298,8 +318,8 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         boolean admin = sender.hasPermission(ADMIN);
         if (!sender.hasPermission(USE)) return List.of();
         var choices = switch (args.length) {
-            case 1 -> admin ? List.of("list", "cast", "release", "interrupt", "resources", "reload", "castas", "performance")
-                            : List.of("list", "cast", "release", "interrupt", "resources");
+            case 1 -> admin ? List.of("list", "effects", "cast", "release", "interrupt", "resources", "reload", "castas", "performance")
+                            : List.of("list", "effects", "cast", "release", "interrupt", "resources");
             case 2 -> args[0].equalsIgnoreCase("cast") ? catalog.skills().keySet() : List.<String>of();
             case 3 -> admin && args[0].equalsIgnoreCase("castas") ? catalog.skills().keySet() : List.<String>of();
             default -> List.<String>of();
