@@ -7,6 +7,7 @@ import dev.tickstage.skill.core.resource.ResourcePort;
 import dev.tickstage.skill.core.geometry.AreaShape;
 import dev.tickstage.skill.core.geometry.AreaQuery;
 import dev.tickstage.skill.core.geometry.AreaTarget;
+import dev.tickstage.skill.core.geometry.GroundPoint;
 import dev.tickstage.skill.core.resource.ResourcePool;
 import dev.tickstage.skill.core.resource.ResourceDefinition;
 import dev.tickstage.skill.core.projectile.Aim;
@@ -281,6 +282,79 @@ class SkillEngineTest {
         idle();
     }
 
+    @Test void actorProfilesAreCheckedBeforeAdmissionAndPaymentIncludingManualAndAutomaticRelease() {
+        var profiles = new World() {
+            UUID loading;
+            @Override public boolean combatAvailable(Skill skill, UUID caster, UUID target) {
+                assertEquals(A, caster);
+                assertEquals(B, target);
+                return !caster.equals(loading) && !target.equals(loading);
+            }
+        };
+        var pools = new ResourcePool(Map.of("mana", new ResourceDefinition(20, 20, 0)));
+        var spell = new Skill("bolt", "Bolt", 5, 1, true, 10, List.of(HIT), Map.of("mana", 10d));
+        var charged = new Skill("charge", "Charge", 5, 1, true, 10, List.of(HIT),
+                Map.of("mana", 10d), false, new Charge(0, 1, 2), 3);
+        try (var guarded = new SkillEngine(profiles, pools)) {
+            profiles.loading = A;
+            assertEquals(COMBAT_UNAVAILABLE, guarded.cast(A, B, spell));
+            profiles.loading = B;
+            assertEquals(COMBAT_UNAVAILABLE, guarded.cast(A, B, spell));
+            profiles.loading = null;
+            assertEquals(ACCEPTED, guarded.cast(A, B, spell));
+            profiles.loading = B;
+            guarded.tick();
+            assertEquals(0, guarded.cooldownRemaining(A, spell.id()));
+            assertEquals(20, guarded.balance(A, "mana"));
+
+            for (boolean manual : new boolean[]{true, false}) {
+                profiles.loading = null;
+                assertEquals(ACCEPTED, guarded.cast(A, B, charged));
+                guarded.tick();
+                assertEquals(0, guarded.chargeTicks(A));
+                profiles.loading = manual ? A : B;
+                if (manual) assertEquals(COMBAT_UNAVAILABLE, guarded.release(A));
+                else guarded.tick();
+                assertEquals(20, guarded.balance(A, "mana"));
+                assertEquals(0, guarded.cooldownRemaining(A, charged.id()));
+                assertEquals(0, guarded.recoveryRemaining(A));
+                assertEquals(0, guarded.activeCasts());
+                assertEquals(0, guarded.pendingTasks());
+                assertTrue(profiles.hits.isEmpty());
+            }
+            profiles.loading = null;
+            assertEquals(ACCEPTED, guarded.cast(A, B, spell));
+            guarded.tick();
+            assertEquals(10, guarded.balance(A, "mana"));
+            assertEquals(1, profiles.hits.size());
+        }
+    }
+
+    @Test void profileChecksReceiveSelfOrNullForSkillsWithoutAnExternalTarget() {
+        record Check(Skill skill, UUID caster, UUID target) {}
+        var checks = new ArrayList<Check>();
+        var profiles = new World() {
+            @Override public boolean combatAvailable(Skill skill, UUID caster, UUID target) {
+                checks.add(new Check(skill, caster, target));
+                return false;
+            }
+            @Override public boolean canReachGround(UUID caster, GroundPoint point, double range) { return true; }
+        };
+        profiles.canAim = true;
+        var preparation = new Skill.Preparation(0, true, null, null);
+        var sweep = new Action.Area(new AreaShape.Sector(4, 3, 90), true, 4, true, List.of(HIT));
+        var aimed = new Skill("sweep", "Sweep", 4, preparation, 5, List.of(sweep), Map.of(), Skill.Target.AIM, 1, 1);
+        var ground = new Skill("ward", "Ward", 4, preparation, 5,
+                List.of(new Action.Fx("ring", Action.Fx.Anchor.POINT)), Map.of(), Skill.Target.POINT, 1, 1);
+        var self = new Skill("self", "Self", 4, preparation, 5, List.of(FLASH), Map.of(), Skill.Target.SELF, 1, 1);
+        try (var guarded = new SkillEngine(profiles)) {
+            assertEquals(COMBAT_UNAVAILABLE, guarded.cast(A, null, self));
+            assertEquals(COMBAT_UNAVAILABLE, guarded.cast(B, null, aimed));
+            assertEquals(COMBAT_UNAVAILABLE, guarded.castAt(C, new GroundPoint(D, new Vec3(1, 0, 0), 0), ground, 1));
+            assertEquals(List.of(new Check(self, A, A), new Check(aimed, B, null), new Check(ground, C, null)), checks);
+        }
+    }
+
     @Test void providerLossDuringWindupDoesNotChargeOrTriggerCooldown() {
         var account = new ResourcePool(java.util.Map.of("mana",
                 new ResourceDefinition(20, 20, 0)));
@@ -525,7 +599,7 @@ class SkillEngineTest {
         idle();
     }
 
-    private final class World implements CombatWorld {
+    private class World implements CombatWorld {
         int aimReads;
         boolean canAim;
         @Override public Optional<Aim> aim(UUID actor) {

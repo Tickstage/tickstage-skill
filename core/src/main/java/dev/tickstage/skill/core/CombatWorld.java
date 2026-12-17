@@ -22,6 +22,14 @@ public interface CombatWorld {
     /** A host with multiple attribute sources can gate just the dependencies of this skill. */
     default boolean combatAvailable(Skill skill) { return combatAvailable(); }
 
+    /**
+     * Hosts may check profile readiness for known actors at admission and before release.
+     * The target is the caster for self skills and null for aimed and ground-point skills.
+     */
+    default boolean combatAvailable(Skill skill, UUID caster, UUID target) {
+        return combatAvailable(skill);
+    }
+
     /** Fail closed if a required action or its exact parameter contract is unavailable. */
     default boolean extensionAvailable(ExtensionSignature signature) { return false; }
 

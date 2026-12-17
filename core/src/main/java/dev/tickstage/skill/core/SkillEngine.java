@@ -346,7 +346,7 @@ public final class SkillEngine implements AutoCloseable {
                     return CastResult.INVALID_TARGET;
                 if (!cast.running()) return CastResult.INVALID_TARGET;
                 try {
-                    if (!world.combatAvailable(cast.skill) || !cast.running()) return CastResult.COMBAT_UNAVAILABLE;
+                    if (!world.combatAvailable(cast.skill, cast.caster, cast.target) || !cast.running()) return CastResult.COMBAT_UNAVAILABLE;
                 } catch (RuntimeException error) {
                     report(cast.caster, cast.skill.id(), error);
                     return CastResult.COMBAT_UNAVAILABLE;
