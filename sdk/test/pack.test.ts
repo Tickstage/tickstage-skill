@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
   comboStep, compilePack, damage, serialize, serializeBindings, serializeFragment, serializePassives,
-  serializeResources, serializeStatus, type SkillPack,
+  serializeResources, serializeStatus, type InputBinding, type SkillPack,
 } from "../src/index.ts";
 
 const skill = { id: "strike", release: [damage(1)] } as const;
@@ -85,6 +85,47 @@ test("the example requires a new directory and refuses to overwrite a generated 
   writeFileSync(file, "keep");
   assert.notEqual(run(destination).status, 0);
   assert.equal(readFileSync(file, "utf8"), "keep");
+});
+
+test("Emberblade generates a standalone loop and never overwrites existing output", t => {
+  const base = mkdtempSync(join(tmpdir(), "emberblade-"));
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const root = join(base, "烬刃");
+  const script = fileURLToPath(new URL("../examples/emberblade.ts", import.meta.url));
+  const run = () => spawnSync(process.execPath, [script, root], { cwd: base, encoding: "utf8" });
+  const created = run();
+  assert.equal(created.status, 0, created.stderr);
+  const read = (file: string) => JSON.parse(readFileSync(join(root, file + ".yml"), "utf8"));
+  const skill = (name: string) => read("skills/emberblade~" + name);
+  assert.deepEqual(readdirSync(root).sort(), [
+    "bindings.yml", "combos", "fragments", "passives.yml", "resources.yml", "skills", "statuses",
+  ]);
+  for (const folder of ["skills", "combos", "fragments", "statuses"]) {
+    for (const file of readdirSync(join(root, folder))) {
+      const { id } = read(folder + "/" + file.slice(0, -4));
+      assert.match(id, /^emberblade:/);
+      assert.equal(file, id.replace(":", "~") + ".yml");
+    }
+  }
+  assert.deepEqual(read("passives"), [{ id: "emberblade:edge", trigger: "melee_hit", skill: skill("kindle").id }]);
+  assert.deepEqual(read("combos/emberblade~assault").steps, [
+    { skill: skill("rush").id, window: "30t" }, { skill: skill("cleave").id },
+  ]);
+  const stoke = read("fragments/emberblade~stoke");
+  assert.deepEqual(skill("kindle").release, [{ use: stoke.id }]);
+  assert.deepEqual(skill("cleave").release[0].area.effects[0].damage.onDamage, [{ use: stoke.id }]);
+  assert.deepEqual(read("resources"), { "emberblade:heat": { max: 100, initial: 20, regenPerSecond: 0 } });
+  assert.deepEqual(stoke.effects[1].resource, { id: "emberblade:heat", add: 10 });
+  const burst = read("fragments/emberblade~burst");
+  assert.deepEqual(skill("rupture").release, [{ use: burst.id }]);
+  assert.deepEqual(skill("flare").release[0].area.effects, [{ use: burst.id }]);
+  assert.equal(burst.effects[1].damage.onDamage[0].removeStatus, stoke.effects[0].status);
+  const inputs = read("bindings");
+  assert.ok(inputs.some((input: InputBinding) => input.material === "IRON_SWORD" && input.combo === "emberblade:assault"));
+  assert.ok(inputs.some((input: InputBinding) => input.material === "BLAZE_ROD" && input.action === "release"));
+  writeFileSync(join(root, "bindings.yml"), "keep");
+  assert.notEqual(run().status, 0);
+  assert.equal(readFileSync(join(root, "bindings.yml"), "utf8"), "keep");
 });
 
 function invalidTypes() {

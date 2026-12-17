@@ -17,6 +17,7 @@
     "test": "npm run check && node --test \"test/*.test.ts\"",
     "examples": "node examples/generate.ts",
     "example:pack": "node examples/pack.ts",
+    "example:emberblade": "node examples/emberblade.ts",
     "test:java": "node --test test/compiler.integration.ts",
     "build": "tsc -p tsconfig.build.json",
     "prepack": "npm run build"

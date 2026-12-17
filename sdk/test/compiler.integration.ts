@@ -468,6 +468,23 @@ test("the Java checker loads a generated pack and rejects a missing shared fragm
   assert.doesNotMatch(broken.stdout, /OK pack /);
 });
 
+test("Emberblade links with the built-in Paper configuration and no external actions", t => {
+  const base = mkdtempSync(join(tmpdir(), "emberblade-cli-"));
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const root = join(base, "pack");
+  const script = fileURLToPath(new URL("../examples/emberblade.ts", import.meta.url));
+  const config = fileURLToPath(new URL("../../paper/src/main/resources/config.yml", import.meta.url));
+  const generated = spawnSync(process.execPath, [script, root], { encoding: "utf8" });
+  assert.equal(generated.status, 0, generated.stderr);
+  const run = spawnSync("java", ["-jar", jar, "--pack", root, "--config", config], { encoding: "utf8" });
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /OK pack 6 /);
+  assert.match(run.stdout, /OK combos 1 /);
+  assert.match(run.stdout, /OK passives 1 /);
+  assert.match(run.stdout, /OK bindings 6 /);
+  assert.doesNotMatch(run.stdout, /未核对/);
+});
+
 test("SDK factories and --actions agree on required names and empty signatures", t => {
   const dir = mkdtempSync(join(tmpdir(), "skill-actions-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
