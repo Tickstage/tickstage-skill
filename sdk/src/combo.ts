@@ -1,29 +1,10 @@
+import { checkDuration, identifier } from "./validation.ts";
 import type { Combo, ComboStep, Duration, InputBinding } from "./types.ts";
-
-function identifier(value: string) {
-  if (typeof value !== "string" || value.length > 96 || !/^[a-z][a-z0-9_.-]*(?::[a-z][a-z0-9_.-]*)?$/.test(value)) {
-    throw new RangeError("Invalid skill or combo identifier");
-  }
-}
-
-function checkWindow(window: Duration) {
-  if (window.length > 64 || !/^(?:[0-9]+t|[0-9]+(?:[.][0-9]+)?[sm])$/.test(window)) {
-    throw new RangeError("Expected a duration such as 15t, 0.5s or 1m");
-  }
-  // Match the compiler's exact decimal conversion, including fractional minutes.
-  const [whole, fraction = ""] = window.slice(0, -1).split(".");
-  const scale = window.endsWith("m") ? 1200n : window.endsWith("s") ? 20n : 1n;
-  const numerator = BigInt(whole + fraction) * scale;
-  const denominator = 10n ** BigInt(fraction.length);
-  if (numerator % denominator !== 0n || numerator < denominator || numerator > 1200n * denominator) {
-    throw new RangeError("Expected a combo window of 1..1200 whole ticks");
-  }
-}
 
 export function comboStep(skill: string, window?: Duration): ComboStep {
   identifier(skill);
   if (window === undefined) return { skill };
-  checkWindow(window);
+  checkDuration(window, 1200);
   return { skill, window };
 }
 
@@ -32,7 +13,7 @@ export function defineCombo(combo: Combo): Combo {
   if (combo.steps.length < 2 || combo.steps.length > 16) throw new RangeError("Expected 2..16 combo steps");
   for (const step of combo.steps) {
     identifier(step.skill);
-    if (step.window !== undefined) checkWindow(step.window);
+    if (step.window !== undefined) checkDuration(step.window, 1200);
   }
   return combo;
 }

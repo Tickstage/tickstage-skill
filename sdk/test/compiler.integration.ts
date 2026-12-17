@@ -7,13 +7,13 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { chainLightning, swordRain } from "../examples/skills.ts";
 import {
-  area, at, call, compare, damage, dash, defineSkill, delay, heal, knockback, not, or, pull, removeStatus,
-  resource, serialize, status, timeline, when, zone,
+  area, at, call, compare, damage, dash, defineResources, defineSkill, defineStatus, delay, fx, heal, knockback, not, or, pull, removeStatus,
+  resource, serialize, serializeResources, serializeStatus, status, timeline, when, zone,
 } from "../src/index.ts";
 
 const jar = fileURLToPath(new URL("../../compiler/target/skill-check.jar", import.meta.url));
 
-test("the Java compiler accepts generated skills and rejects an invalid mark", t => {
+test("the Java checker validates generated skills, statuses and resource references", t => {
   assert.ok(existsSync(jar), "Build checker first with mvn -o -pl compiler -am package from the repository root");
   const dir = mkdtempSync(join(tmpdir(), "skill-sdk-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -24,8 +24,16 @@ test("the Java compiler accepts generated skills and rejects an invalid mark", t
   }
   const statuses = join(dir, "statuses");
   mkdirSync(statuses);
-  write("statuses/ember.yml", "id: ember\nduration: 4s\n");
-  const resources = write("resources.yml", "mana: {max: 100}\n");
+  const ember = defineStatus({
+    id: "ember", duration: "4s", maxStacks: 3, refresh: "extend",
+    controls: ["root", "stun", "silence"],
+    modifiers: [{ attribute: "attack", add: -1, multiplier: 0.9 }],
+    pulse: { interval: "0.25s", damage: { amount: "caster.attack * 0.2", type: "magic" } },
+    onFull: { damage: 4 },
+  });
+  write("statuses/ember.yml", serializeStatus(ember));
+  const pools = defineResources({ mana: { max: 100, initial: 60, regenPerSecond: 2.5 }, rage: { max: 20 } });
+  const resources = write("resources.yml", serializeResources(pools));
   function check(...files: string[]) {
     const run = spawnSync("java", ["-jar", jar, "--statuses", statuses, "--resources", resources, ...files],
       { encoding: "utf8" });
@@ -34,7 +42,7 @@ test("the Java compiler accepts generated skills and rejects an invalid mark", t
   }
   const condition = or(compare("caster.attack * 2", ">=", "target.health"), not(compare("caster.attack", "==", 1)));
   const drain = defineSkill({
-    id: "drain",
+    id: "drain", cost: { mana: 10, rage: 2 },
     release: [
       resource({ id: "mana", add: 1 }), status("ember"), delay("2t"),
       when(condition, [damage(2, { lifeSteal: 0.5, onDamage: [heal(1, "caster")] })], [heal(2)]),
@@ -51,7 +59,8 @@ test("the Java compiler accepts generated skills and rejects an invalid mark", t
   });
   const shot = defineSkill({
     id: "shot", cast: { duration: "2t" }, charge: { min: "0.1s", max: "2s", maxScale: 2 },
-    recovery: { duration: "6t" }, release: [damage(10)],
+    recovery: { duration: "6t" },
+    release: [fx("aura", "caster"), fx("impact", "target"), fx("trail", "origin"), damage(10)],
   });
   const move = defineSkill({
     id: "move",
@@ -82,4 +91,21 @@ test("the Java compiler accepts generated skills and rejects an invalid mark", t
   assert.match(badTiming.stderr, /\$\.charge\.min/);
   assert.match(badTiming.stderr, /\$\.charge\.maxScale/);
   assert.match(badTiming.stderr, /\$\.recovery\.duration/);
+
+  const drainFile = join(dir, "drain.yml");
+  write("statuses/ember.yml", serializeStatus({ ...ember, onFull: { damage: "1 +" } }));
+  const badStatus = check(drainFile);
+  assert.equal(badStatus.status, 1);
+  assert.match(badStatus.stderr, /ember\.yml:.*\$\.onFull\.damage/);
+  write("statuses/ember.yml", serializeStatus(ember));
+
+  write("resources.yml", serializeResources({ ...pools, rage: { max: 1 } }));
+  const overBudget = check(drainFile);
+  assert.equal(overBudget.status, 1);
+  assert.match(overBudget.stderr, /消耗超过资源上限 rage/);
+
+  write("resources.yml", JSON.stringify({ ...pools, mana: { max: 100, initial: 101 } }));
+  const badResource = check(drainFile);
+  assert.equal(badResource.status, 1);
+  assert.match(badResource.stderr, /resources\.yml:.*\$\.mana\.initial/);
 });

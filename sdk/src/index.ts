@@ -1,12 +1,14 @@
 import { defineBindings, defineCombo } from "./combo.ts";
+import { defineResources, defineStatus } from "./definitions.ts";
 import type { Condition, Formula } from "./condition.ts";
 import type {
-  Action, Area, Chain, Combo, Cue, DamageOptions, Duration, Immediate, InputBinding, Motion, Projectile, RepeatEffect,
-  ResourceChange, Skill, StatusRef, Target, TimelineEffect, Zone,
+  Action, Area, Chain, Combo, Cue, DamageOptions, Duration, FxAnchor, Immediate, InputBinding, Motion, Projectile, RepeatEffect,
+  ResourceChange, Resources, Skill, StatusDefinition, StatusRef, Target, TimelineEffect, Zone,
 } from "./types.ts";
 
 export * from "./condition.ts";
 export * from "./combo.ts";
+export * from "./definitions.ts";
 export type * from "./types.ts";
 
 export function defineSkill(skill: Skill): Skill {
@@ -31,8 +33,8 @@ export function heal(amount: Formula, target?: Target): Immediate {
   return { heal: target === undefined ? amount : { amount, target } };
 }
 
-export function fx(id: string): Immediate {
-  return { fx: id };
+export function fx(id: string, at?: FxAnchor): Immediate {
+  return { fx: at === undefined ? id : { id, at } };
 }
 
 export function resource(change: ResourceChange): Immediate {
@@ -120,7 +122,15 @@ export function serializeBindings(bindings: readonly InputBinding[]): string {
   return encode(defineBindings(bindings));
 }
 
-function encode(document: Skill | Combo | readonly InputBinding[]): string {
+export function serializeStatus(definition: StatusDefinition): string {
+  return encode(defineStatus(definition));
+}
+
+export function serializeResources(resources: Resources): string {
+  return encode(defineResources(resources));
+}
+
+function encode(document: Skill | Combo | readonly InputBinding[] | StatusDefinition | Resources): string {
   const json = JSON.stringify(document, (_key, value) => {
     if (typeof value === "number" && (!Number.isFinite(value) || /e/i.test(String(value)))) {
       throw new RangeError("Expected a finite decimal without exponent");

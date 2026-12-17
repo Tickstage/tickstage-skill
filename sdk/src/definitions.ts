@@ -1,0 +1,51 @@
+import type { Resources, StatusDefinition } from "./types.ts";
+import { checkDuration, identifier } from "./validation.ts";
+
+export function defineStatus(definition: StatusDefinition): StatusDefinition {
+  identifier(definition.id);
+  checkDuration(definition.duration);
+  const { maxStacks, controls, modifiers, pulse, onFull } = definition;
+  if (maxStacks !== undefined && (!Number.isInteger(maxStacks) || maxStacks < 1 || maxStacks > 1024)) {
+    throw new RangeError("Expected 1..1024 stacks");
+  }
+  if (definition.refresh !== undefined && !["reset", "extend", "keep"].includes(definition.refresh)) {
+    throw new RangeError("Expected reset, extend or keep");
+  }
+  if (controls && (!controls.length || new Set(controls).size !== controls.length ||
+      controls.some(control => !["root", "stun", "silence"].includes(control)))) {
+    throw new RangeError("Expected distinct controls from root, stun and silence");
+  }
+  if (modifiers && (!modifiers.length || modifiers.length > 64)) {
+    throw new RangeError("Expected 1..64 modifiers");
+  }
+  for (const { attribute, add, multiplier } of modifiers ?? []) {
+    identifier(attribute);
+    if (add === undefined && multiplier === undefined) throw new RangeError("Expected add or multiplier");
+    if (add !== undefined && !Number.isFinite(add)) throw new RangeError("Expected a finite addition");
+    if (multiplier !== undefined && (!Number.isFinite(multiplier) || multiplier < 0)) {
+      throw new RangeError("Expected a finite non-negative multiplier");
+    }
+  }
+  if (pulse) checkDuration(pulse.interval);
+  for (const hit of [pulse?.damage, onFull?.damage]) {
+    if (typeof hit === "object") {
+      if (hit.type !== undefined) identifier(hit.type);
+      if ("onDamage" in hit || "lifeSteal" in hit) throw new RangeError("Unsupported status damage options");
+    }
+  }
+  return definition;
+}
+
+export function defineResources(resources: Resources): Resources {
+  for (const [id, { max, initial = max, regenPerSecond = 0 }] of Object.entries(resources)) {
+    identifier(id);
+    if (!Number.isFinite(max) || max <= 0) throw new RangeError(`Expected positive finite max for ${id}`);
+    if (!Number.isFinite(initial) || initial < 0 || initial > max) {
+      throw new RangeError(`Expected initial in [0, max] for ${id}`);
+    }
+    if (!Number.isFinite(regenPerSecond) || regenPerSecond < 0) {
+      throw new RangeError(`Expected non-negative finite regenPerSecond for ${id}`);
+    }
+  }
+  return resources;
+}

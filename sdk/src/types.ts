@@ -2,6 +2,7 @@ import type { Condition, Formula } from "./condition.ts";
 
 export type Duration = `${number}t` | `${number}s` | `${number}m`;
 export type Target = "caster" | "target";
+export type FxAnchor = Target | "origin";
 export type StatusRef = { id: string; target?: Target };
 export type ResourceChange = StatusRef & (
   | { add: number; consume?: never }
@@ -26,7 +27,7 @@ export type Immediate =
   | { call: string }
   | { damage: Formula | ({ amount: Formula } & DamageOptions) }
   | { heal: Formula | { amount: Formula; target?: Target } }
-  | { fx: string | { id: string } }
+  | { fx: string | { id: string; at?: FxAnchor } }
   | { resource: ResourceChange }
   | { status: string | (StatusRef & { stacks?: number }) }
   | { removeStatus: string | StatusRef }
@@ -118,3 +119,29 @@ export type InputBinding = {
   | { skill: string; combo?: never }
   | { combo: string; skill?: never }
 );
+
+export type Control = "root" | "stun" | "silence";
+export type StatusModifier = { attribute: string } & (
+  | { add: number; multiplier?: number }
+  | { add?: number; multiplier: number }
+);
+export type StatusDamage = Formula | { amount: Formula; type?: string };
+
+export interface StatusDefinition {
+  id: string;
+  duration: Duration;
+  maxStacks?: number;
+  refresh?: "reset" | "keep" | "extend";
+  controls?: readonly Control[];
+  modifiers?: readonly StatusModifier[];
+  pulse?: { interval: Duration; damage: StatusDamage };
+  onFull?: { damage: StatusDamage };
+}
+
+export interface ResourceDefinition {
+  max: number;
+  initial?: number;
+  regenPerSecond?: number;
+}
+
+export type Resources = Readonly<Record<string, ResourceDefinition>>;
