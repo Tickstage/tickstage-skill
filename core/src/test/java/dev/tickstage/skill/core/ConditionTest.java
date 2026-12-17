@@ -81,6 +81,25 @@ class ConditionTest {
             assertThrows(IllegalArgumentException.class, () -> Condition.compile(source));
     }
 
+    @Test void skillLevelFlowsThroughBothOperandsAndShortCircuitGroups() {
+        var condition = Condition.compile("skill.level == 1 || (!(skill.level - 4 < 0) && target.health <= 3 * skill.level)");
+        assertEquals(Set.of("health"), condition.attributes());
+        Attributes.Base unread = (id, key) -> fail("Unexpected read " + key);
+        assertTrue(condition.test(unread, caster, target));
+        assertFalse(condition.test(unread, caster, target, 3));
+        assertTrue(condition.test((id, key) -> 12, caster, target, 4));
+        assertFalse(condition.test((id, key) -> 13, caster, target, 4));
+        assertTrue(condition.test((id, key) -> 3000, caster, target, 1000));
+    }
+
+    @Test void constantConditionsStillCheckLevelBoundsAndSkippedBranchesStillCompile() {
+        var always = Condition.compile("true");
+        assertThrows(IllegalArgumentException.class, () -> always.test(null, caster, target, 0));
+        assertThrows(IllegalArgumentException.class, () -> always.test(null, caster, target, 1001));
+        assertThrows(IllegalArgumentException.class, () -> Condition.compile("true || skill.power > 1"));
+        assertThrows(IllegalArgumentException.class, () -> Condition.compile("skill.level"));
+    }
+
     private boolean test(String source) {
         return Condition.compile(source).test(null, caster, target);
     }

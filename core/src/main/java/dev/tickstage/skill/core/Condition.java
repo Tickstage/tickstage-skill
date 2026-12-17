@@ -10,7 +10,7 @@ import java.util.UUID;
 public final class Condition {
     @FunctionalInterface
     private interface Predicate {
-        boolean test(Attributes.Base attributes, UUID caster, UUID target);
+        boolean test(Attributes.Base attributes, UUID caster, UUID target, int level);
     }
 
     @FunctionalInterface
@@ -36,7 +36,12 @@ public final class Condition {
     }
 
     public boolean test(Attributes.Base attributes, UUID caster, UUID target) {
-        return root.test(attributes, caster, target);
+        return test(attributes, caster, target, 1);
+    }
+
+    public boolean test(Attributes.Base attributes, UUID caster, UUID target, int level) {
+        Formula.checkLevel(level);
+        return root.test(attributes, caster, target, level);
     }
 
     public Set<String> attributes() {
@@ -69,7 +74,7 @@ public final class Condition {
             Predicate result = and(depth);
             while (take("||")) {
                 Predicate left = result, right = and(depth);
-                result = (a, c, t) -> left.test(a, c, t) || right.test(a, c, t);
+                result = (a, c, t, level) -> left.test(a, c, t, level) || right.test(a, c, t, level);
             }
             return result;
         }
@@ -78,7 +83,7 @@ public final class Condition {
             Predicate result = atom(depth);
             while (take("&&")) {
                 Predicate left = result, right = atom(depth);
-                result = (a, c, t) -> left.test(a, c, t) && right.test(a, c, t);
+                result = (a, c, t, level) -> left.test(a, c, t, level) && right.test(a, c, t, level);
             }
             return result;
         }
@@ -87,10 +92,10 @@ public final class Condition {
             if (depth > 24) throw error("Nesting limit exceeded");
             if (take("!")) {
                 Predicate child = atom(depth + 1);
-                return (a, c, t) -> !child.test(a, c, t);
+                return (a, c, t, level) -> !child.test(a, c, t, level);
             }
-            if (take("true")) return (a, c, t) -> true;
-            if (take("false")) return (a, c, t) -> false;
+            if (take("true")) return (a, c, t, level) -> true;
+            if (take("false")) return (a, c, t, level) -> false;
 
             // A leading parenthesis can group either the left formula or the whole condition.
             int start = at;
@@ -118,7 +123,7 @@ public final class Condition {
             Comparison comparison = comparison();
             Formula right = formula(at, end);
             at = end;
-            return (a, c, t) -> comparison.compare(left.number(a, c, t), right.number(a, c, t));
+            return (a, c, t, level) -> comparison.compare(left.number(a, c, t, level), right.number(a, c, t, level));
         }
 
         Comparison comparison() {
@@ -132,7 +137,7 @@ public final class Condition {
         }
 
         Formula formula(int start, int end) {
-            Formula formula = Formula.compile(text.substring(start, end).strip());
+            Formula formula = Formula.compileSkill(text.substring(start, end).strip());
             attributes.addAll(formula.attributes());
             return formula;
         }
