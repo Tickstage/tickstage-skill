@@ -2,7 +2,7 @@ name: TickstageSkill
 main: dev.tickstage.skill.paper.TickstageSkillPlugin
 version: '${project.version}'
 api-version: '1.21.11'
-softdepend: [PlaceholderAPI, AuraSkills]
+softdepend: [PlaceholderAPI, AuraSkills, MythicLib]
 commands:
   tskill:
     description: 查看和施放 Tickstage 技能

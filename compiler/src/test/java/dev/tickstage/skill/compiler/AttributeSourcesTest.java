@@ -122,6 +122,21 @@ class AttributeSourcesTest {
         rejectsFields("auraskills: a/b, key: power", ".key");
     }
 
+    @Test void mythicLibKeepsExactRegistryKeysAndCanCoexistWithAuraSkills() {
+        var sources = compile("""
+                attribute-sources:
+                  strength: {auraskills: auraskills/strength}
+                  attack: {mythiclib: ATTACK_DAMAGE}
+                  crit_chance: {mythiclib: CRITICAL_STRIKE_CHANCE, scale: 0.01, non-player: 0}
+                """);
+        assertEquals(new Source(MYTHICLIB, null, "ATTACK_DAMAGE", 1, 0, null), sources.get("attack"));
+        assertEquals(new Source(MYTHICLIB, null, "CRITICAL_STRIKE_CHANCE", .01, 0, 0d), sources.get("crit_chance"));
+        for (String id : List.of("attack_damage", "FOO BAR", "FOO:BAR", "_", "1", "FOO/BAR"))
+            rejectsFields("mythiclib: '" + id + "'", ".mythiclib");
+        rejectsFields("mythiclib: ATTACK_DAMAGE, auraskills: a/b", "");
+        rejectsFields("mythiclib: ATTACK_DAMAGE, key: attack", ".key");
+    }
+
     @Test void requiresSingleTokensAndFullyQualifiedBukkitNames() {
         for (String token : List.of("%x%", "%_a%", "%x_%", "%s_a%%s_b%", "a%s_a%", "%s_a% + 1", "%s_a b%",
                 "%s_{a}%", "%s_" + "a".repeat(125) + "%"))

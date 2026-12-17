@@ -30,7 +30,7 @@ final class AttributeRoutes {
     private final List<Listener> listeners = new ArrayList<>();
     private final PlaceholderAttributes placeholders;
     private final BukkitAttributes bukkit;
-    private final NativeAttributes aura;
+    private final NativeAttributes aura, mythic;
     private boolean closed;
 
     AttributeRoutes(ServicesManager services, Logger logger, Server server, Map<String, Source> sources,
@@ -38,6 +38,7 @@ final class AttributeRoutes {
         var tokens = new HashMap<String, String>();
         var keys = new HashSet<String>();
         var auraKeys = new HashSet<String>();
+        var mythicKeys = new HashSet<String>();
         sources.forEach((alias, spec) -> {
             this.sources.put(alias, new Route(spec));
             switch (spec.kind()) {
@@ -49,11 +50,14 @@ final class AttributeRoutes {
                 });
                 case BUKKIT -> keys.add(spec.key());
                 case AURASKILLS -> auraKeys.add(spec.key());
+                case MYTHICLIB -> mythicKeys.add(spec.key());
                 case PLACEHOLDER -> tokens.put(alias, spec.key());
             }
         });
         aura = auraKeys.isEmpty() ? null : new NativeAttributes(server, "AuraSkills", auraKeys, AuraSkillsStats::new);
         if (aura != null) listeners.add(aura);
+        mythic = mythicKeys.isEmpty() ? null : new NativeAttributes(server, "MythicLib", mythicKeys, MythicLibStats::new);
+        if (mythic != null) listeners.add(mythic);
         bukkit = keys.isEmpty() ? null : new BukkitAttributes(server, keys);
         placeholders = tokens.isEmpty() ? null : new PlaceholderAttributes(server, tokens);
         if (placeholders != null) listeners.add(placeholders);
@@ -68,7 +72,7 @@ final class AttributeRoutes {
     boolean available(Set<String> required, UUID caster, UUID target) {
         if (closed) return false;
         if (sources.isEmpty()) return true;
-        boolean checkedPlaceholders = false, checkedAura = false;
+        boolean checkedPlaceholders = false, checkedAura = false, checkedMythic = false;
         for (var key : required) {
             var route = sources.get(key);
             if (route == null) continue;
@@ -84,6 +88,10 @@ final class AttributeRoutes {
                 case AURASKILLS -> {
                     if (!aura.available(spec.key(), checkedAura ? null : caster, checkedAura ? null : target)) return false;
                     checkedAura = true;
+                }
+                case MYTHICLIB -> {
+                    if (!mythic.available(spec.key(), checkedMythic ? null : caster, checkedMythic ? null : target)) return false;
+                    checkedMythic = true;
                 }
                 case BUKKIT -> { /* resolved at startup */ }
             }
@@ -105,6 +113,7 @@ final class AttributeRoutes {
                 case SERVICE -> serviceValue(providers.get(spec.provider()), actor, spec.key());
                 case BUKKIT -> bukkit.read(actor, spec.key());
                 case AURASKILLS -> aura.read(actor, alias, spec, local);
+                case MYTHICLIB -> mythic.read(actor, alias, spec, local);
                 case PLACEHOLDER -> placeholders.attribute(actor, alias, local, spec.nonPlayer());
             };
             double value = raw * spec.scale() + spec.offset();
@@ -129,6 +138,7 @@ final class AttributeRoutes {
             case PLACEHOLDER -> "PlaceholderAPI";
             case BUKKIT -> "Bukkit";
             case AURASKILLS -> "AuraSkills";
+            case MYTHICLIB -> "MythicLib";
         };
         return source + " " + spec.key() + "  × " + spec.scale() + " + " + spec.offset()
                 + (spec.nonPlayer() == null ? "" : "  非玩家原值 " + spec.nonPlayer());
@@ -145,6 +155,7 @@ final class AttributeRoutes {
                 case PLACEHOLDER -> placeholders.available() ? "插件就绪" : "插件未就绪";
                 case BUKKIT -> "已注册";
                 case AURASKILLS -> aura.status(spec.key());
+                case MYTHICLIB -> mythic.status(spec.key());
             };
             lines.add(key + "  " + origin(key) + "  " + status + "  " + route.statistics());
             if (!available(Set.of(key))) {
@@ -174,6 +185,7 @@ final class AttributeRoutes {
     void close() {
         closed = true;
         if (aura != null) aura.close();
+        if (mythic != null) mythic.close();
         if (placeholders != null) placeholders.close();
         providers.values().forEach(NamedService::close);
     }

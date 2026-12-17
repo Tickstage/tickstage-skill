@@ -15,12 +15,13 @@ import java.util.regex.Pattern;
 public final class AttributeSources {
     private static final Pattern ALIAS = Pattern.compile("[a-z][a-z0-9_]*");
     private static final Pattern TOKEN = Pattern.compile("%[A-Za-z0-9][A-Za-z0-9.-]*_[\\p{L}\\p{N}_.:-]+%");
+    private static final Pattern MYTHIC_KEY = Pattern.compile("[A-Z][A-Z0-9_]*");
     private static final Pattern AURA_KEY = Pattern.compile("[a-z0-9_][a-z0-9_.-]*/[a-z0-9_][a-z0-9_.-]*");
     private static final Pattern BUKKIT_KEY = Pattern.compile("[a-z0-9._-]+:[a-z0-9/._-]+");
 
     private AttributeSources() {}
 
-    public enum Kind { SERVICE, PLACEHOLDER, BUKKIT, AURASKILLS }
+    public enum Kind { SERVICE, PLACEHOLDER, BUKKIT, AURASKILLS, MYTHICLIB }
 
     public record Source(Kind kind, String provider, String key, double scale, double offset, Double nonPlayer) {}
 
@@ -101,18 +102,19 @@ public final class AttributeSources {
     }
 
     private static Source parse(YamlValue value) {
-        var fields = value.fields("service", "key", "placeholder", "bukkit", "auraskills", "scale", "offset", "non-player");
+        var fields = value.fields("service", "key", "placeholder", "bukkit", "auraskills", "mythiclib", "scale", "offset", "non-player");
         var service = fields.get("service");
         var placeholder = fields.get("placeholder");
         var bukkit = fields.get("bukkit");
         var aura = fields.get("auraskills");
+        var mythic = fields.get("mythiclib");
         int count = (service == null ? 0 : 1) + (placeholder == null ? 0 : 1)
-                + (bukkit == null ? 0 : 1) + (aura == null ? 0 : 1);
-        if (count != 1) throw value.error("expected exactly one of service, placeholder, bukkit or auraskills");
+                + (bukkit == null ? 0 : 1) + (aura == null ? 0 : 1) + (mythic == null ? 0 : 1);
+        if (count != 1) throw value.error("expected exactly one of service, placeholder, bukkit, auraskills or mythiclib");
         if (service == null && fields.get("key") != null) throw fields.get("key").error("key requires service");
         var fallback = fields.get("non-player");
-        if (placeholder == null && aura == null && fallback != null)
-            throw fallback.error("non-player requires placeholder or auraskills");
+        if (placeholder == null && aura == null && mythic == null && fallback != null)
+            throw fallback.error("non-player requires placeholder, auraskills or mythiclib");
 
         double scale = fields.get("scale") == null ? 1 : number(fields.get("scale"));
         double offset = fields.get("offset") == null ? 0 : number(fields.get("offset"));
@@ -123,6 +125,11 @@ public final class AttributeSources {
         if (placeholder != null) {
             return new Source(Kind.PLACEHOLDER, null, token(placeholder), scale, offset,
                     fallback == null ? null : number(fallback));
+        }
+        if (mythic != null) {
+            String id = key(mythic);
+            if (!MYTHIC_KEY.matcher(id).matches()) throw mythic.error("expected MythicLib stat ID such as ATTACK_DAMAGE");
+            return new Source(Kind.MYTHICLIB, null, id, scale, offset, fallback == null ? null : number(fallback));
         }
         if (aura != null) {
             String id = key(aura);

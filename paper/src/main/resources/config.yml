@@ -68,13 +68,17 @@ attribute-mapping: {}
 # 公式写 caster.power、target.wisdom 等。每次按 原值 * scale + offset 换算，再叠加状态修饰。
 # auraskills 使用 namespace/stat，读取含修饰的属性等级。缺失或禁用的属性只阻止依赖它的技能。
 # AuraSkills 自身也可监听原版伤害事件。配置加成时注意避免同一属性重复增伤。
-# placeholder 和 auraskills 只查在线玩家，non-player 是非玩家换算前的原值。省略时读取同名内置属性。
+# AuraSkills 2.4.1 默认每点力量另加 0.4% 伤害。若希望力量仅由技能公式计算，可将其 stats.yml 的
+# stats.auraskills/strength.traits.auraskills/attack_damage.modifier 设为 0。这会影响全服的力量增伤。
+# mythiclib 使用注册表中的大写 ID，读取当前档案含装备修饰的最终值。两种插件都可选。
+# placeholder、auraskills 和 mythiclib 只查在线玩家，non-player 是非玩家换算前的原值。省略时读取同名内置属性。
 # 技能的任一分支依赖未就绪的服务时，受理及释放前均拒绝；数值本身到执行时才读取。
 # 修改后重启，启用时将空映射换成以下示例中实际可用的属性。
 attribute-sources: {}
 # attribute-sources:
 #   power: {service: "demo:gear", key: "stats.Power"}
 #   crit_chance: {service: "demo:talent", key: "critPercent", scale: 0.01}
+#   attack: {mythiclib: ATTACK_DAMAGE}
 #   strength: {auraskills: "auraskills/strength", non-player: 0}
 #   wisdom: {placeholder: "%example_wisdom%", non-player: 0}
 #   speed: {bukkit: "minecraft:movement_speed"}
