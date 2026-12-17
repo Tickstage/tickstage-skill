@@ -2,7 +2,7 @@ package dev.tickstage.skill.paper;
 
 import java.util.Arrays;
 
-/** Only sort on demand. Records engine.tick(), excluding synchronous command/input handlers. */
+/** Fixed window of elapsed nanoseconds. Only copy and sort when a snapshot is requested. */
 final class TickSamples {
     private final long[] nanos;
     private int count;

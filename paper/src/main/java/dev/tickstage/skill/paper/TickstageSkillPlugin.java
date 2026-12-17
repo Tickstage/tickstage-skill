@@ -62,7 +62,9 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
     private PaperEffects effects;
     private PlaybackLibrary library;
     private EmbeddedFx playback;
-    private final TickSamples samples = new TickSamples(1200);
+    private static final int SAMPLE_WINDOW = 1200;
+    private final TickSamples samples = new TickSamples(SAMPLE_WINDOW);
+    private CastMetrics casts;
     private Set<String> mapped;
     private BukkitTask ticker;
     private Path directory;
@@ -173,19 +175,20 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         engine = new SkillEngine(new PaperCombatWorld(getServer(), getLogger(), bridge, effects,
                 playback::play, this::syncControls, enemyCastersTargetPlayers),
                 accounts, limits);
+        casts = new CastMetrics(engine, SAMPLE_WINDOW);
         feedback = new SkillFeedback(getServer(), engine, resources.containsKey("mana"),
                 getConfig().getBoolean("feedback.action-bar", true));
         levels = new PlayerSkillLevels(getServer().getServicesManager(), getLogger(),
                 getConfig().getString("level-provider", ""));
         if (levels.selector() != null) getServer().getPluginManager().registerEvents(levels.selector(), this);
-        passives = new PassiveListener(getServer(), engine, PaperCombatWorld::skillDamageActive, levels::level);
+        passives = new PassiveListener(getServer(), casts, PaperCombatWorld::skillDamageActive, levels::level);
         passives.reload(catalog.passives(), catalog.skills());
         getServer().getPluginManager().registerEvents(passives, this);
         controls = new ControlListener(engine);
         getServer().getPluginManager().registerEvents(controls, this);
         fxService = new PaperFxService(playback, () -> catalog.effects(), getServer()::isPrimaryThread);
         getServer().getServicesManager().register(TickstageFxApi.class, fxService, this, ServicePriority.Normal);
-        service = new PaperSkillService(engine, () -> catalog.skills(), getServer()::isPrimaryThread);
+        service = new PaperSkillService(engine, () -> catalog.skills(), getServer()::isPrimaryThread, casts);
         getServer().getServicesManager().register(TickstageSkillApi.class, service, this, ServicePriority.Normal);
         getServer().getPluginManager().registerEvents(this, this);
         getServer().getPluginManager().registerEvents(new SkillInputListener(
@@ -267,10 +270,9 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
                 sender.sendMessage("Studio 特效 " + playback.size() + "  已预留展示实体 " + playback.reservedDisplays()
                         + "  累计跳过 " + playback.skipped());
                 sender.sendMessage("被动规则 " + catalog.passives().size() + "  累计合并、丢弃或异常 " + passives.dropped());
-                var stats = samples.snapshot();
-                sender.sendMessage(String.format(Locale.ROOT,
-                        "引擎推进耗时（最近 %d 刻，毫秒） P50 %.3f  P95 %.3f  P99 %.3f  最大 %.3f",
-                        stats.count(), stats.p50(), stats.p95(), stats.p99(), stats.max()));
+                sender.sendMessage(timing("引擎推进", "刻", samples.snapshot()));
+                sender.sendMessage(timing("施法和手动释放（被动也计入引擎推进）", "次", casts.snapshot()));
+                sender.sendMessage("累计受理 " + casts.accepted() + " / " + casts.attempts() + " 次调用");
                 sender.sendMessage("施法 " + engine.activeCasts() + "  投射物 " + engine.activeProjectiles()
                         + "  区域 " + engine.activeZones() + "  位移 " + engine.activeMotions()
                         + "  状态 " + engine.activeStatuses() + "  待调度施法 " + engine.pendingTasks());
@@ -292,7 +294,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
             }
             case "release" -> {
                 if (!(sender instanceof Player player)) return false;
-                player.sendMessage(feedback(engine.release(player.getUniqueId()), "已释放蓄力技能"));
+                player.sendMessage(feedback(casts.release(player.getUniqueId()), "已释放蓄力技能"));
             }
             case "interrupt" -> {
                 if (!(sender instanceof Player player)) sender.sendMessage("仅玩家可打断自己的施法");
@@ -317,6 +319,11 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
             default -> { return false; }
         }
         return true;
+    }
+
+    private static String timing(String name, String unit, TickSamples.Snapshot stats) {
+        return String.format(Locale.ROOT, "%s耗时（最近 %d %s，毫秒） P50 %.3f  P95 %.3f  P99 %.3f  最大 %.3f",
+                name, stats.count(), unit, stats.p50(), stats.p95(), stats.p99(), stats.max());
     }
 
     private boolean activate(Player player, Binding input) {
@@ -356,7 +363,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
             sender.sendMessage(level == 0 ? "尚未解锁 " + skill.name() : "暂时无法确认技能等级");
             return false;
         }
-        var result = engine.cast(actor, target.getUniqueId(), skill, level);
+        var result = casts.cast(actor, target.getUniqueId(), skill, level);
         boolean displayed = sender == caster && caster instanceof Player && feedback.show(actor, skill, result);
         if (boundInput && displayed) return result == CastResult.ACCEPTED;
         if (result == CastResult.COOLDOWN) {

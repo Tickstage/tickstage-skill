@@ -55,6 +55,23 @@ class PaperSkillServiceTest {
 
     @AfterEach void close() { engine.close(); }
 
+    @Test void recordsOnlyCallsThatReachTheEngineAndStopsAfterClosing() {
+        var metrics = new CastMetrics(engine, 8);
+        var measured = new PaperSkillService(engine, () -> catalog, () -> primary, metrics);
+        assertEquals(UNKNOWN_SKILL, measured.cast(caster, target, "flash"));
+        assertEquals(0, metrics.attempts());
+        catalog.put("flash", new Skill("flash", "Flash", 8, 0, true, 0, List.of(new Action.Fx("light"))));
+        assertEquals(ACCEPTED, measured.cast(caster, target, "flash"));
+        assertEquals(NOT_CHARGING, measured.release(caster));
+        assertThrows(IllegalArgumentException.class, () -> measured.cast(caster, target, "flash", 2));
+        measured.close();
+        assertEquals(CLOSED, measured.cast(caster, target, "flash"));
+        assertEquals(CLOSED, measured.release(caster));
+        assertEquals(3, metrics.attempts());
+        assertEquals(1, metrics.accepted());
+        assertEquals(3, metrics.snapshot().count());
+    }
+
     @Test void delegatesPolicyPaymentDamageCooldownAndSourceScopedStacks() {
         var mark = new StatusDefinition("mark", 4, 3, StatusDefinition.Refresh.RESET, List.of(), 0, null, null);
         catalog.put("strike", new Skill("strike", "Strike", 8, 0, true, 3, List.of(

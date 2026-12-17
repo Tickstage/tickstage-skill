@@ -14,9 +14,17 @@ import java.util.function.Supplier;
 final class PaperSkillService implements TickstageSkillApi {
     private final BooleanSupplier primaryThread;
     private SkillEngine engine;
+    private CastMetrics metrics;
     private Supplier<Map<String, Skill>> catalog;
 
     PaperSkillService(SkillEngine engine, Supplier<Map<String, Skill>> catalog, BooleanSupplier primaryThread) {
+        this(engine, catalog, primaryThread, new CastMetrics(engine, 1));
+    }
+
+    PaperSkillService(SkillEngine engine, Supplier<Map<String, Skill>> catalog, BooleanSupplier primaryThread,
+                      CastMetrics metrics) {
+        metrics.checkEngine(engine);
+        this.metrics = metrics;
         this.engine = Objects.requireNonNull(engine);
         this.catalog = Objects.requireNonNull(catalog);
         this.primaryThread = Objects.requireNonNull(primaryThread);
@@ -37,7 +45,7 @@ final class PaperSkillService implements TickstageSkillApi {
         if (engine == null) return Result.CLOSED;
         Skill skill = skillId == null ? null : catalog.get().get(skillId);
         if (skill == null) return Result.UNKNOWN_SKILL;
-        return translate(engine.cast(caster, target, skill, level));
+        return translate(metrics.cast(caster, target, skill, level));
     }
 
     @Override
@@ -48,7 +56,7 @@ final class PaperSkillService implements TickstageSkillApi {
     @Override
     public Result release(UUID caster) {
         checkThread();
-        return engine == null ? Result.CLOSED : translate(engine.release(caster));
+        return engine == null ? Result.CLOSED : translate(metrics.release(caster));
     }
 
     @Override
@@ -116,8 +124,9 @@ final class PaperSkillService implements TickstageSkillApi {
 
     void close() {
         checkThread();
-        // The plugin owns the engine. Drop both links so stale references cannot reach a later catalog.
+        // The plugin owns the engine and the shared measurement window.
         engine = null;
+        metrics = null;
         catalog = null;
     }
 }

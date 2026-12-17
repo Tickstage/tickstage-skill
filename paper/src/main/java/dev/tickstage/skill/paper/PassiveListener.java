@@ -27,7 +27,7 @@ import java.util.function.ToIntBiFunction;
 final class PassiveListener implements Listener {
     private static final String USE = "tickstage.skill.use";
     private final Server server;
-    private final SkillEngine engine;
+    private CastMetrics metrics;
     private final BooleanSupplier dealingDamage;
     private final ToIntBiFunction<UUID, Skill> levels;
     private final PassiveQueue queue = new PassiveQueue(1024);
@@ -37,9 +37,14 @@ final class PassiveListener implements Listener {
 
     PassiveListener(Server server, SkillEngine engine, BooleanSupplier dealingDamage,
                     ToIntBiFunction<UUID, Skill> levels) {
+        this(server, new CastMetrics(engine, 1), dealingDamage, levels);
+    }
+
+    PassiveListener(Server server, CastMetrics metrics, BooleanSupplier dealingDamage,
+                    ToIntBiFunction<UUID, Skill> levels) {
         this.levels = levels;
         this.server = server;
-        this.engine = engine;
+        this.metrics = metrics;
         this.dealingDamage = dealingDamage;
     }
 
@@ -97,13 +102,14 @@ final class PassiveListener implements Listener {
         Skill skill = skills.get(passive.skillId());
         if (skill == null) return;
         int level = levels.applyAsInt(actor, skill);
-        if (!closed && level > 0) engine.cast(actor, skill.selfTarget() ? null : other, skill, level);
+        if (!closed && level > 0) metrics.cast(actor, skill.selfTarget() ? null : other, skill, level);
     }
 
     void forget(UUID entity) { queue.forget(entity); }
 
     void close() {
         closed = true;
+        metrics = null;
         byTrigger = Map.of();
         skills = Map.of();
         queue.clear();

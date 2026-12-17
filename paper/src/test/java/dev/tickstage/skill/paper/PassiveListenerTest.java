@@ -102,6 +102,34 @@ class PassiveListenerTest {
         listener.damage(hit(player, enemy, DamageCause.ENTITY_ATTACK, 1, false));
     }
 
+    @Test void sharedWindowIncludesDispatchedPassivesAndApiCallsExactlyOnce() {
+        var metrics = new CastMetrics(engine, 8);
+        var api = new PaperSkillService(engine, () -> skills, () -> primary, metrics);
+        var measured = new PassiveListener(server, metrics, () -> dealing, (id, skill) -> level);
+        measured.reload(rules, skills);
+        var event = hit(player, enemy, DamageCause.ENTITY_ATTACK, 1, false);
+        measured.damage(event);
+        measured.damage(event);
+        assertEquals(0, metrics.attempts());
+        measured.tick();
+        assertEquals(1, metrics.attempts());
+        assertEquals(1, metrics.accepted());
+        canTarget = false;
+        measured.damage(event);
+        measured.tick();
+        level = 0;
+        measured.damage(event);
+        measured.tick();
+        assertEquals(2, metrics.attempts());
+        assertEquals(1, metrics.accepted());
+        measured.close();
+        api.cast(actor, "buff");
+        api.close();
+        assertEquals(3, metrics.attempts());
+        assertEquals(2, metrics.accepted());
+        assertEquals(List.of(other, actor), targets);
+    }
+
     @Test void defersBothDirectionsAndRoutesOnlyMatchingRules() {
         melee();
         melee();
