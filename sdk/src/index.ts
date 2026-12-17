@@ -4,7 +4,7 @@ import { identifier } from "./validation.ts";
 import type { Condition, Formula } from "./condition.ts";
 import type {
   Action, Area, Chain, Combo, Cue, DamageOptions, Duration, Fragment, FxAnchor, Immediate, InputBinding, Motion, Passive,
-  Projectile, RepeatEffect, ResourceChange, Resources, Skill, StatusDefinition, StatusRef, Target, TimelineEffect, Zone,
+  Projectile, RepeatEffect, ResourceChange, Resources, Skill, SkillPack, StatusDefinition, StatusRef, Target, TimelineEffect, Zone,
 } from "./types.ts";
 
 export * from "./condition.ts";
@@ -166,4 +166,30 @@ function encode(document: Skill | Combo | Fragment | readonly InputBinding[] | S
   }, 2) + "\n";
   if ([...json].length > 65_536) throw new RangeError("Document exceeds 65536 code points");
   return json;
+}
+
+/** Produce immutable, portable relative paths and YAML-compatible file contents without I/O. */
+export function compilePack(pack: SkillPack): Readonly<Record<string, string>> {
+  if (!Array.isArray(pack.skills) || !pack.skills.length) throw new RangeError("Expected at least one skill");
+  const files: Record<string, string> = {};
+  function add<T extends { id: string }>(directory: string, entries: readonly T[], render: (entry: T) => string) {
+    for (const entry of entries) {
+      const id = entry.id;
+      identifier(id);
+      // '~' is not legal in an id. Prefix Windows device stems, including names like con.foo.
+      const stem = id.replace(":", "~");
+      const prefix = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/.test(stem) ? "~" : "";
+      const path = directory + "/" + prefix + stem + ".yml";
+      if (Object.hasOwn(files, path)) throw new RangeError("Duplicate id in " + directory + ": " + id);
+      files[path] = render(entry);
+    }
+  }
+  add("skills", pack.skills, serialize);
+  add("statuses", pack.statuses ?? [], serializeStatus);
+  add("fragments", pack.fragments ?? [], serializeFragment);
+  add("combos", pack.combos ?? [], serialize);
+  if (pack.resources && Object.keys(pack.resources).length) files["resources.yml"] = serializeResources(pack.resources);
+  if (pack.passives !== undefined) files["passives.yml"] = serializePassives(pack.passives);
+  if (pack.bindings !== undefined) files["bindings.yml"] = serializeBindings(pack.bindings);
+  return Object.freeze(files);
 }

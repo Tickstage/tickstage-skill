@@ -164,3 +164,14 @@ export interface Passive {
   trigger: PassiveTrigger;
   skill: string;
 }
+
+/** A source bundle. The Java checker resolves references between definitions. */
+export interface SkillPack {
+  skills: readonly Skill[];
+  statuses?: readonly StatusDefinition[];
+  fragments?: readonly Fragment[];
+  combos?: readonly Combo[];
+  resources?: Resources;
+  passives?: readonly Passive[];
+  bindings?: readonly InputBinding[];
+}

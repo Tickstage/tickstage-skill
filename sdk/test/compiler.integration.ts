@@ -218,3 +218,24 @@ test("shared fragments resolve across files and enforce scope at each use", t =>
   assert.equal(badScope.status, 1);
   assert.match(badScope.stderr, /onDamage\[0\]\.use: shared fragment burst cannot use delay here/);
 });
+
+test("the Java checker loads a generated pack and rejects a missing shared fragment", t => {
+  const base = mkdtempSync(join(tmpdir(), "skill-pack-"));
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const root = join(base, "storm pack");
+  const script = fileURLToPath(new URL("../examples/pack.ts", import.meta.url));
+  const generated = spawnSync(process.execPath, [script, root], { encoding: "utf8" });
+  assert.equal(generated.status, 0, generated.stderr);
+  const check = () => spawnSync("java", ["-jar", jar, "--pack", root], { encoding: "utf8" });
+  const valid = check();
+  assert.equal(valid.status, 0, valid.stderr);
+  assert.ok(valid.stdout.includes("OK pack 2 " + root), valid.stdout);
+  assert.match(valid.stdout, /OK combos 1 /);
+  assert.match(valid.stdout, /OK passives 1 /);
+  assert.match(valid.stdout, /OK bindings 1 /);
+  rmSync(join(root, "fragments", "storm~impact.yml"));
+  const broken = check();
+  assert.equal(broken.status, 1);
+  assert.match(broken.stderr, /unknown shared fragment: storm:impact/);
+  assert.doesNotMatch(broken.stdout, /OK pack /);
+});
