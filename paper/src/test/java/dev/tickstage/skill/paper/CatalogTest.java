@@ -11,6 +11,21 @@ import org.junit.jupiter.api.io.TempDir;
 import static org.junit.jupiter.api.Assertions.*;
 
 class CatalogTest {
+    @Test void invalidPassiveCannotReplaceTheCurrentCatalog(@TempDir Path root) throws IOException {
+        var skills = Files.createDirectory(root.resolve("skills"));
+        Files.writeString(skills.resolve("bolt.yml"), "id: bolt\nrelease: [{damage: 1}]");
+        Files.writeString(root.resolve("bindings.yml"), "[]");
+        var file = root.resolve("passives.yml");
+        Files.writeString(file, "- {id: shock, trigger: damaged, skill: bolt}");
+        var old = TickstageSkillPlugin.Catalog.load(skills, Map.of(), Set.of());
+        Files.writeString(file, "- {id: shock, trigger: damaged, skill: missing}");
+        assertThrows(IllegalArgumentException.class,
+                () -> TickstageSkillPlugin.Catalog.load(skills, Map.of(), Set.of()));
+        assertEquals("bolt", old.passives().getFirst().skillId());
+        Files.writeString(file, "[]");
+        assertTrue(TickstageSkillPlugin.Catalog.load(skills, Map.of(), Set.of()).passives().isEmpty());
+    }
+
     @Test void failedBindingPreventsPublishingEvenValidSkillEdits(@TempDir Path root) throws IOException {
         var skills = Files.createDirectory(root.resolve("skills"));
         var skill = skills.resolve("bolt.yml");

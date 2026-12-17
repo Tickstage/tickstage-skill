@@ -1,0 +1,107 @@
+package dev.tickstage.skill.paper;
+
+import dev.tickstage.skill.core.Skill;
+import dev.tickstage.skill.core.SkillEngine;
+import dev.tickstage.skill.core.passive.Passive;
+import dev.tickstage.skill.core.passive.PassiveQueue;
+import dev.tickstage.skill.core.passive.PassiveTrigger;
+import org.bukkit.GameMode;
+import org.bukkit.Server;
+import org.bukkit.entity.Enemy;
+import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.Listener;
+import org.bukkit.event.entity.EntityDamageByEntityEvent;
+import org.bukkit.event.entity.EntityDamageEvent.DamageCause;
+
+import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.function.BooleanSupplier;
+
+/** Capture confirmed melee events now and dispatch through the shared engine on its next tick. */
+final class PassiveListener implements Listener {
+    private static final String USE = "tickstage.skill.use";
+    private final Server server;
+    private final SkillEngine engine;
+    private final BooleanSupplier dealingDamage;
+    private final PassiveQueue queue = new PassiveQueue(1024);
+    private Map<PassiveTrigger, List<Passive>> byTrigger = Map.of();
+    private Map<String, Skill> skills = Map.of();
+    private boolean closed;
+
+    PassiveListener(Server server, SkillEngine engine, BooleanSupplier dealingDamage) {
+        this.server = server;
+        this.engine = engine;
+        this.dealingDamage = dealingDamage;
+    }
+
+    void reload(List<Passive> rules, Map<String, Skill> skills) {
+        if (closed) return;
+        var index = new EnumMap<PassiveTrigger, List<Passive>>(PassiveTrigger.class);
+        for (Passive rule : rules) {
+            if (!skills.containsKey(rule.skillId())) throw new IllegalArgumentException("未知被动技能 " + rule.skillId());
+            index.computeIfAbsent(rule.trigger(), ignored -> new ArrayList<>()).add(rule);
+        }
+        this.skills = Map.copyOf(skills);
+        byTrigger = index;
+        queue.clear();
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void damage(EntityDamageByEntityEvent event) {
+        if (!server.isPrimaryThread() || byTrigger.isEmpty() || event.isCancelled()
+                || event.getCause() != DamageCause.ENTITY_ATTACK || dealingDamage.getAsBoolean()) return;
+        double damage = event.getFinalDamage();
+        if (!(damage > 0) || !Double.isFinite(damage)) return;
+        var attacker = event.getDamager();
+        var victim = event.getEntity();
+        var source = event.getDamageSource();
+        if (source.isIndirect() || !attacker.equals(source.getDirectEntity())
+                || !attacker.equals(source.getCausingEntity()) || attacker.equals(victim)) return;
+        if (attacker instanceof Player player && victim instanceof Enemy enemy) {
+            offer(player, enemy, PassiveTrigger.MELEE_HIT);
+        } else if (victim instanceof Player player && attacker instanceof Enemy enemy) {
+            offer(player, enemy, PassiveTrigger.DAMAGED);
+        }
+    }
+
+    private void offer(Player player, Enemy enemy, PassiveTrigger trigger) {
+        var rules = byTrigger.get(trigger);
+        if (rules == null || !player.hasPermission(USE)) return;
+        for (var rule : rules) {
+            if (player.hasPermission("tickstage.skill.passive." + rule.id()))
+                queue.offer(player.getUniqueId(), enemy.getUniqueId(), rule);
+        }
+    }
+
+    void tick() {
+        if (closed || !server.isPrimaryThread() || queue.size() == 0 || dealingDamage.getAsBoolean()) return;
+        queue.drain(this::cast);
+    }
+
+    private void cast(UUID actor, UUID other, Passive passive) {
+        Player player = server.getPlayer(actor);
+        if (player == null || !player.isOnline() || !player.isValid() || player.isDead()
+                || player.getGameMode() == GameMode.SPECTATOR || !player.hasPermission(USE)
+                || !player.hasPermission("tickstage.skill.passive." + passive.id())) return;
+        if (!(server.getEntity(other) instanceof Enemy enemy) || !enemy.isValid() || enemy.isDead()
+                || player.getWorld() != enemy.getWorld()) return;
+        Skill skill = skills.get(passive.skillId());
+        if (skill != null) engine.cast(actor, skill.selfTarget() ? null : other, skill);
+    }
+
+    void forget(UUID entity) { queue.forget(entity); }
+
+    void close() {
+        closed = true;
+        byTrigger = Map.of();
+        skills = Map.of();
+        queue.clear();
+    }
+
+    long dropped() { return queue.dropped(); }
+}

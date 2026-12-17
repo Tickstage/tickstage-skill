@@ -1,5 +1,7 @@
 package dev.tickstage.skill.paper;
 
+import dev.tickstage.skill.compiler.PassiveCompiler;
+import dev.tickstage.skill.core.passive.Passive;
 import dev.tickstage.skill.compiler.ResourceCompiler;
 import dev.tickstage.skill.core.resource.ResourceDefinition;
 import dev.tickstage.skill.core.resource.ResourcePool;
@@ -50,6 +52,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
     private PaperSkillService service;
     private PaperFxService fxService;
     private SkillFeedback feedback;
+    private PassiveListener passives;
     private ControlListener controls;
     private CombatBridge bridge;
     private PaperEffects effects;
@@ -66,8 +69,8 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
 
     // Publish skills and the inputs referring to them in a single main-thread swap.
     record Catalog(Map<String, Skill> skills, InputBindings bindings, Map<String, Playback> effects,
-                   Map<String, Combo> combos) {
-        static final Catalog EMPTY = new Catalog(Map.of(), InputBindings.EMPTY, Map.of(), Map.of());
+                   Map<String, Combo> combos, List<Passive> passives) {
+        static final Catalog EMPTY = new Catalog(Map.of(), InputBindings.EMPTY, Map.of(), Map.of(), List.of());
 
         static Catalog load(Path folder, Map<String, ResourceDefinition> resources, Set<String> items) throws IOException {
             return load(folder, resources, items, Set.of(), null);
@@ -79,7 +82,13 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
             var skills = SkillFiles.load(folder, folder.resolveSibling("statuses"), resources, mapped, effects.keySet());
             var combos = SkillFiles.combos(folder.resolveSibling("combos"), skills.keySet());
             var bindings = InputBindings.load(folder.resolveSibling("bindings.yml"), skills.keySet(), items, combos.keySet());
-            return new Catalog(skills, bindings, effects, combos);
+            Path file = folder.resolveSibling("passives.yml");
+            List<Passive> rules = List.of();
+            if (!Files.notExists(file)) {
+                if (Files.size(file) > 4L * 65_536) throw new IllegalArgumentException(file + " 文件过大");
+                rules = new PassiveCompiler().compile(file.toString(), Files.readString(file), skills);
+            }
+            return new Catalog(skills, bindings, effects, combos, rules);
         }
     }
 
@@ -108,6 +117,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
             throw new IllegalStateException("无法读取资源定义", error);
         }
         if (Files.notExists(directory.resolveSibling("bindings.yml"))) saveResource("bindings.yml", false);
+        if (Files.notExists(directory.resolveSibling("passives.yml"))) saveResource("passives.yml", false);
         items = InputBindings.items();
         saveDefaultConfig();
         String mode = getConfig().getString("damage-mode", "vanilla");
@@ -143,6 +153,9 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
                 new ResourcePool(resources), limits);
         feedback = new SkillFeedback(getServer(), engine, resources.containsKey("mana"),
                 getConfig().getBoolean("feedback.action-bar", true));
+        passives = new PassiveListener(getServer(), engine, PaperCombatWorld::skillDamageActive);
+        passives.reload(catalog.passives(), catalog.skills());
+        getServer().getPluginManager().registerEvents(passives, this);
         controls = new ControlListener(engine);
         getServer().getPluginManager().registerEvents(controls, this);
         fxService = new PaperFxService(playback, () -> catalog.effects(), getServer()::isPrimaryThread);
@@ -169,6 +182,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         }
         if (ticker != null) ticker.cancel();
         if (feedback != null) feedback.close();
+        if (passives != null) passives.close();
         if (controls != null) {
             controls.close();
             controls = null;
@@ -184,27 +198,30 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
 
     @EventHandler
     public void quit(PlayerQuitEvent event) {
-        engine.detach(event.getPlayer().getUniqueId());
-        combos.forget(event.getPlayer().getUniqueId());
-        feedback.forget(event.getPlayer().getUniqueId());
-        playback.detach(event.getPlayer().getUniqueId());
+        detach(event.getPlayer());
     }
 
     @EventHandler
     public void changedWorld(PlayerChangedWorldEvent event) {
-        engine.detach(event.getPlayer().getUniqueId());
-        combos.forget(event.getPlayer().getUniqueId());
-        feedback.forget(event.getPlayer().getUniqueId());
-        playback.detach(event.getPlayer().getUniqueId());
+        detach(event.getPlayer());
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void death(EntityDeathEvent event) {
-        if (event.getEntity() instanceof Player) engine.detach(event.getEntity().getUniqueId());
-        else engine.forget(event.getEntity().getUniqueId());
-        combos.forget(event.getEntity().getUniqueId());
-        if (event.getEntity() instanceof Player) feedback.forget(event.getEntity().getUniqueId());
-        playback.detach(event.getEntity().getUniqueId());
+        detach(event.getEntity());
+    }
+
+    private void detach(LivingEntity entity) {
+        UUID id = entity.getUniqueId();
+        passives.forget(id);
+        if (entity instanceof Player) {
+            engine.detach(id);
+            combos.forget(id);
+            feedback.forget(id);
+        } else {
+            engine.forget(id);
+        }
+        playback.detach(id);
     }
 
     @Override
@@ -223,6 +240,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
             case "performance" -> {
                 sender.sendMessage("Studio 特效 " + playback.size() + "  已预留展示实体 " + playback.reservedDisplays()
                         + "  累计跳过 " + playback.skipped());
+                sender.sendMessage("被动规则 " + catalog.passives().size() + "  累计合并、丢弃或异常 " + passives.dropped());
                 var stats = samples.snapshot();
                 sender.sendMessage(String.format(Locale.ROOT,
                         "引擎推进耗时（最近 %d 刻，毫秒） P50 %.3f  P95 %.3f  P99 %.3f  最大 %.3f",
@@ -365,6 +383,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
             reload = null;
             if (ready.task().state() == FutureTask.State.SUCCESS) {
                 catalog = ready.task().resultNow();
+                passives.reload(catalog.passives(), catalog.skills());
                 combos.clear();
                 ready.sender().sendMessage("已重载技能 " + catalog.skills().keySet());
             } else {
@@ -374,6 +393,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         long started = System.nanoTime();
         combos.tick();
         engine.tick();
+        passives.tick();
         syncControls();
         feedback.tick();
         playback.tick();
