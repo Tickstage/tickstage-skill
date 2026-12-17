@@ -1,6 +1,7 @@
 package dev.tickstage.skill.paper;
 
 import dev.tickstage.skill.core.projectile.Vec3;
+import org.bukkit.Color;
 import org.bukkit.Location;
 import org.bukkit.Particle;
 import org.bukkit.Server;
@@ -15,9 +16,23 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 
-/** One main-thread dispatcher per server plugin, shared by lightning and projectile trails. */
+/** One main-thread dispatcher per server plugin, shared by every particle effect. */
 final class PaperEffects {
     private static final int RANGE = 48;
+    // Multiples of four keep all cardinal highlights at every sampling density.
+    static final int RING_POINTS = 32;
+    private static final Vec3[] RING = new Vec3[RING_POINTS];
+    private static final Particle.DustOptions BLUE = new Particle.DustOptions(Color.fromRGB(64, 161, 255), 1.05f);
+    private static final Particle.DustOptions WHITE = new Particle.DustOptions(Color.fromRGB(224, 247, 255), 1.3f);
+
+    static {
+        for (int i = 0; i < RING_POINTS; i++) {
+            double angle = i * (2 * Math.PI / RING_POINTS);
+            // Keep the ring below the camera and outside the one-block first-person exclusion sphere.
+            RING[i] = new Vec3(1.15 * Math.cos(angle), .6, 1.15 * Math.sin(angle));
+        }
+    }
+
     // Normal steps are at most 64 blocks. Allow room for entity heights and camera offsets.
     private static final int MAX_LENGTH = 80;
     private final Server server;
@@ -34,6 +49,34 @@ final class PaperEffects {
 
     /** Cumulative deliveries skipped by budgets, after distance-based sampling. */
     long skipped() { return budget.skipped(); }
+
+    static Vec3 ringOffset(int index) { return RING[index]; }
+
+    void guardRing(UUID anchor) {
+        if (!budget.enabled()) return;
+        if (!(server.getEntity(anchor) instanceof LivingEntity entity) || !entity.isValid() || entity.isDead()) return;
+        var world = entity.getWorld();
+        var center = entity.getLocation();
+        var nearby = world.getNearbyPlayers(center, RANGE);
+        if (nearby.isEmpty()) return;
+        int tick = server.getCurrentTick();
+        var viewers = new Audience<Player>();
+        for (Player player : nearby) {
+            int stride = distanceStride(center.distanceSquared(player.getLocation()));
+            if (stride != 0) viewers.add(player, budget.reserveRing(tick, player.getUniqueId(), stride));
+        }
+        if (viewers.ends.isEmpty()) return;
+
+        for (int i = 0; i < RING_POINTS; i++) {
+            var recipients = viewers.sampleAt(i);
+            if (recipients.isEmpty()) continue;
+            var offset = ringOffset(i);
+            var color = i % (RING_POINTS / 4) == 0 ? WHITE : BLUE;
+            world.spawnParticle(Particle.DUST, recipients, null, center.getX() + offset.x(), center.getY() + offset.y(),
+                    center.getZ() + offset.z(), 1, 0, 0, 0, 0, color, true);
+            sent += recipients.size();
+        }
+    }
 
     void lightning(UUID from, UUID target) {
         if (!budget.enabled()) return;
@@ -120,7 +163,10 @@ final class PaperEffects {
         double lengthSquared = delta.dot(delta);
         double t = lengthSquared == 0 ? 0 : Math.clamp(offset.dot(delta) / lengthSquared, 0, 1);
         Vec3 separation = offset.subtract(delta.multiply(t));
-        double d2 = separation.dot(separation);
+        return distanceStride(separation.dot(separation));
+    }
+
+    static int distanceStride(double d2) {
         return d2 <= 16 * 16 ? 1 : d2 <= 32 * 32 ? 2 : d2 <= RANGE * RANGE ? 4 : 0;
     }
 
@@ -141,6 +187,10 @@ final class PaperEffects {
 
         List<T> at(int index, int steps) {
             if (index == 0 || index == steps) return ends;
+            return sampleAt(index);
+        }
+
+        List<T> sampleAt(int index) {
             return index % 4 == 0 ? quarter : index % 2 == 0 ? half : full;
         }
     }
@@ -162,6 +212,14 @@ final class PaperEffects {
 
         // Reserve a complete line at a viable density, or drop it without drawing a partial path.
         int reserve(int now, UUID actor, int steps, int stride) {
+            return reserve(now, actor, steps, stride, false);
+        }
+
+        int reserveRing(int now, UUID actor, int stride) {
+            return reserve(now, actor, RING_POINTS, stride, true);
+        }
+
+        private int reserve(int now, UUID actor, int steps, int stride, boolean ring) {
             if (tick != now) {
                 spent.clear();
                 used = 0;
@@ -169,11 +227,16 @@ final class PaperEffects {
             }
             int previous = spent.getOrDefault(actor, 0);
             int remaining = Math.min(perViewer - previous, total - used);
-            int requested = 1 + Math.ceilDiv(steps, stride);
+            int requested = ring ? steps / stride : 1 + Math.ceilDiv(steps, stride);
             int count = requested;
-            while (count > remaining && stride <= 4) {
+            while (count > remaining && stride < 4) {
                 stride *= 2;
-                count = stride > 4 ? Math.min(2, steps + 1) : 1 + Math.ceilDiv(steps, stride);
+                count = ring ? steps / stride : 1 + Math.ceilDiv(steps, stride);
+            }
+            // Only open lines can fall back to two endpoints.
+            if (count > remaining && !ring) {
+                stride = 8;
+                count = Math.min(2, steps + 1);
             }
             if (count > remaining) {
                 skipped += requested;

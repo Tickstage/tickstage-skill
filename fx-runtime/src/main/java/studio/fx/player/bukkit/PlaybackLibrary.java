@@ -46,6 +46,8 @@ public final class PlaybackLibrary {
         }
         if (library.effects().containsKey("lightning_arc"))
             throw new IllegalArgumentException("lightning_arc 已由内置闪电使用");
+        if (library.effects().containsKey("tickstage:guard_ring"))
+            throw new IllegalArgumentException("tickstage:guard_ring 已由内置护盾使用");
         return library.effects();
     }
 }

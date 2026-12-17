@@ -9,6 +9,8 @@ import java.util.List;
 import java.util.UUID;
 import java.util.stream.IntStream;
 
+import static dev.tickstage.skill.paper.PaperEffects.RING_POINTS;
+import static dev.tickstage.skill.paper.PaperEffects.ringOffset;
 import static org.junit.jupiter.api.Assertions.*;
 
 class PaperEffectsTest {
@@ -107,10 +109,66 @@ class PaperEffectsTest {
         assertEquals(500 * 17, sent + budget.skipped());
     }
 
+    @Test void ringsRemainClosedEvenlySpacedAndOutsideTheCameraAtEveryDensity() {
+        for (int stride : new int[]{1, 2, 4}) {
+            double step = 2 * 1.15 * Math.sin(Math.PI * stride / RING_POINTS);
+            for (int i = 0; i < RING_POINTS; i += stride) {
+                var point = ringOffset(i);
+                var next = ringOffset((i + stride) % RING_POINTS);
+                assertEquals(step, next.subtract(point).length(), 1e-12);
+                assertEquals(1.15, Math.hypot(point.x(), point.z()), 1e-12);
+                assertEquals(0.6, point.y());
+                assertTrue(point.subtract(new Vec3(0, 1.62, 0)).length() > 1);
+            }
+        }
+    }
+
+    @Test void ringDistanceThresholdsIncludeTheBoundaryAndExcludeFartherViewers() {
+        assertEquals(1, PaperEffects.distanceStride(0));
+        assertEquals(1, PaperEffects.distanceStride(16 * 16));
+        assertEquals(2, PaperEffects.distanceStride(Math.nextUp(16d * 16)));
+        assertEquals(2, PaperEffects.distanceStride(32 * 32));
+        assertEquals(4, PaperEffects.distanceStride(Math.nextUp(32d * 32)));
+        assertEquals(4, PaperEffects.distanceStride(48 * 48));
+        assertEquals(0, PaperEffects.distanceStride(Math.nextUp(48d * 48)));
+    }
+
+    @Test void ringBudgetsMatchActualRecipientsAndNeverLeaveOnlyEndpoints() {
+        for (int stride : new int[]{1, 2, 4}) {
+            for (int limit = 0; limit <= RING_POINTS + 1; limit++) {
+                var budget = new Budget(limit, 100);
+                var audience = new Audience<UUID>();
+                audience.add(first, budget.reserveRing(1, first, stride));
+                int count = IntStream.range(0, RING_POINTS).map(i -> audience.sampleAt(i).size()).sum();
+                int expected = Math.min(RING_POINTS / stride, Integer.highestOneBit(limit));
+                if (expected < 8) expected = 0;
+                assertEquals(expected, count);
+                assertEquals(RING_POINTS / stride, count + budget.skipped());
+                for (int i = 0; i < RING_POINTS; i++)
+                    assertEquals(count > 0 && i % (RING_POINTS / count) == 0, audience.sampleAt(i).contains(first));
+            }
+        }
+    }
+
+    @Test void ringsAndLinesShareBothCapsAndDroppedRingsSpendNothing() {
+        var budget = new Budget(20, 27);
+        assertEquals(1, budget.reserve(1, first, 3, 1)); // 4 spent
+        assertEquals(2, budget.reserveRing(1, first, 1)); // 16, personal limit reached
+        assertEquals(0, budget.reserve(1, first, 0, 1));
+        assertEquals(0, budget.reserveRing(1, second, 4)); // 7 server slots left
+        assertEquals(1, budget.reserve(1, second, 6, 1));
+        assertEquals(0, budget.reserve(1, second, 0, 1));
+        assertEquals(16 + 1 + 8 + 1, budget.skipped());
+        assertEquals(2, budget.reserveRing(2, first, 2));
+        assertEquals(4, budget.reserveRing(2, second, 2));
+        assertEquals(16 + 1 + 8 + 1 + 8, budget.skipped());
+    }
+
     @Test void zeroDisablesDispatchAndNegativeLimitsAreRejected() {
         assertThrows(IllegalArgumentException.class, () -> new Budget(-1, 1));
         assertThrows(IllegalArgumentException.class, () -> new Budget(1, -1));
         for (var effects : List.of(new PaperEffects(null, 0, 1), new PaperEffects(null, 1, 0))) {
+            effects.guardRing(first);
             effects.lightning(first, second);
             effects.trail(first, new Vec3(1, 2, 3), new Vec3(4, 5, 6));
             assertEquals(0, effects.sent());

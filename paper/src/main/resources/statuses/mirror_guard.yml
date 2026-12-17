@@ -1,0 +1,5 @@
+# 仅反射 Tickstage 的虚拟投射物。每枚只反射一次，保留剩余射程、寿命和释放等级。
+# 伤害由防御者的当前属性计算。改用 block_projectiles 即可只格挡，二者同时存在时优先反射。
+id: mirror_guard
+duration: 15t
+controls: [reflect_projectiles]

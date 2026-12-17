@@ -214,6 +214,7 @@ final class PaperCombatWorld implements CombatWorld {
     @Override
     public void fx(String id, UUID from, UUID target) {
         if (id.equals("lightning_arc")) effects.lightning(from, target);
+        else if (id.equals("tickstage:guard_ring")) effects.guardRing(target);
         else throw new IllegalArgumentException("未绑定的特效 " + id);
     }
 

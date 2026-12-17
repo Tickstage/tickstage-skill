@@ -35,7 +35,8 @@ final class SkillFiles {
                                    Set<String> mapped, Map<String, Playback> effects) throws IOException {
         var validation = new SkillValidation(resources,
                 key -> mapped.contains(key) || PaperCombatWorld.supports(key),
-                type -> type.equals("magic") || type.equals("physical"), id -> id.equals("lightning_arc") || effects.containsKey(id));
+                type -> type.equals("magic") || type.equals("physical"), id -> id.equals("lightning_arc")
+                        || id.equals("tickstage:guard_ring") || effects.containsKey(id));
         var compiler = new SkillCompiler(loadStatuses(statuses, validation), id -> {
             var data = effects.get(id);
             return data == null ? null : new StudioAsset(data);

@@ -1,0 +1,8 @@
+id: mirror_guard
+name: 镜雷护盾
+target: self
+cooldown: 6s
+cost: {mana: 15}
+release:
+  - status: mirror_guard
+  - fx: tickstage:guard_ring
