@@ -16,7 +16,9 @@ public final class BindingCompiler {
     private static final Pattern MATERIAL = Pattern.compile("[A-Za-z][A-Za-z0-9_]*");
 
     public enum Trigger { RIGHT_CLICK, LEFT_CLICK, SNEAK_RIGHT_CLICK, SNEAK_LEFT_CLICK, SWAP_HAND }
-    public record Input(Trigger trigger, String material) {}
+    public record Input(Trigger trigger, String material, String classId) {
+        public Input(Trigger trigger, String material) { this(trigger, material, null); }
+    }
     public enum Operation { SKILL, COMBO, RELEASE, INTERRUPT }
     /** Only SKILL and COMBO have an ID. Other operations target the current cast. */
     public record Binding(String skill, boolean cancel, Operation operation, int bufferTicks) {
@@ -57,7 +59,7 @@ public final class BindingCompiler {
 
         var result = new HashMap<Input, Binding>();
         for (var entry : root.sequence(256)) {
-            var fields = entry.fields("trigger", "material", "skill", "combo", "action", "cancel", "buffer");
+            var fields = entry.fields("trigger", "material", "skill", "combo", "action", "cancel", "buffer", "class");
             var trigger = fields.require("trigger");
             Trigger type = switch (trigger.string()) {
                 case "right_click" -> Trigger.RIGHT_CLICK;
@@ -93,9 +95,12 @@ public final class BindingCompiler {
                 if (!(combo ? combos : skills).contains(id)) throw reference.error("unknown " + kind + ": " + id);
             }
             boolean cancel = fields.get("cancel") != null && fields.get("cancel").bool();
-            var input = new Input(type, material);
+            var selected = fields.get("class");
+            String classId = selected == null ? null : SkillCompiler.identifier(selected);
+            var input = new Input(type, material, classId);
             if (result.putIfAbsent(input, binding(id, cancel, operation, fields.get("buffer"))) != null)
-                throw entry.error("duplicate binding: " + trigger.string() + " " + material);
+                throw entry.error("duplicate binding: " + trigger.string() + " " + material
+                        + (classId == null ? "" : " for class " + classId));
         }
         return Map.copyOf(result);
     }

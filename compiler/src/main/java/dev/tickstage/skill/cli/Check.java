@@ -3,6 +3,7 @@ package dev.tickstage.skill.cli;
 import dev.tickstage.skill.compiler.ActionCatalog;
 import dev.tickstage.skill.compiler.AttributeSources;
 import dev.tickstage.skill.compiler.BindingCompiler;
+import dev.tickstage.skill.compiler.ClassAccess;
 import dev.tickstage.skill.compiler.ComboCompiler;
 import dev.tickstage.skill.compiler.ComboTiming;
 import dev.tickstage.skill.compiler.DefinitionFiles;
@@ -197,19 +198,24 @@ public final class Check {
         var combos = options.get("--combos");
         var bindings = options.get("--bindings");
         try {
-            Set<String> comboIds = Set.of();
+            Map<String, Combo> sequences = Map.of();
             if (combos != null) {
                 var comboCompiler = new ComboCompiler();
-                var sequences = DefinitionFiles.load(combos, "连招",
+                sequences = DefinitionFiles.load(combos, "连招",
                         (source, yaml) -> comboCompiler.compile(source, yaml, skills.keySet()), Combo::id);
                 for (var combo : sequences.values())
                     for (var warning : ComboTiming.warnings(combo, skills)) out.println("WARN " + warning);
-                comboIds = sequences.keySet();
-                out.println("OK combos " + comboIds.size() + " " + combos);
             }
+            var access = ClassAccess.link(skills, sequences);
+            if (combos != null) out.println("OK combos " + sequences.size() + " " + combos);
             if (bindings != null) {
                 var inputs = new BindingCompiler().compileOffline(bindings.toString(), read(bindings),
-                        skills.keySet(), comboIds);
+                        skills.keySet(), sequences.keySet());
+                try {
+                    access.validateBindings(inputs);
+                } catch (IllegalArgumentException error) {
+                    throw new IllegalArgumentException(bindings + " " + error.getMessage(), error);
+                }
                 out.println("OK bindings " + inputs.size() + " " + bindings);
                 out.println(ITEMS);
             }

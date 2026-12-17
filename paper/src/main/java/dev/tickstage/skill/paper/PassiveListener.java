@@ -33,6 +33,7 @@ final class PassiveListener implements Listener {
     private final BooleanSupplier dealingDamage;
     private final ToIntBiFunction<UUID, Skill> levels;
     private final BiConsumer<UUID, Skill> accepted;
+    private final ClassSessions classes;
     private final PassiveQueue queue = new PassiveQueue(1024);
     private Map<PassiveTrigger, List<Passive>> byTrigger = Map.of();
     private Map<String, Skill> skills = Map.of();
@@ -45,11 +46,12 @@ final class PassiveListener implements Listener {
 
     PassiveListener(Server server, CastMetrics metrics, BooleanSupplier dealingDamage,
                     ToIntBiFunction<UUID, Skill> levels) {
-        this(server, metrics, dealingDamage, levels, (actor, skill) -> {});
+        this(server, metrics, dealingDamage, levels, (actor, skill) -> {}, null);
     }
 
     PassiveListener(Server server, CastMetrics metrics, BooleanSupplier dealingDamage,
-                    ToIntBiFunction<UUID, Skill> levels, BiConsumer<UUID, Skill> accepted) {
+                    ToIntBiFunction<UUID, Skill> levels, BiConsumer<UUID, Skill> accepted, ClassSessions classes) {
+        this.classes = classes;
         this.accepted = accepted;
         this.levels = levels;
         this.server = server;
@@ -90,8 +92,12 @@ final class PassiveListener implements Listener {
     private void offer(Player player, Enemy enemy, PassiveTrigger trigger) {
         var rules = byTrigger.get(trigger);
         if (rules == null || !player.hasPermission(USE)) return;
+        ClassSessions.Session session = classes == null ? ClassSessions.SHARED : null;
         for (var rule : rules) {
-            if (player.hasPermission("tickstage.skill.passive." + rule.id()))
+            if (!player.hasPermission("tickstage.skill.passive." + rule.id())) continue;
+            if (session == null) session = classes.read(player);
+            if (session == null || closed) return;
+            if (skills.get(rule.skillId()).allowsClass(session.id()))
                 queue.offer(player.getUniqueId(), enemy.getUniqueId(), rule);
         }
     }
@@ -109,10 +115,12 @@ final class PassiveListener implements Listener {
         if (!(server.getEntity(other) instanceof Enemy enemy) || !enemy.isValid() || enemy.isDead()
                 || player.getWorld() != enemy.getWorld()) return;
         Skill skill = skills.get(passive.skillId());
-        if (skill == null) return;
+        var session = classes == null ? ClassSessions.SHARED : classes.resume(player);
+        if (closed || skill == null || session == null || !skill.allowsClass(session.id())) return;
         int level = levels.applyAsInt(actor, skill);
         if (closed || level <= 0) return;
-        var result = metrics.cast(actor, skill.selfTarget() ? null : other, skill, level);
+        var result = metrics.cast(actor, skill.selfTarget() ? null : other, skill, level,
+                classes == null ? null : classes.guard(actor, session));
         if (result == CastResult.ACCEPTED && !closed) accepted.accept(actor, skill);
     }
 

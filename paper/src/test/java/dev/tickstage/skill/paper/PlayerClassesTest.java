@@ -38,6 +38,41 @@ class PlayerClassesTest {
                 case "getUniqueId" -> actor;
                 default -> throw new AssertionError(method);
             });
+    @Test void sessionsSkipUnclassifiedPacksAndInvalidateQueuedActionsOnObservedChanges() {
+        var changed = new ArrayList<UUID>();
+        var source = new PlayerClasses(new SimpleServicesManager(), logger, "");
+        var sessions = new ClassSessions(source, id -> player, changed::add);
+        assertSame(ClassSessions.SHARED, sessions.read(player));
+        assertSame(ClassSessions.SHARED, sessions.resume(player));
+        assertNull(sessions.guard(actor, ClassSessions.SHARED));
+        assertEquals(0, tagReads);
+        sessions.enable(true);
+        var unassigned = sessions.read(player);
+        assertNull(unassigned.id());
+        assertSame(unassigned, sessions.resume(player));
+        tags = Set.of("tskill.class.ember");
+        assertNull(sessions.resume(player));
+        var ember = sessions.read(player);
+        var guard = sessions.guard(actor, ember);
+        assertTrue(guard.getAsBoolean());
+        tags = Set.of("tskill.class.frost");
+        assertFalse(guard.getAsBoolean());
+        tags = Set.of("tskill.class.ember");
+        assertFalse(guard.getAsBoolean());
+        assertNotSame(ember, sessions.read(player));
+        assertEquals(List.of(actor, actor, actor), changed);
+        tags = Set.of("tskill.class.ember", "tskill.class.frost");
+        assertNull(sessions.read(player));
+        assertNull(sessions.resume(player));
+        assertEquals(4, changed.size());
+        tags = Set.of("tskill.class.ember");
+        var current = sessions.read(player);
+        sessions.forget(actor);
+        assertFalse(sessions.guard(actor, current).getAsBoolean());
+        sessions.close();
+        assertNull(sessions.read(player));
+    }
+
     private final Plugin plugin = (Plugin) Proxy.newProxyInstance(Plugin.class.getClassLoader(),
             new Class<?>[]{Plugin.class}, (p, method, args) -> switch (method.getName()) {
                 case "getName" -> "Profiles";

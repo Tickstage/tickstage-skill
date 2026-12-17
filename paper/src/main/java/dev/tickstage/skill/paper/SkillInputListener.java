@@ -15,20 +15,25 @@ import org.bukkit.inventory.EquipmentSlot;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
-import java.util.function.BiPredicate;
+import java.util.function.Function;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
 final class SkillInputListener implements Listener {
     private final Supplier<InputBindings> bindings;
-    private final BiPredicate<Player, Binding> cast;
+    interface Activation {
+        boolean cast(Player player, Binding binding, ClassSessions.Session session);
+    }
+    private final Activation cast;
+    private final Function<Player, ClassSessions.Session> select;
     private final Map<Attempt, Outcome> attempts = new HashMap<>();
     private int lastTick;
 
     private record Attempt(UUID player, Trigger trigger) {}
     private record Outcome(Binding binding, boolean cancelled) {}
 
-    SkillInputListener(Supplier<InputBindings> bindings, BiPredicate<Player, Binding> cast) {
+    SkillInputListener(Supplier<InputBindings> bindings, Function<Player, ClassSessions.Session> select, Activation cast) {
+        this.select = select;
         this.bindings = bindings;
         this.cast = cast;
     }
@@ -63,10 +68,14 @@ final class SkillInputListener implements Listener {
     }
 
     private boolean handle(Player player, Trigger trigger, String material) {
-        Binding binding = bindings.get().lookup(trigger, material);
-        if (binding == null || !player.hasPermission("tickstage.skill.use")) return false;
+        var inputs = bindings.get();
+        if (!inputs.hasInput(trigger, material) || !player.hasPermission("tickstage.skill.use")) return false;
+        var session = select.apply(player);
+        if (session == null) return false;
+        Binding binding = inputs.lookup(trigger, material, session.id());
+        if (binding == null) return false;
         return attempt(player.getUniqueId(), trigger, binding, player.getServer().getCurrentTick(),
-                () -> cast.test(player, binding));
+                () -> cast.cast(player, binding, session));
     }
 
     boolean attempt(UUID player, Trigger trigger, Binding binding, int tick, BooleanSupplier release) {

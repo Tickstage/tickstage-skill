@@ -256,6 +256,26 @@ class CheckTest {
         assertEquals(0, run("--pack", temp.toString()));
     }
 
+    @Test void packValidatesClassIntersectionsEvenWithoutBindingsAndRejectsForbiddenInputs() throws IOException {
+        var root = temp.toString();
+        Files.createDirectory(temp.resolve("skills"));
+        Files.createDirectory(temp.resolve("combos"));
+        write("skills/fire.yml", "id: fire\nclasses: [mage]\nrelease: [{damage: 2}]");
+        write("skills/dash.yml", "id: dash\nclasses: [blade]\nrelease: [{dash: 2}]");
+        write("combos/pair.yml", "id: pair\nsteps: [{skill: dash}, {skill: fire}]");
+        assertEquals(1, run("--pack", root));
+        assertTrue(stderr.toString(StandardCharsets.UTF_8).contains("pair"));
+        write("skills/fire.yml", "id: fire\nclasses: [mage, blade]\nrelease: [{damage: 2}]");
+        String head = "- {trigger: right_click, material: STICK, combo: pair";
+        write("bindings.yml", head + ", class: mage}");
+        assertEquals(1, run("--pack", root));
+        var error = stderr.toString(StandardCharsets.UTF_8);
+        assertTrue(error.contains("bindings.yml") && error.contains("pair") && error.contains("mage"), error);
+        write("bindings.yml", head + "}\n" + head + ", class: blade}");
+        assertEquals(0, run("--pack", root));
+        assertTrue(stdout.toString(StandardCharsets.UTF_8).contains("OK bindings 2 "));
+    }
+
     @Test void checksWholePackWithoutCreatingOptionalDirectories() throws IOException {
         var root = temp.toString();
         assertEquals(1, run("--pack", root));

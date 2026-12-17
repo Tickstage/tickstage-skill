@@ -7,6 +7,7 @@ import dev.tickstage.skill.core.geometry.GroundPoint;
 
 import java.util.Objects;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 
 /** Main-thread timing of synchronous engine entry points. A manual release is a separate attempt. */
 final class CastMetrics {
@@ -25,9 +26,14 @@ final class CastMetrics {
     }
 
     CastResult cast(UUID actor, UUID target, Skill skill, int level) {
+        return cast(actor, target, skill, level, null);
+    }
+
+    CastResult cast(UUID actor, UUID target, Skill skill, int level, BooleanSupplier permit) {
         long start = System.nanoTime();
         try {
-            return count(engine.cast(actor, target, skill, level));
+            return count(permit == null ? engine.cast(actor, target, skill, level)
+                    : engine.castChecked(actor, target, skill, level, permit));
         } finally {
             record(start);
         }

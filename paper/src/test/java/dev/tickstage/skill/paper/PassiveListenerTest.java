@@ -38,7 +38,9 @@ class PassiveListenerTest {
             "tickstage.skill.passive.counter", "tickstage.skill.passive.strike"));
     private final List<UUID> targets = new ArrayList<>();
     private boolean primary = true, alive = true, online = true, canTarget = true, dealing;
+    private Set<String> tags = Set.of();
     private final Player player = proxy(Player.class, (p, method, args) -> switch (method.getName()) {
+        case "getScoreboardTags" -> tags;
         case "hasPermission" -> permissions.contains(args[0]);
         case "getUniqueId" -> actor;
         case "isOnline", "isValid" -> online;
@@ -100,6 +102,33 @@ class PassiveListenerTest {
 
     private void melee() {
         listener.damage(hit(player, enemy, DamageCause.ENTITY_ATTACK, 1, false));
+    }
+
+    @Test void classIsCheckedWhenCapturingAndAgainWhenExecutingAPassive() {
+        var source = new PlayerClasses(new org.bukkit.plugin.SimpleServicesManager(),
+                java.util.logging.Logger.getAnonymousLogger(), "");
+        var sessions = new ClassSessions(source, server::getPlayer, ignored -> {});
+        sessions.enable(true);
+        var metrics = new CastMetrics(engine, 8);
+        var gated = new PassiveListener(server, metrics, () -> dealing, (id, skill) -> level,
+                (actor, skill) -> {}, sessions);
+        var strike = new Skill("attack", "Attack", 8, skills.get("attack").preparation(), 0,
+                List.of(new Action.Fx("attack")), Map.of(), Skill.Target.ENEMY, 0, 1, Set.of("ember", "fire"));
+        gated.reload(List.of(rules.getFirst()), Map.of("attack", strike));
+        var event = hit(player, enemy, DamageCause.ENTITY_ATTACK, 1, false);
+        gated.damage(event);
+        tags = Set.of("tskill.class.ember");
+        gated.tick();
+        gated.damage(event);
+        tags = Set.of("tskill.class.fire");
+        gated.tick();
+        assertEquals(0, metrics.attempts());
+        gated.damage(event);
+        gated.tick();
+        assertEquals(1, metrics.accepted());
+        assertEquals(List.of(other), targets);
+        gated.close();
+        sessions.close();
     }
 
     @Test void sharedWindowIncludesDispatchedPassivesAndApiCallsExactlyOnce() {

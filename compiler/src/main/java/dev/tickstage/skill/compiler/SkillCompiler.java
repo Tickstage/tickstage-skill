@@ -72,12 +72,19 @@ public final class SkillCompiler {
     /** Link the skill and its local definitions before discarding the source locations. */
     public Skill compile(String sourceName, String yaml, SkillValidation validation) {
         var root = YamlValue.parse(sourceName, yaml).fields(
-                "id", "name", "maxLevel", "target", "cast", "charge", "recovery", "cooldown", "cost", "release", "marks", "fragments");
+                "id", "name", "maxLevel", "classes", "target", "cast", "charge", "recovery", "cooldown", "cost", "release", "marks", "fragments");
         String id = identifier(root.require("id"));
         String name = root.get("name") == null ? id : root.get("name").string();
         if (name.length() > 128) throw root.get("name").error("name exceeds 128 characters");
 
         int maxLevel = root.get("maxLevel") == null ? 1 : root.get("maxLevel").integer(1, 1000);
+        var classes = new HashSet<String>();
+        if (root.get("classes") != null) {
+            for (var entry : root.get("classes").sequence(Integer.MAX_VALUE)) {
+                String classId = identifier(entry);
+                if (!classes.add(classId)) throw entry.error("duplicate class: " + classId);
+            }
+        }
         double range = 16;
         Skill.Target target = Skill.Target.ENEMY;
         var selection = root.get("target");
@@ -136,7 +143,7 @@ public final class SkillCompiler {
         List<Action> actions = new ActionCompiler(root, validation).compile(release);
         Skill skill;
         try {
-            skill = new Skill(id, name, range, preparation, cooldown, actions, cost, target, recovery, maxLevel);
+            skill = new Skill(id, name, range, preparation, cooldown, actions, cost, target, recovery, maxLevel, classes);
         } catch (IllegalArgumentException e) {
             throw release.error(e.getMessage());
         }
