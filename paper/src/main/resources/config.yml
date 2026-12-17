@@ -1,6 +1,9 @@
 # 更改后重启服务器。/tskill reload 更新技能、共享片段、状态、特效、连招、被动和输入绑定。
 # 每个 fragments/*.yml 定义一段可复用动作，例如 {id: magic_hit, effects: [{damage: 4}]}。
 # 在技能动作列表中用 - use: magic_hit 引用。call 仍然只查找技能内的局部片段。
+# 带参示例 {id: hit, params: {base: required, scale: 1}, effects: [{damage: "param.base + param.scale * caster.attack"}]}
+# 调用 - use: {id: hit, args: {base: "skill.level * 2"}}。required 必填，其他参数可省略。
+# 参数只参与伤害、治疗、条件和扩展数值公式。嵌套时显式传入，局部片段写法相同。
 #
 # 其他插件可用 ServicesManager 注册 SkillActionProvider。管理员用 /tskill actions 查看动作和缺失参数。
 # /tskill actions export 仅导出当前可用的服务声明，更新插件目录中的 exports/actions.json。

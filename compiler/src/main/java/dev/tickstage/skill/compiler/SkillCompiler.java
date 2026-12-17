@@ -29,7 +29,7 @@ public final class SkillCompiler {
 
     private final Map<String, StatusDefinition> statuses;
     private final Function<String, Action.Fx.Asset> assets;
-    private final Map<String, FragmentLibrary.Fragment> library;
+    private final FragmentLibrary.Catalog library;
 
     public SkillCompiler() {
         this(Map.of());
@@ -40,7 +40,7 @@ public final class SkillCompiler {
     }
 
     public SkillCompiler(Map<String, StatusDefinition> statuses, Function<String, Action.Fx.Asset> assets) {
-        this.library = Map.of();
+        this.library = FragmentLibrary.Catalog.EMPTY;
         this.assets = java.util.Objects.requireNonNull(assets);
         this.statuses = Map.copyOf(statuses);
         this.statuses.forEach((id, definition) -> {
@@ -48,7 +48,7 @@ public final class SkillCompiler {
         });
     }
 
-    private SkillCompiler(SkillCompiler base, Map<String, FragmentLibrary.Fragment> library) {
+    private SkillCompiler(SkillCompiler base, FragmentLibrary.Catalog library) {
         this.statuses = base.statuses;
         this.assets = base.assets;
         this.library = library;
@@ -59,8 +59,8 @@ public final class SkillCompiler {
         return new SkillCompiler(this, new FragmentLibrary(this, directory, validation).load());
     }
 
-    FragmentLibrary.Fragment compileShared(YamlValue effects, FragmentLibrary loader) {
-        var compiler = new ActionCompiler(loader);
+    FragmentLibrary.Fragment compileShared(YamlValue effects, FragmentLibrary loader, Map<String, Formula.Argument> params) {
+        var compiler = new ActionCompiler(loader, params);
         var actions = compiler.actions(effects, Scope.RELEASE);
         return new FragmentLibrary.Fragment(actions, Set.copyOf(compiler.topLevelKeys), compiler.depth, compiler.expanded);
     }
@@ -191,7 +191,9 @@ public final class SkillCompiler {
     /** A fresh compilation owns all local names and the expansion budget. */
     private final class ActionCompiler {
         private final Map<String, Integer> marks;
-        private final Map<String, YamlValue> fragments;
+        private final Map<String, FragmentTemplate> fragments;
+        private Map<String, Formula.Argument> params;
+        private final boolean shared;
         private final List<String> active = new ArrayList<>();
         private final Set<String> checked = new HashSet<>();
         private int expanded;
@@ -200,8 +202,10 @@ public final class SkillCompiler {
         private final Set<String> topLevelKeys;
         private int depth;
 
-        ActionCompiler(FragmentLibrary loader) {
+        ActionCompiler(FragmentLibrary loader, Map<String, Formula.Argument> params) {
             this.loader = loader;
+            this.params = params;
+            shared = true;
             validation = null;
             topLevelKeys = new HashSet<>();
             depth = 1;
@@ -211,42 +215,58 @@ public final class SkillCompiler {
 
         ActionCompiler(YamlValue.Fields root, SkillValidation validation) {
             this.validation = validation;
-            loader = null;
+            loader = new FragmentLibrary(SkillCompiler.this, library, validation);
+            shared = false;
+            params = Map.of();
             topLevelKeys = Set.of();
             marks = TimelineCompiler.marks(root.get("marks"));
             var definitions = root.get("fragments");
-            fragments = definitions == null ? Map.of() : definitions.fields(SkillCompiler::identifier).values();
+            fragments = new LinkedHashMap<>();
+            if (definitions != null) definitions.fields(SkillCompiler::identifier).values().forEach((id, body) ->
+                    fragments.put(id, FragmentTemplate.local(id, body, SkillCompiler.this, validation)));
         }
 
         List<Action> compile(YamlValue release) {
             var result = actions(release, Scope.RELEASE);
             // Unused definitions still need valid syntax and references.
             fragments.forEach((id, body) -> {
-                if (!checked.contains(id)) expand(id, body, Scope.RELEASE);
+                if (!checked.contains(id)) expand(body, body.effects(), body.defaults(), Scope.RELEASE);
             });
             return result;
         }
 
-        private List<Action> expand(String id, YamlValue reference, Scope scope) {
-            var definition = fragments.get(id);
-            if (definition == null) throw reference.error("unknown fragment: " + id);
+        private List<Action> expandLocal(YamlValue reference, Scope scope) {
+            var call = FragmentTemplate.Call.parse(reference);
+            var definition = fragments.get(call.id());
+            if (definition == null) throw reference.error("unknown fragment: " + call.id());
+            var args = definition.bind(call, params, SkillCompiler.this, validation);
+            return expand(definition, reference, args, scope);
+        }
+
+        private List<Action> expand(FragmentTemplate definition, YamlValue reference,
+                                    Map<String, Formula.Argument> args, Scope scope) {
+            String id = definition.id();
             if (active.contains(id)) throw reference.error("fragment cycle: " + String.join(" -> ", active) + " -> " + id);
             if (active.size() >= 16) throw reference.error("fragment call depth exceeds 16");
             active.add(id);
+            var previous = params;
+            params = args;
             try {
                 // Recompile each occurrence in its caller's scope, even after a wider scope accepted it.
-                var result = actions(definition, scope);
-                if (checked.add(id)) FragmentLibrary.validate(definition, "局部片段 " + id, result, validation);
+                var result = actions(definition.effects(), scope);
+                if (checked.add(id) || !definition.defaults().isEmpty())
+                    FragmentLibrary.validate(definition.effects(), "局部片段 " + id, result, validation);
                 return result;
             } finally {
+                params = previous;
                 active.removeLast();
             }
         }
 
-        private List<Action> use(YamlValue reference, Scope scope) {
-            String id = identifier(reference);
-            var fragment = loader == null ? library.get(id) : loader.resolve(id, reference);
-            if (fragment == null) throw reference.error("unknown shared fragment: " + id);
+        private List<Action> expandShared(YamlValue reference, Scope scope) {
+            var call = FragmentTemplate.Call.parse(reference);
+            String id = call.id();
+            var fragment = loader.resolve(call, params);
             for (var key : fragment.topLevelKeys()) {
                 if (!scope.allows(key)) throw reference.error("shared fragment " + id + " cannot use " + key + " here");
             }
@@ -255,9 +275,9 @@ public final class SkillCompiler {
                     if (action instanceof Action.Fx effect) scope.validateFx(effect, reference);
             }
             // Count each use even when the compiled actions are shared by many callers.
-            int path = (loader == null ? active.size() : 1) + fragment.depth();
+            int path = (shared ? 1 : active.size()) + fragment.depth();
             if (path > 16) throw reference.error("fragment call depth exceeds 16");
-            if (loader != null) {
+            if (shared) {
                 depth = Math.max(depth, path);
                 if (scope == Scope.RELEASE) topLevelKeys.addAll(fragment.topLevelKeys());
             }
@@ -273,25 +293,25 @@ public final class SkillCompiler {
             for (var entry : sequence) {
                 var fields = entry.fields(scope::validateAction);
                 var call = fields.get("call");
-                var shared = fields.get("use");
-                if (call != null || shared != null) {
+                var use = fields.get("use");
+                if (call != null || use != null) {
                     if (fields.values().size() != 1) throw entry.error("expected exactly one action");
-                    if (call != null && loader != null) throw call.error("shared fragments cannot call local fragments");
-                    var reference = call != null ? call : shared;
-                    actions.addAll(call != null ? expand(identifier(call), call, scope) : use(shared, scope));
+                    if (call != null && shared) throw call.error("shared fragments cannot call local fragments");
+                    var reference = call != null ? call : use;
+                    actions.addAll(call != null ? expandLocal(call, scope) : expandShared(use, scope));
                     if (actions.size() > limit) throw reference.error("expanded sequence exceeds " + limit + " actions");
                     continue;
                 }
                 // Retain source-level restrictions, including a timeline lowered to only immediate actions.
-                if (loader != null && scope == Scope.RELEASE) topLevelKeys.addAll(fields.values().keySet());
-                if ((loader != null || !active.isEmpty()) && ++expanded > 1024)
+                if (shared && scope == Scope.RELEASE) topLevelKeys.addAll(fields.values().keySet());
+                if ((shared || !active.isEmpty()) && ++expanded > 1024)
                     throw entry.error("fragment expansion exceeds 1024 actions");
                 if (fields.get("if") != null) {
                     var branch = entry.fields("if", "then", "else");
                     var condition = branch.require("if");
                     Condition compiled;
                     try {
-                        compiled = Condition.compile(condition.string());
+                        compiled = Condition.compile(condition.string(), params);
                     } catch (IllegalArgumentException error) {
                         throw condition.error(error.getMessage());
                     }
@@ -313,9 +333,9 @@ public final class SkillCompiler {
                     case "dash" -> motion(body, MotionSpec.Kind.DASH);
                     case "knockback" -> motion(body, MotionSpec.Kind.KNOCKBACK);
                     case "pull" -> motion(body, MotionSpec.Kind.PULL);
-                    case "heal" -> heal(body);
+                    case "heal" -> heal(body, params);
                     case "resource" -> resource(body);
-                    case "extension" -> extension(body);
+                    case "extension" -> extension(body, params);
                     case "status" -> status(body, false);
                     case "removeStatus" -> status(body, true);
                     case "fx" -> {
@@ -425,12 +445,12 @@ public final class SkillCompiler {
         }
 
         private Action.Damage hit(YamlValue body) {
-            if (!body.isMapping()) return new Action.Damage(formula(body), "physical");
+            if (!body.isMapping()) return new Action.Damage(formula(body, params), "physical");
             var fields = body.fields("amount", "type", "lifeSteal", "onDamage");
             var type = fields.get("type");
             var steal = fields.get("lifeSteal");
             var follow = fields.get("onDamage");
-            return new Action.Damage(formula(fields.require("amount")), type == null ? "physical" : identifier(type),
+            return new Action.Damage(formula(fields.require("amount"), params), type == null ? "physical" : identifier(type),
                     steal == null ? 0 : bounded(steal, 1, true),
                     follow == null ? List.of() : actions(follow, Scope.IMMEDIATE));
         }
@@ -531,7 +551,7 @@ public final class SkillCompiler {
         return result;
     }
 
-    private Action.Extension extension(YamlValue body) {
+    private Action.Extension extension(YamlValue body, Map<String, Formula.Argument> params) {
         var fields = body.fields("id", "args", "options");
         var name = fields.require("id");
         String id = identifier(name);
@@ -543,7 +563,7 @@ public final class SkillCompiler {
             throw body.error("expected at most 16 extension arguments and options combined");
         Map<String, Formula> formulas = new LinkedHashMap<>();
         Map<String, String> strings = new LinkedHashMap<>();
-        args.forEach((key, value) -> formulas.put(key, formula(value)));
+        args.forEach((key, value) -> formulas.put(key, formula(value, params)));
         options.forEach((key, value) -> {
             if (args.containsKey(key)) throw value.error("duplicate extension argument and option name");
             String text = value.string();
@@ -596,10 +616,10 @@ public final class SkillCompiler {
         return remove ? new Action.RemoveStatus(id, self) : new Action.Status(definition, stacks, self);
     }
 
-    private Action.Heal heal(YamlValue body) {
-        if (!body.isMapping()) return new Action.Heal(formula(body), true);
+    private Action.Heal heal(YamlValue body, Map<String, Formula.Argument> params) {
+        if (!body.isMapping()) return new Action.Heal(formula(body, params), true);
         var fields = body.fields("amount", "target");
-        return new Action.Heal(formula(fields.require("amount")), self(fields.get("target"), true));
+        return new Action.Heal(formula(fields.require("amount"), params), self(fields.get("target"), true));
     }
 
     static Action.Damage damage(YamlValue body) {
@@ -610,27 +630,47 @@ public final class SkillCompiler {
             amount = damage.require("amount");
             if (damage.get("type") != null) type = identifier(damage.get("type"));
         }
-        return new Action.Damage(formula(amount, false), type);
+        var text = expression(amount);
+        try {
+            return new Action.Damage(Formula.compile(text), type);
+        } catch (IllegalArgumentException invalid) {
+            throw amount.error(invalid.getMessage());
+        }
     }
 
-    private Formula formula(YamlValue amount) {
-        var parsed = formula(amount, true);
+    private static String expression(YamlValue value) {
+        return value.isString() ? value.string() : value.decimal();
+    }
+
+    private Formula formula(YamlValue amount, Map<String, Formula.Argument> params) {
+        var text = expression(amount);
+        Formula parsed;
+        try {
+            parsed = Formula.compileSkill(text, params);
+        } catch (IllegalArgumentException invalid) {
+            throw amount.error(invalid.getMessage());
+        }
         checkStatuses(amount, parsed.statuses());
         return parsed;
+    }
+
+    Formula.Argument argument(YamlValue value, Map<String, Formula.Argument> caller, SkillValidation validation) {
+        var text = expression(value);
+        Formula.Argument argument;
+        try {
+            argument = new Formula.Argument(text, caller);
+            var formula = argument.formula();
+            if (validation != null) validation.checkReferences("片段参数", formula.attributes(), formula.resources());
+        } catch (IllegalArgumentException invalid) {
+            throw value.error(invalid.getMessage());
+        }
+        checkStatuses(value, argument.formula().statuses());
+        return argument;
     }
 
     private void checkStatuses(YamlValue at, Set<String> ids) {
         for (String id : ids) {
             if (!statuses.containsKey(id)) throw at.error("unknown status: " + id);
-        }
-    }
-
-    private static Formula formula(YamlValue amount, boolean skill) {
-        String expression = amount.isString() ? amount.string() : amount.decimal();
-        try {
-            return skill ? Formula.compileSkill(expression) : Formula.compile(expression);
-        } catch (IllegalArgumentException e) {
-            throw amount.error(e.getMessage());
         }
     }
 

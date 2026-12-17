@@ -44,6 +44,47 @@ class FragmentCompilerTest {
         assertEquals(skill.release().get(1), skill.release().getLast());
     }
 
+    @Test void bindsArgumentsInCallerScopeAndRestoresShadowedNames() {
+        var skill = compile("""
+                fragments:
+                  outer:
+                    params: {power: required}
+                    effects:
+                      - call: {id: inner, args: {power: 'param.power * 2'}}
+                      - heal: param.power
+                  inner:
+                    params: {power: required, extra: 1}
+                    effects:
+                      - damage: 'param.power + caster.attack + param.extra'
+                      - extension: {id: demo:mark, args: {amount: '-param.power'}, options: {label: param.power}}
+                release:
+                  - call: {id: outer, args: {power: 'caster.attack + skill.level'}}
+                  - call: {id: outer, args: {power: 5}}
+                """);
+        var actor = java.util.UUID.randomUUID();
+        int[] reads = {0};
+        var hit = assertInstanceOf(Action.Damage.class, skill.release().getFirst());
+        assertEquals(17, hit.amount().number((a, k) -> { reads[0]++; return 4; }, actor, actor, 2));
+        assertEquals(1, reads[0]);
+        var extension = assertInstanceOf(Action.Extension.class, skill.release().get(1));
+        assertEquals(-12, extension.args().get("amount").number((a, k) -> 4, actor, actor, 2));
+        assertEquals("param.power", extension.options().get("label"));
+        assertEquals(6, ((Action.Heal) skill.release().get(2)).amount().number((a, k) -> 4, actor, actor, 2));
+        assertEquals(5, ((Action.Heal) skill.release().getLast()).amount().number((a, k) -> 4, actor, actor, 2));
+    }
+
+    @Test void checksUnusedTemplatesAndArgumentsAtTheirSource() {
+        String prefix = "fragments: {hit: {params: {n: required}, effects: [{damage: param.n}]}}\nrelease: ";
+        rejects(prefix + "[{call: hit}]", "missing required argument n");
+        rejects(prefix + "[{call: {id: hit, args: {other: 1}}}]", "unknown argument other");
+        rejects(prefix + "[{call: {id: hit, args: {n: param.n}}}]", "Unknown parameter param.n");
+        rejects(prefix + "[{call: {id: hit, args: {}}}]", "1..16");
+        rejects(prefix.replace("param.n", "param.m") + "[{damage: 1}]", "Unknown parameter param.m");
+        rejects(prefix.replace("required", "param.n") + "[{damage: 1}]", "Unknown parameter param.n");
+        rejects(prefix.replace("n: required", "Bad: 1") + "[{damage: 1}]", "expected parameter name");
+        rejects(prefix + "[{call: {id: hit, args: {n: 1}}}, {damage: param.n}]", "Unknown parameter param.n");
+    }
+
     @Test void expandsInsideAllEffectLists() {
         var skill = compile("""
                 fragments:

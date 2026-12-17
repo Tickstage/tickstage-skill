@@ -62,7 +62,7 @@ public final class SkillValidation {
         if (status.onFull() != null) checkActions(source, List.of(status.onFull()));
     }
 
-    private void checkReferences(String source, Set<String> attributes, Set<String> balances) {
+    void checkReferences(String source, Set<String> attributes, Set<String> balances) {
         attributes.forEach(key -> checkAttribute(source, key));
         if (resources != null) {
             for (String id : balances)
