@@ -137,6 +137,16 @@ final class PaperCombatWorld implements CombatWorld {
     }
 
     @Override
+    public void heal(UUID source, UUID recipient, double amount) {
+        var caster = living(source);
+        var entity = living(recipient);
+        if (caster == null || entity == null || caster.getWorld() != entity.getWorld()) return;
+        if (!Double.isFinite(amount) || amount > Float.MAX_VALUE || amount <= 0)
+            throw new IllegalArgumentException("治疗超出范围");
+        entity.heal(amount);
+    }
+
+    @Override
     public DamageResult damage(DamageRequest request) {
         var caster = living(request.caster());
         var victim = living(request.target());

@@ -21,8 +21,14 @@ public record StatusDefinition(String id, int durationTicks, int maxStacks, Refr
         Objects.requireNonNull(refresh);
         modifiers = List.copyOf(modifiers);
         if (modifiers.size() > 64) throw new IllegalArgumentException("Expected at most 64 modifiers");
+        if (hasCallbacks(periodic) || hasCallbacks(onFull))
+            throw new IllegalArgumentException("Status damage does not support follow-up actions");
         if (periodic == null ? intervalTicks != 0 : intervalTicks < 1 || intervalTicks > 72000)
             throw new IllegalArgumentException("Expected interval 1..72000 with periodic damage, 0 otherwise");
+    }
+
+    private static boolean hasCallbacks(Action.Damage hit) {
+        return hit != null && (hit.lifeSteal() > 0 || !hit.onDamage().isEmpty());
     }
 
     static void checkStacks(int stacks) {

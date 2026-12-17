@@ -181,6 +181,15 @@ class SkillEngineTest {
         idle();
     }
 
+    @Test void unknownOutcomeCannotTriggerHealingFollowupsOrRetry() {
+        var drain = new Action.Damage(Formula.compile("10"), "magic", 0.3, List.of(FLASH));
+        assertEquals(ACCEPTED, engine.cast(A, B, skill(0, 0, drain)));
+        assertEquals(1, world.hits.size());
+        assertTrue(world.targets.isEmpty());
+        assertTrue(world.errors.isEmpty());
+        idle();
+    }
+
     @Test void zeroDamageDoesNotFireWorldDamageCallback() {
         var damage = new Action.Damage(Formula.compile("0"), "magic");
         engine.cast(A, B, skill(0, 0, damage, FLASH));

@@ -7,11 +7,19 @@ import java.util.List;
 import java.util.Objects;
 
 public sealed interface Action {
-    record Damage(Formula amount, String type) implements Action {
+    record Damage(Formula amount, String type, double lifeSteal, List<Action> onDamage) implements Action {
+        public Damage(Formula amount, String type) { this(amount, type, 0, List.of()); }
+
         public Damage {
             Objects.requireNonNull(amount);
             Skill.checkId(type);
+            if (!(lifeSteal >= 0 && lifeSteal <= 1)) throw new IllegalArgumentException("Invalid life steal");
+            onDamage = onDamage.isEmpty() ? List.of() : immediate(onDamage, false);
         }
+    }
+
+    record Heal(Formula amount, boolean self) implements Action {
+        public Heal { Objects.requireNonNull(amount); }
     }
 
     record Fx(String id) implements Action {
@@ -85,7 +93,7 @@ public sealed interface Action {
         if (copy.isEmpty() || copy.size() > 16) throw new IllegalArgumentException("Expected 1..16 effects");
         for (Action effect : copy) {
             if (launches && effect instanceof Projectile) continue;
-            if (!(effect instanceof Branch || effect instanceof Fx || effect instanceof Damage || effect instanceof Resource || effect instanceof Status || effect instanceof RemoveStatus))
+            if (!(effect instanceof Heal || effect instanceof Branch || effect instanceof Fx || effect instanceof Damage || effect instanceof Resource || effect instanceof Status || effect instanceof RemoveStatus))
                 throw new IllegalArgumentException("Expected an immediate effect");
         }
         return copy;

@@ -95,7 +95,14 @@ final class SkillFiles {
                         throw new IllegalArgumentException(source + " 不支持的特效 " + fx.id());
                     }
                 }
+                case Action.Heal heal -> {
+                    for (String key : heal.amount().attributes()) {
+                        if (!PaperCombatWorld.supports(key))
+                            throw new IllegalArgumentException(source + " 不支持的治疗属性 " + key);
+                    }
+                }
                 case Action.Damage damage -> {
+                    validate(source, damage.onDamage(), resources);
                     if (!damage.type().equals("magic") && !damage.type().equals("physical")) {
                         throw new IllegalArgumentException(source + " 不支持的伤害类型 " + damage.type());
                     }

@@ -41,6 +41,7 @@ public record Skill(String id, String name, double range, int windupTicks, boole
         int steps = 0;
         for (Action action : release) {
             steps += switch (action) {
+                case Action.Damage d -> 1 + steps(d.onDamage(), depth + 1);
                 case Action.Branch b -> 1 + Math.max(steps(b.thenActions(), depth + 1), steps(b.elseActions(), depth + 1));
                 case Action.Area a -> a.limit() * steps(a.effects(), depth + 1);
                 case Action.Repeat r -> r.count() * steps(r.effects(), depth + 1);

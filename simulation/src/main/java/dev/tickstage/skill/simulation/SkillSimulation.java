@@ -193,6 +193,14 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
     }
 
     @Override
+    public void heal(UUID source, UUID recipient, double amount) {
+        if (!active(source) || !active(recipient)) return;
+        if (!Double.isFinite(amount) || amount <= 0) throw new IllegalArgumentException("Invalid healing");
+        Actor entity = actor(recipient);
+        entity.health = Math.min(entity.maxHealth, entity.health + amount);
+    }
+
+    @Override
     public DamageResult damage(DamageRequest request) {
         if (!enemies(request.caster(), request.target()))
             return new DamageResult(DamageResult.Outcome.CANCELLED, 0);

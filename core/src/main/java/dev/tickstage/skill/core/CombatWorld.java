@@ -34,6 +34,11 @@ public interface CombatWorld {
 
     default AreaQuery areas() { throw new UnsupportedOperationException("Missing area queries"); }
 
+    /** Request healing through the host so cancellation and caps remain authoritative. */
+    default void heal(UUID source, UUID recipient, double amount) {
+        throw new UnsupportedOperationException("Missing healing backend");
+    }
+
     void fx(String id, UUID from, UUID target);
 
     default void onError(UUID caster, String skillId, RuntimeException error) {

@@ -75,12 +75,12 @@ public final class SkillCompiler {
         List<Action> actions = new ArrayList<>(sequence.size());
         for (var entry : sequence) {
             var fields = switch (scope) {
-                case RELEASE -> entry.fields("if", "then", "else", "damage", "fx", "status", "removeStatus", "resource",
+                case RELEASE -> entry.fields("if", "then", "else", "damage", "heal", "fx", "status", "removeStatus", "resource",
                         "projectile", "delay", "repeat", "chain", "area", "timeline");
-                case TIMELINE -> entry.fields("if", "then", "else", "damage", "fx", "status",
+                case TIMELINE -> entry.fields("if", "then", "else", "damage", "heal", "fx", "status",
                         "removeStatus", "resource", "projectile", "area");
-                case REPEAT -> entry.fields("if", "then", "else", "damage", "fx", "status", "removeStatus", "resource", "projectile");
-                case IMMEDIATE -> entry.fields("if", "then", "else", "damage", "fx", "status", "removeStatus", "resource");
+                case REPEAT -> entry.fields("if", "then", "else", "damage", "heal", "fx", "status", "removeStatus", "resource", "projectile");
+                case IMMEDIATE -> entry.fields("if", "then", "else", "damage", "heal", "fx", "status", "removeStatus", "resource");
             };
             if (fields.get("if") != null) {
                 var branch = entry.fields("if", "then", "else");
@@ -104,7 +104,8 @@ public final class SkillCompiler {
                 continue;
             }
             actions.add(switch (action.getKey()) {
-                case "damage" -> damage(body);
+                case "damage" -> hit(body);
+                case "heal" -> heal(body);
                 case "resource" -> resource(body);
                 case "status" -> status(body, false);
                 case "removeStatus" -> status(body, true);
@@ -215,6 +216,23 @@ public final class SkillCompiler {
         return remove ? new Action.RemoveStatus(id, self) : new Action.Status(definition, stacks, self);
     }
 
+    private Action.Damage hit(YamlValue body) {
+        if (!body.isMapping()) return damage(body);
+        var fields = body.fields("amount", "type", "lifeSteal", "onDamage");
+        var type = fields.get("type");
+        var steal = fields.get("lifeSteal");
+        var follow = fields.get("onDamage");
+        return new Action.Damage(formula(fields.require("amount")), type == null ? "physical" : identifier(type),
+                steal == null ? 0 : bounded(steal, 1, true),
+                follow == null ? List.of() : actions(follow, Scope.IMMEDIATE));
+    }
+
+    private static Action.Heal heal(YamlValue body) {
+        if (!body.isMapping()) return new Action.Heal(formula(body), true);
+        var fields = body.fields("amount", "target");
+        return new Action.Heal(formula(fields.require("amount")), self(fields.get("target"), true));
+    }
+
     static Action.Damage damage(YamlValue body) {
         String type = "physical";
         YamlValue amount = body;
@@ -223,9 +241,13 @@ public final class SkillCompiler {
             amount = damage.require("amount");
             if (damage.get("type") != null) type = identifier(damage.get("type"));
         }
+        return new Action.Damage(formula(amount), type);
+    }
+
+    private static Formula formula(YamlValue amount) {
         String expression = amount.isString() ? amount.string() : amount.decimal();
         try {
-            return new Action.Damage(Formula.compile(expression), type);
+            return Formula.compile(expression);
         } catch (IllegalArgumentException e) {
             throw amount.error(e.getMessage());
         }

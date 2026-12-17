@@ -392,7 +392,20 @@ public final class SkillEngine implements AutoCloseable {
                 double amount = hit.amount().evaluateWith(readAttribute, caster, target);
                 if (amount <= 0 || closed || !world.active(caster) || !world.active(target)) return;
                 if (parent != null && !parent.running()) return;
-                damage.apply(new DamageRequest(caster, target, id, amount, hit.type()));
+                var result = damage.apply(new DamageRequest(caster, target, id, amount, hit.type()));
+                if (result.outcome() != DamageResult.Outcome.APPLIED || result.healthLost() <= 0) return;
+                if (closed || !world.active(caster) || parent != null && !parent.running()) return;
+                if (hit.lifeSteal() > 0) world.heal(caster, caster, result.healthLost() * hit.lifeSteal());
+                for (var effect : hit.onDamage()) {
+                    if (closed || !world.active(caster) || !world.active(target)) break;
+                    if (parent != null && !parent.running()) break;
+                    immediate(effect, caster, from, target, id, parent);
+                }
+            }
+            case Action.Heal heal -> {
+                double amount = heal.amount().evaluateWith(readAttribute, caster, target);
+                if (amount > 0 && !closed && (parent == null || parent.running()))
+                    world.heal(caster, heal.self() ? caster : target, amount);
             }
             case Action.Resource resource -> resources.add(resource.self() ? caster : target,
                     resource.id(), resource.delta(), now);
