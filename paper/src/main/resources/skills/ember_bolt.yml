@@ -1,0 +1,13 @@
+id: ember_bolt
+name: 火矢
+maxLevel: 10
+target: {range: 24}
+cooldown: 1s
+cost: {mana: 8}
+release:
+  - projectile:
+      speed: 32
+      range: 26
+      radius: 0.2
+      onHit:
+        - use: fire:ember_hit

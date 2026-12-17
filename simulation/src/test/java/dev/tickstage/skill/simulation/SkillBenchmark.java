@@ -96,6 +96,8 @@ public final class SkillBenchmark {
             if (definitions.put(status.id(), status) != null) throw new IllegalArgumentException("Duplicate status " + status.id());
         }
         var compiler = new SkillCompiler(definitions);
+        var fragments = skills.resolveSibling("fragments");
+        if (Files.isDirectory(fragments)) compiler = compiler.withLibrary(fragments, null);
         var registry = new HashMap<String, Skill>();
         for (var file : files(skills)) {
             var skill = compiler.compile(file.toString(), Files.readString(file));

@@ -1,0 +1,5 @@
+# 火矢与焰浪共用灼烧效果，法术等级取自本次施法。
+id: fire:ember_hit
+effects:
+  - damage: {type: magic, amount: "2 + skill.level"}
+  - status: ember

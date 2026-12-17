@@ -35,7 +35,7 @@ class BundledSkillsTest {
                 assertNull(statuses.put(status.id(), status));
             }
         }
-        var compiler = new SkillCompiler(statuses);
+        var compiler = new SkillCompiler(statuses).withLibrary(resource("fragments"), null);
         var skills = new HashMap<String, Skill>();
         try (var paths = Files.list(resource("skills"))) {
             for (var file : paths.toList()) {
@@ -63,6 +63,26 @@ class BundledSkillsTest {
             assertEquals(0, sim.engine().activeProjectiles());
             assertEquals(0, sim.engine().activeZones());
             assertEquals(0, sim.engine().pendingTasks());
+        }
+    }
+
+    @Test void bothFireSkillsApplyTheSameStackingMark() throws Exception {
+        var registry = new HashMap<String, Skill>();
+        skills().forEach(skill -> registry.put(skill.id(), skill));
+        var resources = new ResourceCompiler().compile("resources.yml", Files.readString(resource("resources.yml")));
+        try (var sim = new SkillSimulation(resources)) {
+            var actor = sim.spawn("blue", 20, 0, 0, 0);
+            var target = sim.spawn("red", 100, 5, 0, 0);
+            var engine = sim.engine();
+            assertEquals(CastResult.ACCEPTED, engine.cast(actor, target, registry.get("ember_bolt")));
+            sim.advance(10);
+            assertEquals(1, engine.stacks(actor, target, "ember"));
+            assertEquals(CastResult.ACCEPTED, engine.cast(actor, null, registry.get("ember_wave")));
+            assertEquals(2, engine.stacks(actor, target, "ember"));
+            assertEquals(CastResult.ACCEPTED, engine.cast(actor, target, registry.get("ember_mark")));
+            assertEquals(3, engine.stacks(actor, target, "ember"));
+            assertEquals(4, sim.hits().getLast().request().amount());
+            assertTrue(sim.errors().isEmpty());
         }
     }
 

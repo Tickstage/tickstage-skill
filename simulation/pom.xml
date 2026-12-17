@@ -25,6 +25,7 @@
         <directory>${project.basedir}/../paper/src/main/resources</directory>
         <includes>
           <include>skills/*.yml</include>
+          <include>fragments/*.yml</include>
           <include>combos/*.yml</include>
           <include>statuses/*.yml</include>
           <include>resources.yml</include>

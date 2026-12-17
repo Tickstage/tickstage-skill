@@ -1,0 +1,14 @@
+id: ember_wave
+name: 焰浪
+maxLevel: 10
+target: self
+cooldown: 5s
+cost: {mana: 18}
+release:
+  - area:
+      shape: cylinder
+      radius: 6
+      height: 4
+      limit: 8
+      effects:
+        - use: fire:ember_hit
