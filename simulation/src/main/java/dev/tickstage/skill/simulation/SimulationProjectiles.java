@@ -27,6 +27,7 @@ public final class SimulationProjectiles implements ProjectileWorld {
 
     public void addObstacle(Aabb box) { obstacles.add(Objects.requireNonNull(box)); }
     public void clearObstacles() { obstacles.clear(); }
+    int trailCount() { return trails.size(); }
     public List<Trail> trails() { return List.copyOf(trails); }
 
     /** Only the nearest collision counts. Hitting a wall cannot select terrain behind it. */

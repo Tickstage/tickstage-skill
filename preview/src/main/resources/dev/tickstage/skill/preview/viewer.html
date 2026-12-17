@@ -1,0 +1,824 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>技能回放 · Tickstage</title>
+<style>
+:root {
+  color-scheme: dark;
+  --bg:#080f1a; --surface:#0e1928; --line:#243346; --deep:#0a1421;
+  --ink:#eef5ff; --muted:#95a8c1; --cyan:#45e1de; --red:#ff8178; --green:#76e4a2; --gold:#ffc361; --purple:#ba9fff;
+  --mono:ui-monospace,"SFMono-Regular",Consolas,"Liberation Mono",monospace;
+}
+*{box-sizing:border-box}
+body {margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,"PingFang SC","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+button,select{color:inherit;background:transparent;font:inherit;cursor:pointer;line-height:1.3}
+button{border:none;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:7px}
+button:disabled{opacity:.34;cursor:default}
+button:hover:enabled,select:hover{background-color:#23354b;color:white}
+button:focus-visible,select:focus-visible,canvas:focus-visible{outline:2px solid var(--gold);outline-offset:-2px}
+svg{display:block;width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+h1,h2,p,dl,dd{margin:0}
+h2{font-size:14px;font-weight:650;letter-spacing:.03em;display:flex;align-items:center;gap:8px}
+[hidden]{display:none!important}
+.wrap{width:min(100%,1680px);margin:auto;padding-inline:clamp(16px,2.6vw,44px)}
+.row{display:flex;align-items:center;gap:10px}
+.between{justify-content:space-between}
+.dim{color:var(--muted)}
+.mono{font-family:var(--mono)}
+.clip{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+header{border-bottom:1px solid #1d2b3c;background:#0b1421}
+header>.wrap{height:58px}
+.brand{font-size:18px;font-weight:680;letter-spacing:-.45px}
+.brand svg{width:30px;height:30px;stroke:none}
+.brand small{border-left:1px solid #344358;margin-left:7px;padding-left:17px;font-size:14px;font-weight:500;letter-spacing:.04em;color:#bdcce0}
+#keys{font-size:13px;color:#b9c8dc}
+#keys svg{width:19px;height:19px}
+.local{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:8px;margin-right:9px}
+.local:before{content:"";height:6px;width:6px;border-radius:50%;background:var(--cyan);box-shadow:0 0 8px #45e1de55}
+.summary{min-height:100px;padding-block:16px;gap:22px}
+.skill{min-width:0}
+.title{gap:12px;min-width:0}
+h1{font-size:clamp(21px,2vw,29px);line-height:1.3;letter-spacing:.02em}
+.level{flex-shrink:0;font:600 12px var(--mono);padding:4px 7px;border:1px solid #22505f;border-radius:5px;background:#0d2a36;color:var(--cyan)}
+#skillId{font-size:13px;color:#92a9c4;display:block;margin-top:6px}
+.totals{display:flex;gap:clamp(18px,3.8vw,66px);flex-shrink:0;padding-right:10px}
+.totals dt{font-size:12px;color:var(--muted);gap:6px}
+.totals svg{width:15px;height:15px}
+.totals dd{margin-top:4px;font:600 clamp(19px,1.8vw,25px)/1.1 var(--mono)}
+.red{color:var(--red)}.green{color:var(--green)}.cyan{color:var(--cyan)}
+#notes{background:#2d251b;border:1px solid #725233;color:#ffd58b;border-radius:9px;padding:10px 15px;font-size:13px;margin-bottom:14px}
+summary{cursor:pointer}
+#notes p{margin-top:6px;word-break:break-word}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) clamp(320px,26vw,395px);gap:16px;height:clamp(566px,calc(100dvh - 180px),1060px);margin-bottom:20px}
+.panel{border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--surface)}
+.left{min-width:0;display:grid;grid-template-rows:minmax(0,1fr) auto;gap:14px}
+.stage{position:relative;background:#091321;isolation:isolate}
+#field{position:absolute;inset:0;cursor:grab;touch-action:none}
+#field.drag{cursor:grabbing}
+canvas{display:block;width:100%;height:100%}
+.hud{position:absolute;inset:14px 15px auto;pointer-events:none}
+.tools,.legend,.phase,#inspect{border:1px solid #2a4057;border-radius:8px;background:#0a1627ef}
+.tools{gap:1px;padding:2px;pointer-events:auto}
+.tools button{height:30px;width:32px;color:#c4d2e5}
+.tools svg{width:16px;height:16px}
+#zoom{font:12px var(--mono);min-width:43px;text-align:center;color:#c8d6ea}
+.phase{padding:7px 11px;font-size:12px;gap:9px}
+#phase{font-weight:650;color:var(--cyan)}
+#phaseTime{font:12px var(--mono);color:var(--muted);border-left:1px solid #384b62;padding-left:9px}
+.legend{position:absolute;left:15px;bottom:14px;padding:7px 11px;gap:15px;font-size:12px;color:#c2d2e5;pointer-events:none}
+.legend span{display:flex;align-items:center;gap:6px}
+.legend i{width:8px;height:8px;background:currentColor;display:block}
+.legend .cyan{transform:rotate(45deg)}
+.legend .green{border-radius:2px}
+.legend .red{border-radius:50%}
+#inspect{position:absolute;left:15px;top:62px;padding:10px 14px 11px;box-shadow:0 8px 20px #0003;max-width:calc(100% - 30px)}
+#inspect p{white-space:pre-wrap;font:12px/1.75 var(--mono);color:#c1cfe0;margin-top:4px;word-break:break-word}
+#inspect button{margin:-5px -8px -5px 10px}
+.timeline{padding:12px 16px 10px}
+.controls{gap:14px}
+.transport{gap:4px}
+.transport button{color:#c3d3e7;width:32px;height:34px}
+.transport #play{background:var(--gold);color:#17212d;width:36px;height:36px;border-radius:50%}
+#play:hover{background:#ffdb9c}
+#play svg{fill:currentColor;stroke:none}
+.time{font:13px var(--mono);white-space:nowrap;gap:6px}
+#now{font-weight:700;color:var(--gold)}
+#seconds{margin-left:8px;color:var(--muted)}
+#rates{gap:2px;background:var(--deep);padding:3px;border:1px solid #213247;border-radius:8px;margin-left:auto}
+#rates button{font:12px var(--mono);color:var(--muted);padding:6px 9px}
+#rates [aria-pressed=true]{background:#273a52;color:#fff}
+#ruler{height:88px;cursor:ew-resize;touch-action:none;margin-top:5px}
+.right{min-width:0;min-height:0;display:flex;flex-direction:column;gap:14px}
+.state{padding:15px 16px;flex:none;max-height:54%;overflow:auto}
+.state h2 svg,.events h2 svg{color:#8ca6c6;width:16px}
+#mode,#count{font-size:12px;color:var(--muted)}
+.info,.metrics{display:grid;gap:10px;margin-top:13px}
+.info{grid-template-columns:repeat(3,1fr);border-bottom:1px solid var(--line);padding-bottom:13px}
+.metrics{grid-template-columns:repeat(3,1fr);row-gap:11px}
+.state dt{font-size:12px;color:var(--muted);margin-bottom:3px}
+.state dd{font-size:14px;font-weight:550}
+#resources:not(:empty){margin-top:13px;padding-top:11px;border-top:1px solid var(--line);display:grid;gap:8px}
+.resource{font-size:13px;color:#acc1d8;display:flex;align-items:center;gap:7px}
+.resource svg{width:14px;color:var(--cyan)}
+.resource strong{font:600 14px var(--mono);color:var(--cyan);margin-left:auto}
+.events{flex:1;display:flex;flex-direction:column;min-height:0}
+.events .head{padding:12px 15px;border-bottom:1px solid var(--line);flex-shrink:0}
+#count{background:#1d2b3f;border-radius:5px;padding:2px 6px;font-family:var(--mono);font-weight:400}
+select{border:1px solid #314259;border-radius:6px;background:#101e30;font-size:12px;padding:5px 7px;color:#b6c8dd}
+#events{overflow:auto;overscroll-behavior:contain;flex:1}
+*{scrollbar-width:thin;scrollbar-color:#324963 transparent}
+.event{width:100%;display:grid;grid-template-columns:36px 26px minmax(0,1fr) auto;gap:10px;border-radius:0;text-align:left;padding:10px 14px;border-left:3px solid transparent;border-bottom:1px solid #1c2a3d}
+.event.current{background:#223143;border-left-color:var(--gold)}
+.event .stamp{font:12px var(--mono);color:var(--muted)}
+.event.current .stamp{color:var(--gold)}
+.icon{border-radius:6px;color:var(--tint);background:color-mix(in srgb,var(--tint) 11%,transparent);width:26px;height:26px;display:grid;place-items:center}
+.icon svg{width:15px}
+.event b{font-size:13px;font-weight:550}
+.event small{color:var(--muted);font-size:12px;display:block;margin-top:3px}
+.value{font:600 13px var(--mono);color:var(--tint)}
+#empty{text-align:center;padding:24px;color:var(--muted);font-size:13px}
+dialog{background:#101d2e;border:1px solid #314760;color:var(--ink);border-radius:14px;padding:20px;width:min(420px,90vw)}
+dialog::backdrop{background:#020813ad}
+dialog .row{padding-block:8px}
+dialog p{margin-top:12px;color:var(--muted);font-size:13px}
+kbd{font:12px var(--mono);background:#22344c;padding:4px 8px;border:1px solid #394c64;border-radius:5px}
+@media(max-width:970px){
+ .layout{grid-template-columns:1fr;height:auto}
+ .left{grid-template-rows:clamp(365px,52dvh,650px) auto}
+ .right{display:grid;grid-template-columns:1fr 1.2fr;align-items:start}
+ .state{max-height:none}.events{height:340px}
+}
+@media(max-width:680px){
+ .wrap{padding-inline:12px}.layout,.left,.right{gap:10px}
+ header>.wrap{height:48px}.brand{font-size:16px;gap:6px}.brand small{margin-left:4px;padding-left:10px;font-size:12px}
+ .brand svg{width:25px;height:25px}.local,#keys span{display:none}
+ .summary{align-items:flex-start;flex-direction:column;gap:12px;padding:12px 3px}
+ .skill{max-width:100%}#skillId{margin-top:3px;font-size:12px}
+ .totals{width:100%;justify-content:space-between;padding:0;gap:5px}.totals dd{font-size:18px}
+ .right{grid-template-columns:1fr}.events{height:380px}
+ .hud{inset:9px 9px auto}.legend{left:9px;bottom:9px;gap:10px;padding:5px 8px}
+ .tools button{width:29px}.phase{padding:6px 9px}#phaseTime{display:none}
+ .timeline{padding:10px}.controls{gap:6px;flex-wrap:wrap}
+ .time{font-size:12px;margin-left:auto}.transport{gap:1px}#seconds{margin-left:4px}
+ #rates{order:3;width:100%;gap:4px}#rates button{flex:1;padding:5px}
+ #ruler{height:82px}.event{padding-block:12px}
+}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<svg aria-hidden="true" style="position:absolute;width:0;height:0" xmlns="http://www.w3.org/2000/svg">
+ <symbol id="cross" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 2v5m0 10v5M2 12h5m10 0h5"/></symbol>
+ <symbol id="heart" viewBox="0 0 24 24"><path d="M12 21 3.7 13a6 6 0 0 1 8.3-8 6 6 0 0 1 8.3 8Z"/><path d="M9 11h6m-3-3v6"/></symbol>
+ <symbol id="bolt" viewBox="0 0 24 24"><path d="M14 2 4 14h7l-1 8L20 10h-7Z"/></symbol>
+ <symbol id="sword" viewBox="0 0 24 24"><path d="m3 21 5-5m-3-3 6 6m-4-4 9-11 5-1-1 5-11 9"/></symbol>
+ <symbol id="spark" viewBox="0 0 24 24"><path d="m10 4 2.3 6.7L19 13l-6.7 2.3L10 22l-2.3-6.7L1 13l6.7-2.3ZM19 2v6m-3-3h6"/></symbol>
+ <symbol id="arrow" viewBox="0 0 24 24"><path d="m3 21 17-17M9 4l11-1-1 11M3 14l5-5m2 12 5-5"/></symbol>
+ <symbol id="ring" viewBox="0 0 24 24"><ellipse cx="12" cy="13" rx="10" ry="6"/><ellipse cx="12" cy="13" rx="5" ry="2"/></symbol>
+ <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+ <symbol id="drop" viewBox="0 0 24 24"><path d="M12 2 6 11a7 7 0 1 0 12 0Z"/></symbol>
+ <symbol id="pulse" viewBox="0 0 24 24"><path d="M2 12h5l3-9 4 18 3-9h5"/></symbol>
+ <symbol id="list" viewBox="0 0 24 24"><path d="M8 5h13M8 12h13M8 19h13M3 5h.1M3 12h.1M3 19h.1"/></symbol>
+ <symbol id="start" viewBox="0 0 24 24"><path d="M6 3.5 21 12 6 20.5Z"/></symbol>
+ <symbol id="pause" viewBox="0 0 24 24"><path d="M5 4h5v16H5zm9 0h5v16h-5z"/></symbol>
+ <symbol id="step" viewBox="0 0 24 24"><path d="M5 5v14l10-7ZM19 5v14"/></symbol>
+ <symbol id="again" viewBox="0 0 24 24"><path d="M4 5v6h6M4 11a8 8 0 1 1 1.5 6"/></symbol>
+ <symbol id="fit" viewBox="0 0 24 24"><path d="M3 9V4h5m8 0h5v5M3 15v5h5m8 0h5v-5"/><circle cx="12" cy="12" r="2"/></symbol>
+</svg>
+<header><div class="wrap row between">
+ <div class="row brand">
+  <svg viewBox="0 0 32 32" aria-hidden="true"><path fill="#39ded9" d="M1 5h29l-4 6H5zm6 9h8l-4 12-5-7z"/><path fill="#6caaff" d="M18 14h7l-9 14h-4z"/></svg>
+  Tickstage<small>技能回放</small>
+ </div>
+ <div class="row"><span class="local">离线模拟 · 20 刻 / 秒</span>
+ <button id="keys" title="快捷键和操作说明" aria-label="快捷键和操作说明">
+  <svg viewBox="0 0 24 24"><rect x="1" y="5" width="22" height="14" rx="2"/><path d="M5 9h.1m3.4 0h.1m3.4 0h.1m3.4 0h.1M19 9h.1M5 12h.1m3.4 0h.1m3.4 0h.1m3.4 0h.1m3.4 0h.1M8 15h8"/></svg>
+  <span>快捷键</span>
+ </button></div>
+</div></header>
+<main class="wrap">
+ <section class="summary row between" aria-label="技能与整段回放统计">
+  <div class="skill">
+   <div class="title row"><h1 class="clip" id="name">载入回放</h1><span class="level" id="level"></span></div>
+   <span class="mono clip" id="skillId"></span>
+  </div>
+  <dl class="totals">
+   <div><dt class="row"><svg class="cyan"><use href="#cross"/></svg>命中次数</dt><dd id="hits"></dd></div>
+   <div><dt class="row"><svg class="red"><use href="#sword"/></svg>实际伤害</dt><dd class="red" id="dealt"></dd></div>
+   <div><dt class="row"><svg class="green"><use href="#heart"/></svg>有效治疗</dt><dd class="green" id="restored"></dd></div>
+  </dl>
+ </section>
+ <details id="notes" hidden><summary></summary></details>
+ <div class="layout" id="layout">
+  <div class="left">
+   <section class="stage panel" aria-label="俯视战斗场地">
+    <canvas id="field" aria-label="战斗场地，可拖动、缩放并点选角色查看详情"></canvas>
+    <div class="row between hud">
+     <div class="phase row"><span id="phase"></span><span id="phaseTime"></span></div>
+     <div class="tools row">
+      <button id="minus" title="缩小" aria-label="缩小"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+      <span id="zoom">100%</span>
+      <button id="plus" title="放大" aria-label="放大"><svg viewBox="0 0 24 24"><path d="M5 12h14m-7-7v14"/></svg></button>
+      <button id="fitView" title="适应全场（F）" aria-label="适应全场"><svg><use href="#fit"/></svg></button>
+     </div>
+    </div>
+    <div class="row legend"><span><i class="cyan"></i>施法者</span><span id="party"><i class="green"></i>队友</span><span><i class="red"></i>敌人</span></div>
+    <span hidden id="studioNote" style="position:absolute;top:55px;right:15px;font-size:11px;color:var(--purple)">Studio · 仅示意锚点与指令</span>
+    <div id="inspect" hidden><div class="row between"><b id="selected"></b><button id="dismiss" aria-label="关闭角色详情"><svg><use href="#close"/></svg></button></div><p id="coords"></p></div>
+   </section>
+   <section class="panel timeline" aria-label="回放控制">
+    <div class="row controls">
+     <div class="transport row">
+      <button id="replay" title="从头重播（R）" aria-label="从头重播"><svg><use href="#again"/></svg></button>
+      <button id="prev" title="上一刻（←）" aria-label="上一刻"><svg style="transform:rotate(180deg)"><use href="#step"/></svg></button>
+      <button id="play" title="播放（空格）" aria-label="播放"><svg><use href="#start"/></svg></button>
+      <button id="next" title="下一刻（→）" aria-label="下一刻"><svg><use href="#step"/></svg></button>
+     </div>
+     <div class="time row"><span id="now"></span><span class="dim">/</span><span id="end"></span>刻<span id="seconds"></span></div>
+     <div class="row" id="rates" aria-label="播放速度">
+      <button data-rate="0.25">0.25×</button><button data-rate="0.5">0.5×</button>
+      <button data-rate="1" aria-pressed="true">1×</button><button data-rate="2">2×</button>
+     </div>
+    </div>
+    <canvas id="ruler" role="slider" tabindex="0" aria-label="回放时间轴" aria-valuemin="0"></canvas>
+   </section>
+  </div>
+  <aside class="right">
+   <section class="panel state">
+    <div class="row between"><h2><svg><use href="#pulse"/></svg>技能状态</h2><span id="mode"></span></div>
+    <dl class="info" id="info"></dl><dl class="metrics" id="metrics"></dl>
+    <div id="resources"></div>
+   </section>
+   <section class="panel events">
+    <div class="row between head">
+     <h2><svg><use href="#list"/></svg>事件记录<span id="count"></span></h2>
+     <select id="filter" aria-label="筛选事件">
+      <option value="all">全部事件</option><option value="impact">伤害与治疗</option>
+      <option value="visual">范围与特效</option><option value="trail">投射轨迹</option><option value="action">施法过程</option>
+     </select>
+    </div>
+    <div id="events" tabindex="0" aria-label="点击事件跳转时间轴"></div>
+    <div id="empty" hidden>没有匹配的事件</div>
+   </section>
+  </aside>
+ </div>
+</main>
+<dialog id="help">
+ <div class="row between"><h2>回放操作</h2><button aria-label="关闭" id="closeHelp"><svg><use href="#close"/></svg></button></div>
+ <div class="row between">播放或暂停 <kbd>Space</kbd></div>
+ <div class="row between">前后移动一刻 <kbd>← / →</kbd></div>
+ <div class="row between">前后移动一秒 <kbd>Shift + ← / →</kbd></div>
+ <div class="row between">跳转首尾 <kbd>Home / End</kbd></div>
+ <div class="row between">从头重播 <kbd>R</kbd></div>
+ <div class="row between">适应全场 <kbd>F</kbd></div>
+ <p>每秒 20 刻。拖动时间轴或点选事件定位，滚轮缩放场地，拖动平移。点选角色查看生命值与三维坐标。</p>
+ <p id="settlement"></p>
+ <p>场地按 X、Z 轴俯视。标记表示模拟中的位置和事件，Studio 指令只显示触发提示。</p>
+</dialog>
+<script type="application/json" id="trace">__TICKSTAGE_TRACE__</script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+function node(tag, text, css) {
+  const el = document.createElement(tag);
+  if (text != null) el.textContent = text;
+  if (css) el.className = css;
+  return el;
+}
+function icon(name) {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg"), use = document.createElementNS(ns, "use");
+  use.setAttribute("href", "#" + name);
+  svg.append(use);
+  return svg;
+}
+function warn(messages) {
+  $("notes").hidden = !messages.length;
+  $("notes").querySelector("summary").textContent = "模拟提示（" + messages.length + "）";
+  for (const message of messages) $("notes").append(node("p", message));
+}
+try {
+  const data = JSON.parse($("trace").textContent);
+  if (data.schema !== "tickstage-skill-preview/v1" || !data.frames?.length) throw new Error("格式或版本不受支持");
+  viewer(data);
+} catch (error) {
+  $("layout").hidden = true;
+  $("name").textContent = "无法打开回放";
+  warn([error.message]); $("notes").open = true;
+}
+function viewer({skill, ticks, mode, frames, events, warnings}) {
+  const aqua="#45e1de", red="#ff8178", green="#76e4a2", gold="#ffc361", violet="#ba9fff", steel="#91a9c7";
+  const phases={windup:"前摇",charge:"蓄力",release:"释放",recovery:"后摇",idle:"空闲"};
+  const targets={enemy:"敌方单体",self:"自身",point:"地面定点",aim:"准星方向",ally:"队友单体"};
+  const kinds={
+    cast:["开始施法","action","start",aqua],release:["技能释放","action","bolt",gold],
+    interrupt:["施法中断","action","close",red],hit:["命中","impact","sword",red],
+    heal:["治疗","impact","heart",green],trail:["投射轨迹","trail","arrow",aqua],
+    boundary:["区域边界","visual","ring","#76adff"],fx:["特效","visual","spark",violet],
+    studio:["Studio","visual","spark",violet]
+  };
+  const ops={play:"播放",start:"开始",stop:"停止",particle:"粒子",sound:"声音",spawn:"生成",
+    transform:"变换",model:"模型",despawn:"移除"};
+  const pretty = new Intl.NumberFormat("zh-CN",{maximumFractionDigits:2});
+  const fmt = n => Number.isFinite(n) ? pretty.format(n) : "—";
+  const duration = n => n ? fmt(n / 20)+" 秒" : "无";
+  const at = (obj,key) => Object.hasOwn(obj,key) ? obj[key] : key;
+  const actorName = id => id==="caster" ? "施法者" : (id||"").replace(/^enemy/,"敌人 ").replace(/^ally/,"队友 ");
+  const color = a => a.id==="caster" ? aqua : a.team==="party" ? green : red;
+  const clamp = (v,min,max) => Math.min(max,Math.max(min,v));
+  const rows=Array.from({length:ticks+1},()=>[]);
+  for (const e of events) rows[e.tick].push(e);
+  const hits=events.filter(e=>e.type==="hit");
+  const total=list=>fmt(list.reduce((sum,e)=>sum+(e.actual??0),0));
+  const title=skill.name||skill.id;
+  document.title=title+" · Tickstage 技能回放";
+  $("name").textContent=title; $("name").title=title;
+  $("level").textContent="Lv. "+skill.level;
+  $("skillId").textContent=skill.id; $("skillId").title=skill.id;
+  $("hits").textContent=hits.length;
+  $("dealt").textContent=total(hits);
+  $("restored").textContent=total(events.filter(e=>e.type==="heal"));
+  $("mode").textContent=mode==="internal"?"内置结算":"直接扣血";
+  $("settlement").textContent=mode==="internal"?"内置结算使用技能引擎的护甲和暴击规则，未触发第三方伤害事件。"
+    :"直接扣血模式按技能公式结算，不模拟护甲减免、原版事件、受伤无敌帧或第三方伤害事件。";
+  $("end").textContent=ticks;
+  $("ruler").setAttribute("aria-valuemax",ticks);
+  $("party").hidden=!frames.some(f=>f.actors.some(a=>a.team==="party" && a.id!=="caster"));
+  $("studioNote").hidden=!events.some(e=>e.type==="studio");
+  warn(warnings||[]);
+  function stat(group,label,text) {
+    const item=node("div"), value=node("dd",text);
+    item.append(node("dt",label),value); $(group).append(item);
+    return value;
+  }
+  stat("info","目标",at(targets,skill.target));
+  stat("info","前摇",duration(skill.windup));
+  stat("info","冷却",duration(skill.cooldown));
+  if(skill.chargeMax) stat("info","蓄力区间",fmt(skill.chargeMin)+"–"+fmt(skill.chargeMax)+" 刻");
+  if(skill.recovery) stat("info","后摇",duration(skill.recovery));
+  const labels={cooldown:"冷却剩余",recovery:"后摇剩余",...(skill.chargeMax?{charge:"已蓄力"}:{hp:"自身生命"}),
+    projectiles:"投射物",zones:"持续区域",statuses:"状态数"};
+  const counters=Object.entries(labels).map(([key,label])=>[key,stat("metrics",label)]);
+  const resources=new Map();
+  for(const frame of frames) for(const id of Object.keys(frame.resources)) if(!resources.has(id)){
+    const line=node("div",null,"resource"), label=node("span",id==="mana"?"法力":id,"clip");
+    label.title=id;
+    const value=node("strong");
+    line.append(icon("drop"),label,value); $("resources").append(line);
+    resources.set(id,value);
+  }
+  const keyframe = events.find(e=>e.actual>0 && (e.type==="hit"||e.type==="heal"))
+    ?? events.find(e=>["boundary","studio","fx"].includes(e.type))
+    ?? events.find(e=>e.type==="trail"||e.type==="release");
+  let tick=keyframe?.tick??0;
+  if(!keyframe || keyframe.type==="release"){
+    const caster=f=>f.actors.find(a=>a.id==="caster");
+    const motion=frames.findLast((frame,i)=>{
+      if(i===0)return false;
+      const a=caster(frame),b=caster(frames[i-1]);
+      return a && b && (a.x!==b.x || a.z!==b.z);
+    });
+    if(motion)tick=motion.tick;
+  }
+  let playing=false, speed=1, selected=null, chosen=null;
+  const field=$("field"), ruler=$("ruler");
+  function surface(canvas) {
+    const w=canvas.clientWidth,h=canvas.clientHeight,d=Math.min(devicePixelRatio||1,3);
+    if (canvas.width!==Math.round(w*d)||canvas.height!==Math.round(h*d)) {
+      canvas.width=Math.round(w*d); canvas.height=Math.round(h*d);
+    }
+    const c=canvas.getContext("2d");
+    c.setTransform(d,0,0,d,0,0); c.clearRect(0,0,w,h);
+    return {c,w,h};
+  }
+  function line(c,x,y,u,v,ink,width=1) {
+    c.strokeStyle=ink; c.lineWidth=width; c.beginPath(); c.moveTo(x,y); c.lineTo(u,v); c.stroke();
+  }
+  function circle(c,x,y,r,fill,stroke,width=1) {
+    c.beginPath(); c.arc(x,y,r,0,Math.PI*2);
+    if(fill){c.fillStyle=fill;c.fill()}
+    if(stroke){c.lineWidth=width;c.strokeStyle=stroke;c.stroke()}
+  }
+  function text(c,label,x,y,ink,size=12,align="center",bold=false) {
+    c.textAlign=align; c.textBaseline="middle"; c.font=(bold?"600 ":"")+size+"px system-ui,sans-serif";
+    c.fillStyle=ink; c.fillText(label,x,y);
+  }
+  let x0=Infinity,x1=-Infinity,z0=Infinity,z1=-Infinity;
+  function include(x,z,r=0) {
+    if(!Number.isFinite(x)||!Number.isFinite(z))return;
+    x0=Math.min(x0,x-r);x1=Math.max(x1,x+r);z0=Math.min(z0,z-r);z1=Math.max(z1,z+r);
+  }
+  for (const f of frames) for(const a of f.actors) include(a.x,a.z);
+  for (const e of events) {
+    if(e.type==="trail")continue;
+    if(e.type==="boundary"&&e.id==="box"){
+      include(e.x-e.width/2,e.z-e.depth/2);include(e.x+e.width/2,e.z+e.depth/2);
+    } else include(e.x,e.z,e.radius);
+  }
+  if(!Number.isFinite(x0)) include(0,0);
+  const arena=[x0,x1,z0,z1];
+  let zoom=1, dx=0, dy=0, points=[];
+  function coords(p) {return [p.x,p.y,p.z].map(fmt).join("  ")}
+  function stage(){
+    const {c,w,h}=surface(field);
+    if(!w||!h)return;
+    // Include visible segments, not future misses far beyond the combatants.
+    [x0,x1,z0,z1]=arena;
+    for(let i=Math.max(0,tick-12);i<=tick;i++)for(const e of rows[i]){
+      if(e.type==="trail"){include(e.x,e.z);include(e.endX,e.endZ)}
+    }
+    const midX=(x0+x1)/2,midZ=(z0+z1)/2;
+    const scale=zoom*Math.max(.001,Math.min((w-134)/Math.max(5,x1-x0),(h-198)/Math.max(4,z1-z0)));
+    const sx=x=>(x-midX)*scale+w*.5+dx, sz=z=>(z-midZ)*scale+h*.5+dy+7;
+    const frame=frames[tick], compact=w<540;
+    const glow=c.createRadialGradient(w*.48,h*.45,0,w*.48,h*.45,Math.max(w,h)*.65);
+    glow.addColorStop(0,"#132b40");glow.addColorStop(1,"#081323");
+    c.fillStyle=glow;c.fillRect(0,0,w,h);
+    const unit=2**Math.ceil(Math.log2(23/scale)), stride=unit*scale;
+    const vertical=(start,limit,tall)=>{
+      const gap=stride*4, origin=(start%gap+gap)%gap;
+      for(let i=-4;origin+i*stride<=limit;i++){
+        const p=Math.floor(origin+i*stride)+.5, color=i%4===0?"#39597566":"#31496654";
+        if(tall)line(c,p,0,p,h,color);else line(c,0,p,w,p,color);
+      }
+    };
+    vertical(sx(0),w,true);vertical(sz(0),h,false);
+    const gridX=sx(0)%(4*stride), gridZ=sz(0)%(4*stride);
+    for(let x=gridX;x<w;x+=stride*4)for(let y=gridZ;y<h;y+=stride*4){
+      line(c,x-3,y,x+3,y,"#56769280");line(c,x,y-3,x,y+3,"#56769280");
+    }
+    const position=(e,key)=>frames[e.tick].actors.find(a=>a.id===e[key]);
+    const flashes=new Map(), marks=[], seen=new Set();
+    for(let i=tick;i>=Math.max(0,tick-20);i--)for(const e of rows[i]){
+      const age=tick-i;
+      if(e.type==="boundary"&&e.id==="box"){
+        const x=sx(e.x-e.width/2),y=sz(e.z-e.depth/2),key=[x,y,e.width,e.depth].join(",");
+        if(seen.has(key))continue;
+        seen.add(key);c.save();c.globalAlpha=1-age/22;
+        c.fillStyle="#3baff514";c.strokeStyle="#54c8fbab";c.lineWidth=1.6;
+        c.fillRect(x,y,e.width*scale,e.depth*scale);c.strokeRect(x,y,e.width*scale,e.depth*scale);c.restore();
+      }else if(e.type==="boundary"&&e.radius>0){
+        const x=sx(e.x),y=sz(e.z),r=e.radius*scale, key=[e.x,e.z,e.radius].join(",");
+        if(seen.has(key))continue;
+        seen.add(key); c.save(); c.globalAlpha=1-age/22;
+        circle(c,x,y,r,"#3baff514","#54c8fbab",1.6);
+        c.setLineDash([4,6]);circle(c,x,y,Math.max(r-5,0),null,"#77d2f286");c.restore();
+      }
+      if((e.type==="hit"||e.type==="heal")&&age<=7){
+        if(!flashes.has(e.to))flashes.set(e.to,e);
+        marks.push(e);
+      }
+    }
+    // Recent movement is reconstructed only from sampled actor positions.
+    for(const a of frame.actors){
+      let last=a;
+      for(let i=tick-1;i>=Math.max(0,tick-12);i--){
+        const prev=frames[i].actors.find(b=>b.id===a.id);
+        if(!prev)break;
+        if(prev.x!==last.x||prev.z!==last.z){
+          c.globalAlpha=.8*(1-(tick-i)/13);
+          line(c,sx(prev.x),sz(prev.z),sx(last.x),sz(last.z),color(a),2);
+          circle(c,sx(prev.x),sz(prev.z),2,color(a));
+        }
+        last=prev;
+      }
+    }
+    c.globalAlpha=1;
+    for(let i=Math.max(0,tick-12);i<=tick;i++)for(const e of rows[i]){
+      const age=tick-i;
+      if(e.type==="trail"){
+        const x=sx(e.x),y=sz(e.z),u=sx(e.endX),v=sz(e.endZ);
+        c.globalAlpha=1-age/14;
+        line(c,x,y,u,v,"#43ffec22",10);line(c,x,y,u,v,aqua,3);line(c,x,y,u,v,"#e3ffff",1.2);
+        if(!age){circle(c,u,v,9,"#4beae733");circle(c,u,v,3.5,"#e8ffff")}
+      } else if((e.type==="fx"||e.type==="studio")&&age<8&&e.phase!=="stop"){
+        const x=sx(e.x),y=sz(e.z),a=position(e,"from");
+        c.globalAlpha=(8-age)/8;
+        if(e.id==="lightning_arc"&&a){
+          const u=sx(a.x),v=sz(a.z),len=Math.hypot(u-x,v-y);
+          if(len>0){
+            const n=clamp(Math.round(len/24),3,35);
+            let px=u,py=v;
+            for(let j=1;j<=n;j++){
+              const s=j===n?0:Math.sin(j*13.7+i*1.5)*Math.min(9,len/9);
+              const tx=u+(x-u)*j/n+s*(y-v)/len,ty=v+(y-v)*j/n-s*(x-u)/len;
+              line(c,px,py,tx,ty,"#6bbdff29",10);line(c,px,py,tx,ty,"#78caff",3);
+              line(c,px,py,tx,ty,"#ecfaff",1.4); px=tx;py=ty;
+            }
+          }
+        }
+        const k="fx"+[i,x,y].join(",");
+        if(!seen.has(k)){
+          seen.add(k);
+          const r=e.id==="tickstage:guard_ring"?30:21;
+          circle(c,x,y,r+age*2,"#94aaff0f",e.type==="studio"?violet:"#83caffbb",1.4);
+          for(let j=0;j<10;j++)circle(c,x+Math.cos(j*.628)*r,y+Math.sin(j*.628)*r,1.8,"#d7f1ff");
+        }
+      }
+    }
+    c.globalAlpha=1;
+    for(const e of marks){
+      const a=position(e,"to");
+      if(!a)continue;
+      const age=tick-e.tick,tint=kinds[e.type][3],x=sx(a.x),y=sz(a.z);
+      c.globalAlpha=(8-age)/8;
+      for(let j=0;j<10;j++){
+        const angle=j*.62832+.1,r=21+age*2+(j%3)*3,d=6+j%2*6;
+        line(c,x+Math.cos(angle)*r,y+Math.sin(angle)*r,x+Math.cos(angle)*(r+d),y+Math.sin(angle)*(r+d),tint,1.8);
+      }
+    }
+    c.globalAlpha=1;
+    points=frame.actors.map(a=>({a,x:sx(a.x),y:sz(a.z)}));
+    points.sort((a,b)=>Number(a.a.id==="caster")-Number(b.a.id==="caster"));
+    const r=compact?11:15;
+    for(const {a,x,y} of points){
+      const ink=color(a), dead=a.hp<=0, flash=flashes.get(a.id);
+      c.save();c.translate(x,y);
+      if(dead)c.globalAlpha=flash?.actual? .75 : .4;
+      c.shadowBlur=flash?23:12;c.shadowColor=ink+"88";
+      circle(c,0,0,r+5,ink+"12",ink+"65");
+      circle(c,0,0,r,"#0e1d2d",ink,1.8);
+      c.shadowBlur=0;
+      if(selected===a.id||chosen?.to===a.id){c.setLineDash([5,4]);circle(c,0,0,r+10,null,gold,1.5);c.setLineDash([])}
+      const id=dead?"close":a.id==="caster"?"caster":a.team==="party"?"ally":"enemy";
+      c.scale(r/15,r/15);c.lineWidth=2.4;c.lineCap="round";c.strokeStyle=ink;c.fillStyle=ink;
+      if(id==="close"){line(c,-5,-5,5,5,ink,2);line(c,-5,5,5,-5,ink,2)}
+      if(id==="ally"){line(c,0,-6,0,6,ink,3);line(c,-6,0,6,0,ink,3)}
+      if(id==="caster"){
+        c.beginPath();c.moveTo(0,-9);c.lineTo(7,0);c.lineTo(0,9);c.lineTo(-7,0);c.closePath(); c.stroke();
+        circle(c,0,0,2.2,ink);
+      }
+      if(id==="enemy"){
+        c.beginPath();c.moveTo(-8,-5);c.lineTo(0,0);c.lineTo(8,-5);c.lineTo(6,4);c.lineTo(0,8);c.lineTo(-6,4);c.closePath();c.fill();
+        circle(c,0,3,1.8,"#122234");
+      }
+      c.restore();
+    }
+    const boxes=points.map(p=>[p.x-r-5,p.y-r-5,p.x+r+5,p.y+r+5]);
+    function free(x,y,width,height,offsets){
+      for(const [u,v] of offsets){
+        const left=x+u-width/2,top=y+v-height/2,right=left+width,bottom=top+height;
+        if(left<1||right>w-1||top<1||bottom>h-1)continue;
+        if(boxes.some(([x0,y0,x1,y1])=>left<x1&&right>x0&&top<y1&&bottom>y0))continue;
+        boxes.push([left,top,right,bottom]);return [x+u,y+v];
+      }
+    }
+    for(const {a,x,y} of points){
+      const gap=r+24,wide=compact?65:81;
+      const side=(x>w/2?1:-1)*(wide/2+r+12);
+      const slot=free(x,y,wide+5,31,[[side,0],[0,gap],[0,-gap],[-side,0],[side,gap],[side,-gap]]);
+      if(!slot)continue;
+      const [u,v]=slot;
+      c.fillStyle="#081522da";c.beginPath();c.roundRect(u-wide/2,v-15,wide,30,6);c.fill();
+      text(c,actorName(a.id),u,v-4,"#e2eefb",compact?11:12,"center",true);
+      c.fillStyle="#344257";c.fillRect(u-wide/2+7,v+6,wide-14,4);
+      c.fillStyle=color(a);c.fillRect(u-wide/2+7,v+6,(wide-14)*clamp(a.hp/a.maxHp,0,1),4);
+    }
+    const amounts=new Map();
+    for(const e of marks){
+      if(!e.to)continue;
+      const key=e.type+e.to, item=amounts.get(key);
+      if(!item)amounts.set(key,{event:e,amount:e.actual});
+      else if(item.event.tick===e.tick)item.amount+=e.actual;
+    }
+    for(const {event:e,amount} of amounts.values()){
+      const actor=position(e,"to");
+      if(!actor)continue;
+      const x=sx(actor.x),y=sz(actor.z),rise=42+(tick-e.tick)*3;
+      const label=(e.type==="heal"?"+":"−")+fmt(amount);
+      const side=x>w/2?-1:1, span=Math.max(50,label.length*6+34);
+      const slot=free(x,y,label.length*13,24,[[side*span,-10],[-side*span,-10],[0,-rise],[0,rise],
+        [side*span,-36],[-side*span,-36],[side*span,36],[-side*span,36]]);
+      if(!slot)continue;
+      const [u,v]=slot;
+      c.globalAlpha=Math.min(1,(8-tick+e.tick)/4);
+      c.shadowColor="#000";c.shadowBlur=5;text(c,label,u,v,kinds[e.type][3],compact?16:20,"center",true);
+      c.shadowBlur=0;c.globalAlpha=1;
+    }
+    const ax=w-45, az=h-45;
+    line(c,ax,az,ax+19,az,steel);line(c,ax,az,ax,az+19,steel);
+    circle(c,ax,az,2,steel);
+    text(c,"X",ax+26,az,steel,10);text(c,"Z",ax,az+26,steel,10);
+    const n=2**Math.ceil(Math.log2(34/scale)),left=w-89-n*scale;
+    if(left>166){
+      line(c,left,h-23,w-89,h-23,steel);
+      for(const q of [left,w-89])line(c,q,h-26,q,h-20,steel);
+      text(c,fmt(n)+" 格",(left+w-89)/2,h-36,steel,11);
+    }
+    const actor=frame.actors.find(a=>a.id===selected);
+    $("inspect").hidden=!actor;
+    if(actor){
+      $("selected").textContent=actorName(actor.id); $("selected").style.color=color(actor);
+      $("coords").textContent="生命  "+fmt(actor.hp)+" / "+fmt(actor.maxHp)+"\nX Y Z  "+coords(actor);
+    }
+    $("zoom").textContent=Math.round(zoom*100)+"%";
+  }
+
+  const lane = {action:0,impact:1,trail:2,visual:2};
+  const left=52,right=12;
+  function timeline(){
+    const {c,w,h}=surface(ruler);
+    const length=w-left-right, px=i=>left+length*i/Math.max(ticks,1);
+    const step=(h-19)/3, y=i=>19+(i+.5)*step;
+    const dist=Math.max(1,ticks*54/length), pow=10**Math.floor(Math.log10(dist));
+    const spacing=[1,2,5,10].find(n=>n*pow>=dist)*pow;
+    for(let i=0;i<3;i++){
+      text(c,["阶段","命中","特效"][i],0,y(i),steel,11,"left");
+      line(c,left,y(i),w-right,y(i),"#21344a",i===0?8:2);
+    }
+    for(let i=0;i<=ticks;i+=spacing){
+      const x=px(i);
+      line(c,x,18,x,h,"#2c4056aa");
+      text(c,i,Math.min(w-16,x),9,steel,10);
+    }
+    const colors={windup:"#4c89bd",charge:"#a586ee",release:"#33bfc0",recovery:"#6b7c92",idle:"#23364a"};
+    for(let i=0;i<=ticks;i++){
+      const start=i,phase=frames[i].phase;
+      while(i<ticks&&frames[i+1].phase===phase)i++;
+      c.fillStyle=colors[phase];
+      c.fillRect(px(start),y(0)-4,Math.max(2,px(Math.min(ticks,i+1))-px(start)),8);
+    }
+    for(let i=0;i<=ticks;i++){
+      const placed=new Set();
+      for(const event of rows[i]){
+        const [,group,,ink]=kinds[event.type];
+        if(placed.has(group))continue;
+        placed.add(group);
+        const x=px(i),cy=y(lane[group]);
+        if(group==="trail")line(c,x,cy-3,x,cy+3,aqua,2);
+        else if(group==="impact")circle(c,x,cy,4,ink,"#0b1624",1);
+        else{
+          c.save();c.translate(x,cy);c.rotate(Math.PI/4);
+          c.fillStyle=ink;c.fillRect(-3,-3,6,6);c.restore();
+        }
+      }
+    }
+    const x=px(tick);
+    line(c,x,18,x,h,gold,1.7);
+    c.fillStyle=gold;c.beginPath();c.moveTo(x-5,17);c.lineTo(x+5,17);c.lineTo(x+5,22);
+    c.lineTo(x,27);c.lineTo(x-5,22);c.closePath();c.fill();
+    ruler.setAttribute("aria-valuenow",tick);
+    ruler.setAttribute("aria-valuetext","第 "+tick+" 刻");
+  }
+  function describe(e) {
+    const [name,group]=kinds[e.type];
+    if(group==="impact")return [name+" · "+actorName(e.to),actorName(e.from)+" · 原始 "+fmt(e.amount),
+      (e.type==="hit"?"−":"+")+fmt(e.actual)];
+    if(e.type==="trail")return [name,coords(e)+" → "+coords({x:e.endX,y:e.endY,z:e.endZ})];
+    if(e.type==="boundary")return [name,e.id==="box"?fmt(e.width)+" × "+fmt(e.depth)+" 格":"半径 "+fmt(e.radius)+" 格"];
+    if(e.type==="studio")return ["Studio · "+at(ops,e.phase),e.id||"锚点","指令 "+e.count];
+    if(e.type==="fx")return [name+(e.phase?" · "+at(ops,e.phase):""),e.id||actorName(e.to)];
+    return [name,e.id||skill.id];
+  }
+  const log=$("events"),filter=$("filter");
+  let visible=[], byTick=[], active=[];
+  function showEvents() {
+    visible=events.filter(e=>filter.value==="all"||kinds[e.type][1]===filter.value);
+    byTick=Array.from({length:ticks+1},()=>[]);active=[];
+    const fragment=document.createDocumentFragment();
+    visible.forEach((e,i)=>{
+      const [label,detail,value]=describe(e), [,,symbol,ink]=kinds[e.type];
+      const button=node("button",null,"event");
+      button.dataset.row=i;button.style.setProperty("--tint",ink);
+      const mark=node("span",null,"icon");mark.append(icon(symbol));
+      const body=node("span",null,"clip");
+      body.append(node("b",label),node("small",detail,"clip"));
+      button.append(node("span",e.tick+"t","stamp"),mark,body,node("span",value,"value"));
+      button.title="第 "+e.tick+" 刻 · "+label+" · "+detail+(e.x!=null?" · X Y Z  "+coords(e):"");
+      fragment.append(button);byTick[e.tick].push(button);
+    });
+    log.replaceChildren(fragment);
+    $("empty").hidden=!!visible.length;
+    $("count").textContent=visible.length;
+    highlight(true);
+  }
+  function highlight(scroll) {
+    for(const el of active)el.classList.remove("current");
+    active=byTick[tick];
+    for(const el of active)el.classList.add("current");
+    const row=active.find(el=>visible[el.dataset.row]===chosen)
+      ||active.find(el=>kinds[visible[el.dataset.row].type][1]==="impact")||active[0];
+    if(!scroll||!row)return;
+    const list=log.getBoundingClientRect(), box=row.getBoundingClientRect();
+    if(box.top<list.top||box.bottom>list.bottom)log.scrollTop+=box.top-list.top-(list.height-box.height)/2;
+  }
+  log.onclick=event=>{
+    const button=event.target.closest(".event");
+    if(!button)return;
+    const e=visible[button.dataset.row];
+    seek(e.tick,e);
+    if(matchMedia("(max-width:970px)").matches)field.scrollIntoView({block:"start"});
+  };
+  filter.onchange=showEvents;
+  function draw() {
+    const frame=frames[tick];
+    const current=rows[tick];
+    let status=at(phases,frame.phase);
+    if(frame.phase==="idle"){
+      if(frame.zones)status="区域生效";
+      else if(frame.projectiles)status="飞行中";
+      else if(current.some(e=>e.type==="hit"))status="命中";
+      else if(current.some(e=>e.type==="heal"))status="治疗";
+    }
+    $("phase").textContent=current.some(e=>e.type==="interrupt")?"已打断":status;
+    $("phaseTime").textContent="第 "+tick+" 刻";
+    $("now").textContent=tick;
+    $("seconds").textContent=(tick/20).toFixed(2)+" s";
+    $("prev").disabled=tick===0;
+    $("next").disabled=tick===ticks;
+    for(const [key,value] of counters){
+      const n=key==="hp"?frame.actors.find(a=>a.id==="caster")?.hp:frame[key];
+      value.textContent=n<0?"—":fmt(n)+(["charge","recovery","cooldown"].includes(key)?" 刻":"");
+    }
+    for(const [name,value] of resources)value.textContent=fmt(frame.resources[name]);
+    stage();timeline();highlight(!chosen);
+  }
+  let raf=0, elapsed=0, last=0;
+  function loop(time){
+    if(!playing)return;
+    elapsed+=(time-last)*speed/50;last=time;
+    if(elapsed>=1){
+      const steps=Math.floor(elapsed);elapsed-=steps;
+      tick=Math.min(ticks,tick+steps);draw();
+      if(tick===ticks){play(false);return}
+    }
+    raf=requestAnimationFrame(loop);
+  }
+  function play(start){
+    cancelAnimationFrame(raf);playing=start;
+    const label=playing?"暂停":"播放";
+    $("play").setAttribute("aria-label",label);$("play").title=label+"（空格）";
+    $("play").querySelector("use").setAttribute("href",playing?"#pause":"#start");
+    if(playing){
+      chosen=null;
+      if(tick===ticks){tick=0;draw()}
+      last=performance.now();elapsed=0;raf=requestAnimationFrame(loop);
+    }
+  }
+  function seek(n,event=null){
+    play(false);chosen=event;
+    tick=clamp(Math.round(n),0,ticks);draw();
+  }
+  function replay(){seek(0);play(true)}
+  $("play").onclick=()=>play(!playing);
+  $("replay").onclick=replay;
+  $("prev").onclick=()=>seek(tick-1);
+  $("next").onclick=()=>seek(tick+1);
+  for(const button of $("rates").children)button.onclick=()=>{
+    for(const b of $("rates").children)b.setAttribute("aria-pressed",String(b===button));
+    speed=Number(button.dataset.rate);
+  };
+  function pointerTick(e){
+    const rect=ruler.getBoundingClientRect();
+    return clamp(Math.round((e.clientX-rect.left-left)/(rect.width-left-right)*ticks),0,ticks);
+  }
+  ruler.onpointerdown=e=>{ruler.setPointerCapture(e.pointerId);seek(pointerTick(e))};
+  ruler.onpointermove=e=>{
+    const n=pointerTick(e);
+    if(ruler.hasPointerCapture(e.pointerId))seek(n);
+    ruler.title="第 "+n+" 刻 · "+at(phases,frames[n].phase)+rows[n].slice(0,4).map(ev=>" · "+describe(ev)[0]).join("");
+  };
+  function fit(){zoom=1;dx=dy=0;$("zoom").textContent="100%";stage()}
+  function scaleBy(factor,x=0,y=0){
+    const next=clamp(zoom*factor,.4,8),ratio=next/zoom;
+    dx=x+(dx-x)*ratio;dy=y+(dy-y)*ratio;
+    zoom=next;stage();
+  }
+  $("fitView").onclick=fit;
+  $("plus").onclick=()=>scaleBy(1.25);
+  $("minus").onclick=()=>scaleBy(.8);
+  $("dismiss").onclick=()=>{selected=null;stage()};
+  field.addEventListener("wheel",e=>{
+    if(e.ctrlKey)return;
+    e.preventDefault();
+    scaleBy(Math.exp(-e.deltaY*.0015),e.offsetX-field.clientWidth/2,e.offsetY-field.clientHeight/2-7);
+  },{passive:false});
+  let drag;
+  field.onpointerdown=e=>{
+    if(drag)return;
+    drag={id:e.pointerId,x:e.clientX,y:e.clientY,dx,dy};
+    field.setPointerCapture(e.pointerId);
+  };
+  field.onpointermove=e=>{
+    if(!drag||drag.id!==e.pointerId)return;
+    if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<4)return;
+    drag.moved=true;field.classList.add("drag");
+    dx=drag.dx+e.clientX-drag.x;dy=drag.dy+e.clientY-drag.y;stage();
+  };
+  field.onpointerup=e=>{
+    if(!drag||drag.id!==e.pointerId||drag.moved)return;
+    const near=points.map(p=>({id:p.a.id,d:Math.hypot(p.x-e.offsetX,p.y-e.offsetY)}))
+      .filter(p=>p.d<=24).sort((a,b)=>a.d-b.d);
+    const index=near.findIndex(p=>p.id===selected);
+    selected=near[index+1]?.id??null;stage();
+  };
+  field.onlostpointercapture=()=>{drag=null;field.classList.remove("drag")};
+  const help=$("help");
+  $("keys").onclick=()=>{play(false);help.showModal()};
+  $("closeHelp").onclick=()=>help.close();
+  document.addEventListener("visibilitychange",()=>{if(document.hidden)play(false)});
+  document.addEventListener("keydown",e=>{
+    if(help.open||e.altKey||e.ctrlKey||e.metaKey||e.target.tagName==="SELECT")return;
+    switch(e.key.toLowerCase()){
+      case " ":if(!e.repeat)play(!playing);break;
+      case "arrowleft":seek(tick-(e.shiftKey?20:1));break;
+      case "arrowright":seek(tick+(e.shiftKey?20:1));break;
+      case "home":seek(0);break;
+      case "end":seek(ticks);break;
+      case "r":replay();break;
+      case "f":fit();break;
+      case "escape":selected=null;stage();break;
+      default:return;
+    }
+    e.preventDefault();
+  });
+  const resize=new ResizeObserver(()=>{stage();timeline()});
+  resize.observe(field);resize.observe(ruler);
+  showEvents();draw();
+}
+</script>
+</body>
+</html>

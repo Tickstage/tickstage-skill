@@ -10,6 +10,7 @@
     <module>fx-format</module>
     <module>compiler</module>
     <module>simulation</module>
+    <module>preview</module>
     <module>fx-runtime</module>
     <module>paper</module>
   </modules>

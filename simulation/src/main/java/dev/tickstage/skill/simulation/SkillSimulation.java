@@ -141,6 +141,10 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
 
     public SkillEngine engine() { return engine; }
     int impactCount() { return hits.size() + heals.size(); }
+    /** Constant-time budget check for hosts that consume snapshots at the end of a run. */
+    public int recordedEvents() {
+        return impactCount() + cues.size() + boundaries.size() + projectileWorld.trailCount();
+    }
     public List<Hit> hits() { return List.copyOf(hits); }
     public List<Heal> heals() { return List.copyOf(heals); }
     public List<Fx> effects() { return List.copyOf(effects); }
