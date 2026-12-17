@@ -3,7 +3,7 @@ import { definePassives, defineResources, defineStatus } from "./definitions.ts"
 import { identifier } from "./validation.ts";
 import type { Condition, Formula } from "./condition.ts";
 import type {
-  Action, Area, Chain, Combo, Cue, DamageOptions, Duration, Fragment, FxAnchor, Immediate, InputBinding, Motion, Passive,
+  Action, Area, AreaTarget, Chain, Combo, Cue, DamageOptions, Duration, Fragment, FxAnchor, Immediate, InputBinding, Motion, Passive,
   Projectile, RepeatEffect, ResourceChange, Resources, Skill, SkillPack, StatusDefinition, StatusRef, Target, TimelineEffect, Zone,
 } from "./types.ts";
 
@@ -48,6 +48,7 @@ export function damage(amount: Formula, options?: string | DamageOptions): Immed
   return { damage: { amount, ...options } };
 }
 
+/** Defaults to the caster. Use "target" to heal each actor selected by an area or zone. */
 export function heal(amount: Formula, target?: Target): Immediate {
   return { heal: target === undefined ? amount : { amount, target } };
 }
@@ -99,11 +100,19 @@ export function projectile(spec: Projectile) {
   return { projectile: spec };
 }
 
+function checkAreaTarget(target?: AreaTarget) {
+  if (target !== undefined && target !== "enemies" && target !== "allies" && target !== "party") {
+    throw new RangeError("Expected area target enemies, allies or party");
+  }
+}
+
 export function area(spec: Area) {
+  checkAreaTarget(spec.target);
   return { area: spec };
 }
 
 export function zone(spec: Zone) {
+  checkAreaTarget(spec.target);
   if (spec.key !== undefined) identifier(spec.key);
   const groups = [spec.onEnter, spec.onPulse, spec.onExit, spec.onExpire];
   if (!groups.some(Boolean) || groups.some(group => group && (group.length === 0 || group.length > 16))) {

@@ -14,6 +14,9 @@ damage-mode: vanilla
 # 只在允许 PvP 的世界生效。玩家的自动索敌仍只选择敌怪。
 enemy-casters-target-players: false
 
+# 友方范围技能使用主记分板队伍，要求双方为同世界、在线且存活的生存或冒险玩家。
+# 例如 /team add healers 和 /team join healers 玩家名。检查队伍关系时不依赖世界 PvP 开关。
+
 # 留空时玩家默认使用 1 级。指定 SkillLevelProvider 的 ID 后，玩家命令、按键、连招和被动
 # 每次施法都会查询已学等级。0 表示未解锁，服务不可用或等级超过 maxLevel 时拒绝施法。
 # 可信插件通过 TickstageSkillApi 施法时自行授权并传入等级。

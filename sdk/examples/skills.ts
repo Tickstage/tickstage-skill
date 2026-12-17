@@ -1,6 +1,6 @@
 import {
-  and, area, at, chain, compare, damage, defineSkill, fx, projectile, repeat,
-  sequence, timeline, when,
+  and, area, at, chain, compare, damage, defineSkill, fx, heal, projectile, repeat,
+  sequence, timeline, when, zone,
 } from "../src/index.ts";
 import type { Skill } from "../src/index.ts";
 
@@ -38,3 +38,15 @@ export function swordRain(waves = 3): Skill {
     ),
   });
 }
+
+export const healingCircle = defineSkill({
+  id: "healing_circle", name: "回春阵", target: "self", cooldown: "8s",
+  release: [
+    area({ at: "caster", target: "allies", radius: 5, effects: [heal(4, "target")] }),
+    zone({
+      at: "caster", target: "party", radius: 5, duration: "4s", interval: "1s",
+      onEnter: [fx("tickstage:guard_ring", "target")],
+      onPulse: [when(compare("target.health", "<", "target.max_health"), [heal(2, "target")])],
+    }),
+  ],
+});

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { chainLightning, swordRain } from "../examples/skills.ts";
+import { chainLightning, healingCircle, swordRain } from "../examples/skills.ts";
 import {
   area, at, balance, call, comboStep, compare, damage, dash, defineBindings, defineCombo, defineFragment, definePassives,
   defineResources,
@@ -88,7 +88,29 @@ test("the Java checker links generated skills, statuses, resources, passives, co
       when(compare(stacks("fire:ember", "caster"), "<", "target.resource ( core:rage )"), [damage(1)]),
     ],
   });
-  const skills = [chainLightning, swordRain(), drain, ward, shot, move, ranked, lookup];
+  write("statuses/boost.yml", serializeStatus({
+    id: "boost", duration: "2s", modifiers: [{ attribute: "attack", add: 1, multiplier: 1.1 }],
+  }));
+  write("statuses/guard.yml", serializeStatus({
+    id: "guard", duration: "2s", controls: ["block_projectiles"],
+  }));
+  write("statuses/root.yml", serializeStatus({ id: "root", duration: "1s", controls: ["root"] }));
+  write("statuses/burn.yml", serializeStatus({ id: "burn", duration: "2s", pulse: { interval: "1s", damage: 1 } }));
+  write("statuses/weaken.yml", serializeStatus({
+    id: "weaken", duration: "2s", modifiers: [{ attribute: "attack", multiplier: 0.8 }],
+  }));
+  const support = defineSkill({
+    id: "support",
+    release: [
+      area({ at: "target", target: "party", radius: 5, effects: [
+        status({ id: "boost", target: "target" }), status({ id: "guard", target: "target" }),
+        when(condition, [heal(4, "target")], [resource({ id: "mana", target: "target", add: 1 })]),
+      ] }),
+      zone({ at: "caster", target: "allies", radius: 4, duration: "3s", interval: "1s",
+        onEnter: [fx("lightning_arc", "target")], onExpire: [removeStatus({ id: "boost", target: "target" })] }),
+    ],
+  });
+  const skills = [chainLightning, swordRain(), healingCircle, support, drain, ward, shot, move, ranked, lookup];
   const files = skills.map(skill => write(skill.id + ".yml", serialize(skill)));
   const passives = definePassives([
     { id: "thorns", trigger: "damaged", skill: "ward" },
@@ -128,6 +150,24 @@ test("the Java checker links generated skills, statuses, resources, passives, co
     assert.match(rejected.stderr, /invalid-binding\.yml:.*\$\[0\]/);
     assert.match(rejected.stderr, "skill" in invalid ? /exactly one/ : /\.action:/);
   }
+  const unsafe = [
+    damage(1), knockback(1), pull(1), resource({ id: "mana", target: "target", consume: 1 }),
+    status("root"), status("burn"), status("weaken"),
+    when(condition, [heal(1, "target")], [when(condition, [damage(1)])]),
+  ];
+  const unsafeFiles = unsafe.map((effect, i) => write("unsafe-" + i + ".yml", serialize({
+    id: "unsafe" + i,
+    release: [i % 2 === 0
+      ? area({ target: "allies", radius: 4, effects: [effect] })
+      : zone({ target: "party", radius: 4, duration: "2s", interval: "1s", onPulse: [effect] })],
+  })));
+  const badSupport = check(...unsafeFiles);
+  assert.equal(badSupport.status, 1);
+  for (const [index, file] of unsafeFiles.entries()) {
+    const path = index % 2 === 0 ? "$.release[0].area.effects" : "$.release[0].zone.onPulse";
+    assert.ok(badSupport.stderr.split("\n").some(line => line.includes(file) && line.includes(path)), badSupport.stderr);
+  }
+
   const missingCombo = check("--bindings", bindingFile, ...files);
   assert.equal(missingCombo.status, 1);
   assert.match(missingCombo.stderr, /bindings\.yml:.*\$\[0\]\.combo: unknown combo: blade:pair/);

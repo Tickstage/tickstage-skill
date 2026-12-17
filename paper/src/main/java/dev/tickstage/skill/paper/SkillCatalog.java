@@ -31,7 +31,8 @@ record SkillCatalog(Map<String, Skill> skills, InputBindings bindings, Map<Strin
                     "skills/ember_bolt.yml", "skills/ember_wave.yml", "skills/storm_lance.yml",
                     "skills/sweeping_arc.yml", "skills/thunder_echo.yml", "skills/storm_field.yml",
                     "skills/charged_lance.yml", "skills/flash_cut.yml", "skills/mirror_guard.yml",
-                    "statuses/frost_bind.yml", "combos/frost_style.yml", "skills/frost_seal.yml", "skills/frost_break.yml"));
+                    "statuses/frost_bind.yml", "combos/frost_style.yml", "skills/frost_seal.yml", "skills/frost_break.yml",
+                    "skills/healing_circle.yml"));
         }
         return files.stream().filter(file -> Files.notExists(root.resolve(file))).toList();
     }

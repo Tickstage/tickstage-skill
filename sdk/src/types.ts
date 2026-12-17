@@ -55,11 +55,18 @@ export type Shape =
   | { shape: "sector"; radius: number; height: number; angle: number }
   | { shape: "cone" | "capsule"; length: number; radius: number };
 
-export type Area = Shape & {
+/** Default enemies. Allies exclude the caster, party includes the caster. */
+export type AreaTarget = "enemies" | "allies" | "party";
+
+interface AreaSelection {
+  /** Position of the search center, independent of who receives the effects. */
   at?: Target;
-  target?: "enemies";
+  target?: AreaTarget;
   limit?: number;
   sight?: boolean;
+}
+
+export type Area = Shape & AreaSelection & {
   effects: readonly Immediate[];
 };
 
@@ -68,11 +75,8 @@ type ZoneEffects = {
   [K in ZoneEvent]: Record<K, readonly Immediate[]> & Partial<Record<ZoneEvent, readonly Immediate[]>>
 }[ZoneEvent];
 
-export type Zone = ZoneShape & ZoneEffects & {
+export type Zone = ZoneShape & ZoneEffects & AreaSelection & {
   key?: string;
-  at?: Target;
-  limit?: number;
-  sight?: boolean;
   duration: Duration;
   interval: Duration;
 };

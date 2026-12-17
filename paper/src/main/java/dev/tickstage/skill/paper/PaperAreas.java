@@ -8,6 +8,7 @@ import org.bukkit.FluidCollisionMode;
 import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Player;
 import org.bukkit.util.BoundingBox;
 import org.bukkit.util.Vector;
 
@@ -17,14 +18,40 @@ import java.util.function.BiPredicate;
 
 final class PaperAreas implements AreaQuery {
     private final PaperCombatWorld combat;
+    private final PaperParty party;
 
     PaperAreas(PaperCombatWorld combat) {
+        this(combat, PaperParty::scoreboard);
+    }
+
+    PaperAreas(PaperCombatWorld combat, PaperParty party) {
         this.combat = combat;
+        this.party = party;
     }
 
     @Override
     public List<UUID> enemies(UUID caster, UUID center, UUID aim, AreaShape shape, int limit, boolean sight) {
+        return select(caster, center, aim, shape, limit, sight, false, false);
+    }
+
+    @Override
+    public List<UUID> allies(UUID caster, UUID center, UUID aim, AreaShape shape, int limit, boolean sight,
+                             boolean includeSelf) {
+        return select(caster, center, aim, shape, limit, sight, true, includeSelf);
+    }
+
+    @Override
+    public boolean allied(UUID caster, UUID target) {
         var source = combat.living(caster);
+        if (!PaperParty.eligible(source)) return false;
+        if (caster.equals(target)) return true;
+        return PaperParty.allows(source, combat.living(target), party.members((Player) source), true);
+    }
+
+    private List<UUID> select(UUID caster, UUID center, UUID aim, AreaShape shape, int limit, boolean sight,
+                              boolean friendly, boolean includeSelf) {
+        var source = combat.living(caster);
+        if (friendly && !PaperParty.eligible(source)) return List.of();
         var anchor = center.equals(caster) ? source : combat.living(center);
         var target = aim.equals(caster) ? source : aim.equals(center) ? anchor : combat.living(aim);
         if (source == null || anchor == null || target == null) return List.of();
@@ -39,10 +66,13 @@ final class PaperAreas implements AreaQuery {
         Vec3 low = box.min(), high = box.max();
         // Query the loaded entity index only. Expand for Bukkit's strict face overlap.
         var bounds = new BoundingBox(low.x(), low.y(), low.z(), high.x(), high.y(), high.z()).expand(1e-7);
-        for (var entity : world.getNearbyEntities(bounds, combat.automatic(source))) {
-            var enemy = (LivingEntity) entity;
-            if (!PaperTargets.allowed(source, enemy)) continue;
-            nearest.offer(enemy.getUniqueId(), point(enemy));
+        var filter = friendly ? PaperTargets.PLAYERS : combat.automatic(source);
+        var members = friendly ? party.members((Player) source) : null;
+        for (var entity : world.getNearbyEntities(bounds, filter)) {
+            var candidate = (LivingEntity) entity;
+            boolean allowed = friendly ? PaperParty.allows(source, candidate, members, includeSelf)
+                    : PaperTargets.allowed(source, candidate);
+            if (allowed) nearest.offer(candidate.getUniqueId(), point(candidate));
         }
         return nearest.result();
     }

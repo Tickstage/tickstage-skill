@@ -1,0 +1,22 @@
+id: healing_circle
+name: 回春阵
+target: self
+cooldown: 8s
+release:
+  # allies 只选同队的其他玩家。at 决定以谁为中心，heal.target 决定谁收到治疗。
+  - area:
+      at: caster
+      target: allies
+      radius: 5
+      effects: [{heal: {amount: 4, target: target}}]
+  # party 把施法者也纳入范围、视线和人数限制。无队时只能治疗自己。
+  - zone:
+      at: caster
+      target: party
+      radius: 5
+      duration: 4s
+      interval: 1s
+      onEnter: [{fx: tickstage:guard_ring}]
+      onPulse:
+        - if: "target.health < target.max_health"
+          then: [{heal: {amount: 2, target: target}}]
