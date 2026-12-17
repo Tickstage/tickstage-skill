@@ -46,10 +46,15 @@ public final class ZoneEngine implements AutoCloseable {
 
     /** Returns zero if rejected or canceled while applying the first enter effects. */
     public long create(UUID caster, UUID primary, String skillId, ZoneSpec spec) {
+        return create(caster, primary, skillId, spec, listener);
+    }
+
+    /** A released zone can retain an immutable snapshot of its source through this callback. */
+    public long create(UUID caster, UUID primary, String skillId, ZoneSpec spec, Listener effects) {
         if (closed || dispatching) return 0;
         Skill.checkId(skillId);
         UUID center = spec.atCaster() ? caster : Objects.requireNonNull(primary);
-        Zone zone = new Zone(++lastId, Objects.requireNonNull(caster), center, skillId, spec);
+        Zone zone = new Zone(++lastId, Objects.requireNonNull(caster), center, skillId, spec, Objects.requireNonNull(effects));
         active.put(zone.id, zone);
         dispatching = true;
         try {
@@ -126,10 +131,12 @@ public final class ZoneEngine implements AutoCloseable {
         final UUID caster, center;
         final String skillId;
         final ZoneSpec spec;
+        final Listener effects;
         final Set<UUID> members = new LinkedHashSet<>();
         long due;
 
-        Zone(long id, UUID caster, UUID center, String skillId, ZoneSpec spec) {
+        Zone(long id, UUID caster, UUID center, String skillId, ZoneSpec spec, Listener effects) {
+            this.effects = effects;
             this.id = id;
             this.caster = caster;
             this.center = center;
@@ -180,7 +187,7 @@ public final class ZoneEngine implements AutoCloseable {
                 return current(id);
             }
             if (!anchored() || forgotten.contains(target)) return current(id);
-            listener.effects(id, caster, target, center, skillId, actions);
+            effects.effects(id, caster, target, center, skillId, actions);
             // The last damage callback can kill the anchor without a synchronous forget.
             return anchored();
         }

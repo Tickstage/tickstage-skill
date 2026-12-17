@@ -66,7 +66,7 @@ public final class SkillEngine implements AutoCloseable {
         readAttribute = attributes::get;
         damage = Objects.requireNonNull(world.damagePipeline(attributes));
         motions = new MotionEngine(world.motionWorld());
-        zones = new ZoneEngine(world, this::inZone);
+        zones = new ZoneEngine(world, zoneEffects(1));
         space = world.projectileWorld();
         flights = space == null ? null : new ProjectileEngine(space);
     }
@@ -409,7 +409,8 @@ public final class SkillEngine implements AutoCloseable {
                     }
                     case Action.Zone zone -> {
                         claim.createZone();
-                        zones.create(caster, target, skill.id(), zone.spec());
+                        if (scale == 1) zones.create(caster, target, skill.id(), zone.spec());
+                        else zones.create(caster, target, skill.id(), zone.spec(), zoneEffects(scale));
                     }
                     case Action.Area area -> {
                         UUID center = area.atCaster() ? caster : target;
@@ -487,11 +488,14 @@ public final class SkillEngine implements AutoCloseable {
         }
     }
 
-    private void inZone(long zoneId, UUID caster, UUID target, UUID center, String skillId, List<Action> effects) {
-        for (var effect : effects) {
-            if (!zones.current(zoneId) || !world.active(caster) || !world.active(target)) break;
-            immediate(effect, caster, center, target, skillId, null, 1);
-        }
+    // Capture release power without retaining a completed Cast or its scheduled actions.
+    private ZoneEngine.Listener zoneEffects(double scale) {
+        return (zoneId, caster, target, center, skillId, effects) -> {
+            for (var effect : effects) {
+                if (!zones.current(zoneId) || !world.active(caster) || !world.active(target)) break;
+                immediate(effect, caster, center, target, skillId, null, scale);
+            }
+        };
     }
 
     // Flights hold only their own program and origin skill id. Ending the cast

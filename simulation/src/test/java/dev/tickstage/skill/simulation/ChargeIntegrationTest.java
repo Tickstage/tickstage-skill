@@ -63,6 +63,36 @@ class ChargeIntegrationTest {
         assertTrue(sim.hits().isEmpty());
     }
 
+    @Test void overlappingZonesRememberIndependentReleasePowerUntilExpiry() {
+        var skill = new SkillCompiler().compile("field", """
+                id: field
+                target: self
+                charge: {max: 2t, maxScale: 3}
+                release:
+                  - zone:
+                      shape: sphere
+                      radius: 5
+                      duration: 2t
+                      interval: 2t
+                      onEnter: [{damage: 1}]
+                      onPulse: [{damage: 2}]
+                      onExpire: [{damage: 3}]
+                """);
+        var engine = sim.engine();
+        assertEquals(ACCEPTED, engine.cast(caster, null, skill));
+        sim.advance(2);
+        assertEquals(97, sim.health(target));
+        assertEquals(ACCEPTED, engine.cast(caster, null, skill));
+        assertEquals(ACCEPTED, engine.release(caster));
+        assertEquals(96, sim.health(target));
+        assertEquals(2, engine.activeZones());
+        assertEquals(0, engine.activeCasts());
+        sim.advance(2);
+        assertEquals(76, sim.health(target));
+        assertEquals(0, engine.activeZones());
+        assertTrue(sim.errors().isEmpty());
+    }
+
     @Test void fullChargePowerIsRetainedByAnIndependentProjectile() {
         var skill = new SkillCompiler().compile("rain", """
                 id: rain
