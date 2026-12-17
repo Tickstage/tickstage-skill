@@ -100,6 +100,48 @@ class ConditionTest {
         assertThrows(IllegalArgumentException.class, () -> Condition.compile("skill.level"));
     }
 
+    @Test void shortCircuitCollectsReferencesWithoutRequiringContextUntilRead() {
+        var condition = Condition.compile("skill.level == 1 || (target.stacks(ember) > 0 && "
+                + "caster.resource(mana) >= target.health) || caster.stacks(ember) == target.resource(core:rage)");
+        assertEquals(Set.of("health"), condition.attributes());
+        assertEquals(Set.of("ember"), condition.statuses());
+        assertEquals(Set.of("mana", "core:rage"), condition.resources());
+        assertThrows(UnsupportedOperationException.class, condition.statuses()::clear);
+        assertThrows(UnsupportedOperationException.class, condition.resources()::clear);
+        assertTrue(condition.test(null, caster, target, 1));
+        assertThrows(IllegalStateException.class, () -> condition.test(null, caster, target, 2));
+        assertFalse(test("false && target.resource(mana) > 0"));
+        assertThrows(IllegalArgumentException.class, () -> Condition.compile("true || target.stacks('bad') > 1"));
+    }
+
+    @Test void contextFlowsThroughGroupedComparisonsAndBothFormulaOperands() {
+        var condition = Condition.compile("!(target.stacks ( fire:ember ) * 2 < caster.resource(mana)) "
+                + "&& (caster.attack + skill.level) >= (target.resource(rage) - caster.stacks(focus))");
+        var context = new Formula.Context() {
+            double mana = 4;
+            @Override public double get(UUID actor, String key) {
+                assertEquals(caster, actor);
+                assertEquals("attack", key);
+                return 3;
+            }
+            @Override public int stacks(UUID source, UUID recipient, String id) {
+                assertEquals(caster, source);
+                assertEquals(id.equals("fire:ember") ? target : caster, recipient);
+                return 2;
+            }
+            @Override public double resource(UUID actor, String id) {
+                assertEquals(id.equals("mana") ? caster : target, actor);
+                return id.equals("mana") ? mana : 7;
+            }
+        };
+        assertFalse(condition.test(context, caster, target));
+        assertTrue(condition.test(context, caster, target, 2));
+        context.mana = 5;
+        assertFalse(condition.test(context, caster, target, 2));
+        context.mana = Double.NaN;
+        assertThrows(ArithmeticException.class, () -> condition.test(context, caster, target, 2));
+    }
+
     private boolean test(String source) {
         return Condition.compile(source).test(null, caster, target);
     }

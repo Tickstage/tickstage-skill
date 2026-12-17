@@ -7,6 +7,12 @@ import java.util.UUID;
 
 /** Small arithmetic language. Compilation binds the read side and attribute name once. */
 public final class Formula {
+    /** Additional live reads available to skill expressions. */
+    public interface Context extends Attributes.Base {
+        int stacks(UUID source, UUID target, String id);
+        double resource(UUID actor, String id);
+    }
+
     @FunctionalInterface
     private interface Value {
         double read(Attributes.Base world, UUID caster, UUID target, int level);
@@ -14,32 +20,44 @@ public final class Formula {
 
     private final Value root;
     private final Set<String> attributes;
+    private final Set<String> statuses;
+    private final Set<String> resources;
 
-    private Formula(Value root, Set<String> attributes) {
+    private Formula(Value root, Parser parser) {
         this.root = root;
-        this.attributes = Set.copyOf(attributes);
+        this.attributes = Set.copyOf(parser.attributes);
+        this.statuses = Set.copyOf(parser.statuses);
+        this.resources = Set.copyOf(parser.resources);
     }
 
     public static Formula compile(String expression) {
         return compile(expression, false);
     }
 
-    /** Only formulas evaluated in a skill context may reference skill.level. */
+    /** Skill formulas may read skill.level, status stacks and resource balances. */
     public static Formula compileSkill(String expression) {
         return compile(expression, true);
     }
 
-    private static Formula compile(String expression, boolean allowLevel) {
+    private static Formula compile(String expression, boolean skill) {
         if (expression.length() > 256) throw new IllegalArgumentException("Formula exceeds 256 characters");
-        Parser parser = new Parser(expression, allowLevel);
+        Parser parser = new Parser(expression, skill);
         Value root = parser.expression(0);
         parser.space();
         if (parser.at != expression.length()) throw parser.error("Unexpected token");
-        return new Formula(root, parser.attributes);
+        return new Formula(root, parser);
     }
 
     public Set<String> attributes() {
         return attributes;
+    }
+
+    public Set<String> statuses() {
+        return statuses;
+    }
+
+    public Set<String> resources() {
+        return resources;
     }
 
     public double evaluate(CombatWorld world, UUID caster, UUID target) {
@@ -68,6 +86,11 @@ public final class Formula {
         if (level < 1 || level > 1000) throw new IllegalArgumentException("Expected skill level in 1..1000");
     }
 
+    private static Context context(Attributes.Base attributes) {
+        if (attributes instanceof Context context) return context;
+        throw new IllegalStateException("Status and resource reads require Formula.Context");
+    }
+
     private static double finite(double value) {
         if (!Double.isFinite(value)) throw new ArithmeticException("Non-finite arithmetic expression");
         return value;
@@ -75,13 +98,15 @@ public final class Formula {
 
     private static final class Parser {
         final String text;
-        final boolean allowLevel;
+        final boolean skill;
         final Set<String> attributes = new HashSet<>();
+        final Set<String> statuses = new HashSet<>();
+        final Set<String> resources = new HashSet<>();
         int at;
 
-        Parser(String text, boolean allowLevel) {
+        Parser(String text, boolean skill) {
             this.text = text;
-            this.allowLevel = allowLevel;
+            this.skill = skill;
         }
 
         IllegalArgumentException error(String message) {
@@ -127,6 +152,20 @@ public final class Formula {
             }
         }
 
+        String argument() {
+            space();
+            int end = text.indexOf(')', at);
+            if (end < 0) throw error("Expected ')'");
+            String id = text.substring(at, end).stripTrailing();
+            try {
+                Skill.checkId(id);
+            } catch (IllegalArgumentException invalid) {
+                throw error("Expected a status or resource identifier");
+            }
+            at = end + 1;
+            return id;
+        }
+
         Value atom(int depth) {
             if (depth > 24) throw error("Nesting limit exceeded");
             if (take('-')) {
@@ -146,12 +185,23 @@ public final class Formula {
             }
             String token = text.substring(start, at);
             if (token.equals("skill.level")) {
-                if (!allowLevel) throw error("skill.level requires a skill formula");
+                if (!skill) throw error("skill.level requires a skill formula");
                 return (w, c, t, level) -> level;
             }
             if (token.matches("(caster|target)\\.[a-z][a-z0-9_]*")) {
                 boolean caster = token.startsWith("caster.");
                 String key = token.substring(7);
+                if ((key.equals("stacks") || key.equals("resource")) && take('(')) {
+                    if (!skill) throw error(token + " requires a skill formula");
+                    if (depth >= 24) throw error("Nesting limit exceeded");
+                    String id = argument();
+                    if (key.equals("stacks")) {
+                        statuses.add(id);
+                        return (w, c, t, level) -> context(w).stacks(c, caster ? c : t, id);
+                    }
+                    resources.add(id);
+                    return (w, c, t, level) -> finite(context(w).resource(caster ? c : t, id));
+                }
                 attributes.add(key);
                 return (w, c, t, level) -> finite(w.get(caster ? c : t, key));
             }

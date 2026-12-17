@@ -36,7 +36,7 @@ public final class SkillEngine implements AutoCloseable {
     private final CombatWorld world;
     private final Reservations reservations;
     private final Attributes attributes;
-    private final Attributes.Base readAttribute;
+    private final Formula.Context values;
     private final DamagePipeline damage;
     private final ResourcePort resources;
     private final ProjectileWorld space;
@@ -68,7 +68,13 @@ public final class SkillEngine implements AutoCloseable {
         this.resources = Objects.requireNonNull(resources);
         this.world = Objects.requireNonNull(world);
         attributes = new Attributes(world::attribute);
-        readAttribute = attributes::get;
+        values = new Formula.Context() {
+            @Override public double get(UUID actor, String key) { return attributes.get(actor, key); }
+            @Override public double resource(UUID actor, String id) { return balance(actor, id); }
+            @Override public int stacks(UUID source, UUID target, String id) {
+                return statuses.stacks(source, target, id);
+            }
+        };
         damage = Objects.requireNonNull(world.damagePipeline(attributes));
         motions = new MotionEngine(world.motionWorld());
         zones = new ZoneEngine(world, zoneEffects(Power.BASE));
@@ -378,7 +384,7 @@ public final class SkillEngine implements AutoCloseable {
                 statuses.remove(owner, target, id);
                 return;
             }
-            double amount = effect.amount().evaluateWith(readAttribute, owner, target);
+            double amount = effect.amount().evaluateWith(values, owner, target);
             if (periodic) amount *= status.stacks();
             if (amount > 0 && statuses.current(status))
                 damage.apply(new DamageRequest(owner, target, id, amount, effect.type()));
@@ -590,7 +596,7 @@ public final class SkillEngine implements AutoCloseable {
     private void immediate(Action action, UUID caster, UUID from, UUID target, String id, Cast parent, Power power) {
         switch (action) {
             case Action.Branch branch -> {
-                boolean taken = branch.condition().test(readAttribute, caster, target, power.level);
+                boolean taken = branch.condition().test(values, caster, target, power.level);
                 for (Action effect : taken ? branch.thenActions() : branch.elseActions()) {
                     if (closed || !world.active(caster) || !world.active(target)) break;
                     if (parent != null && !parent.running()) break;
@@ -598,7 +604,7 @@ public final class SkillEngine implements AutoCloseable {
                 }
             }
             case Action.Damage hit -> {
-                double amount = hit.amount().evaluateWith(readAttribute, caster, target, power.level) * power.scale;
+                double amount = hit.amount().evaluateWith(values, caster, target, power.level) * power.scale;
                 if (amount <= 0 || closed || !world.active(caster) || !world.active(target)) return;
                 if (parent != null && !parent.running()) return;
                 var result = damage.apply(new DamageRequest(caster, target, id, amount, hit.type()));
@@ -612,7 +618,7 @@ public final class SkillEngine implements AutoCloseable {
                 }
             }
             case Action.Heal heal -> {
-                double amount = heal.amount().evaluateWith(readAttribute, caster, target, power.level) * power.scale;
+                double amount = heal.amount().evaluateWith(values, caster, target, power.level) * power.scale;
                 if (amount > 0 && !closed && (parent == null || parent.running()))
                     world.heal(caster, heal.self() ? caster : target, amount);
             }

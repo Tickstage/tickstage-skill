@@ -7,6 +7,7 @@ import dev.tickstage.skill.core.status.StatusDefinition;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Predicate;
 
 /** Static linking checks. Walk every branch once, including currently unreachable effects. */
@@ -52,6 +53,14 @@ public final class SkillValidation {
         if (status.onFull() != null) check(source, List.of(status.onFull()));
     }
 
+    private void checkReferences(String source, Set<String> attributes, Set<String> balances) {
+        attributes.forEach(key -> checkAttribute(source, key));
+        if (resources != null) {
+            for (String id : balances)
+                if (!resources.containsKey(id)) throw new IllegalArgumentException(source + " 未定义的资源 " + id);
+        }
+    }
+
     private void checkAttribute(String source, String key) {
         if (!attribute.test(key)) throw new IllegalArgumentException(source + " 不支持的属性 " + key);
     }
@@ -60,7 +69,7 @@ public final class SkillValidation {
         for (var action : actions) {
             switch (action) {
                 case Action.Branch branch -> {
-                    branch.condition().attributes().forEach(key -> checkAttribute(source, key));
+                    checkReferences(source, branch.condition().attributes(), branch.condition().resources());
                     check(source, branch.thenActions());
                     check(source, branch.elseActions());
                 }
@@ -88,11 +97,11 @@ public final class SkillValidation {
                 case Action.Fx effect -> {
                     if (!fx.test(effect.id())) throw new IllegalArgumentException(source + " 不支持的特效 " + effect.id());
                 }
-                case Action.Heal heal -> heal.amount().attributes().forEach(key -> checkAttribute(source, key));
+                case Action.Heal heal -> checkReferences(source, heal.amount().attributes(), heal.amount().resources());
                 case Action.Damage damage -> {
                     if (!damageType.test(damage.type()))
                         throw new IllegalArgumentException(source + " 不支持的伤害类型 " + damage.type());
-                    damage.amount().attributes().forEach(key -> checkAttribute(source, key));
+                    checkReferences(source, damage.amount().attributes(), damage.amount().resources());
                     check(source, damage.onDamage());
                 }
             }

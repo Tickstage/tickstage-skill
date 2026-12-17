@@ -247,6 +247,7 @@ public final class SkillCompiler {
                     } catch (IllegalArgumentException error) {
                         throw condition.error(error.getMessage());
                     }
+                    checkStatuses(condition, compiled.statuses());
                     actions.add(new Action.Branch(compiled,
                             actions(branch.require("then"), Scope.IMMEDIATE),
                             branch.get("else") == null ? List.of() : actions(branch.get("else"), Scope.IMMEDIATE)));
@@ -467,7 +468,7 @@ public final class SkillCompiler {
         return remove ? new Action.RemoveStatus(id, self) : new Action.Status(definition, stacks, self);
     }
 
-    private static Action.Heal heal(YamlValue body) {
+    private Action.Heal heal(YamlValue body) {
         if (!body.isMapping()) return new Action.Heal(formula(body), true);
         var fields = body.fields("amount", "target");
         return new Action.Heal(formula(fields.require("amount")), self(fields.get("target"), true));
@@ -484,8 +485,16 @@ public final class SkillCompiler {
         return new Action.Damage(formula(amount, false), type);
     }
 
-    private static Formula formula(YamlValue amount) {
-        return formula(amount, true);
+    private Formula formula(YamlValue amount) {
+        var parsed = formula(amount, true);
+        checkStatuses(amount, parsed.statuses());
+        return parsed;
+    }
+
+    private void checkStatuses(YamlValue at, Set<String> ids) {
+        for (String id : ids) {
+            if (!statuses.containsKey(id)) throw at.error("unknown status: " + id);
+        }
     }
 
     private static Formula formula(YamlValue amount, boolean skill) {

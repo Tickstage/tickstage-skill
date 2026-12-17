@@ -68,6 +68,97 @@ class FormulaTest {
         }
     }
 
+    @Test void skillReadsBindSourceRecipientAndIdsAndUseLiveValues() {
+        UUID caster = UUID.randomUUID(), target = UUID.randomUUID();
+        var formula = Formula.compileSkill("caster.attack * target.stacks( ember ) + caster.stacks (fire:ember) "
+                + "+ caster.resource(mana) - target.resource( core:rage ) / skill.level");
+        assertEquals(Set.of("attack"), formula.attributes());
+        assertEquals(Set.of("ember", "fire:ember"), formula.statuses());
+        assertEquals(Set.of("mana", "core:rage"), formula.resources());
+        assertThrows(UnsupportedOperationException.class, formula.statuses()::clear);
+        assertThrows(UnsupportedOperationException.class, formula.resources()::clear);
+        var context = new Formula.Context() {
+            int stacks = 3;
+            double mana = 2.5;
+            @Override public double get(UUID actor, String key) {
+                assertEquals(caster, actor);
+                assertEquals("attack", key);
+                return 4;
+            }
+            @Override public int stacks(UUID source, UUID recipient, String id) {
+                assertEquals(caster, source);
+                if (id.equals("ember")) {
+                    assertEquals(target, recipient);
+                    return stacks;
+                }
+                assertEquals("fire:ember", id);
+                assertEquals(caster, recipient);
+                return 1;
+            }
+            @Override public double resource(UUID actor, String id) {
+                if (id.equals("mana")) {
+                    assertEquals(caster, actor);
+                    return mana;
+                }
+                assertEquals(target, actor);
+                assertEquals("core:rage", id);
+                return 8;
+            }
+        };
+        assertEquals(11.5, formula.evaluateWith(context, caster, target, 2));
+        context.stacks = 0;
+        context.mana = 1.25;
+        assertEquals(-1.75, formula.number(context, caster, target, 2));
+        assertEquals(0, formula.evaluateWith(context, caster, target, 2));
+    }
+
+    @Test void contextualReadsRequireSkillCompilationAndAnActualContext() {
+        for (String atom : new String[]{"target.stacks(ember)", "caster.resource(mana)"}) {
+            assertThrows(IllegalArgumentException.class, () -> Formula.compile(atom));
+            var skill = Formula.compileSkill(atom);
+            var error = assertThrows(IllegalStateException.class,
+                    () -> skill.number((actor, key) -> fail("unexpected attribute"), null, null));
+            assertTrue(error.getMessage().contains("Formula.Context"));
+            assertThrows(IllegalStateException.class, () -> skill.number(null, null, null));
+        }
+        for (var plain : new Formula[]{Formula.compile("target.stacks + caster.resource"),
+                Formula.compileSkill("target.stacks + caster.resource")}) {
+            assertEquals(Set.of("stacks", "resource"), plain.attributes());
+            assertTrue(plain.statuses().isEmpty());
+            assertTrue(plain.resources().isEmpty());
+            assertEquals(2, plain.evaluateWith((actor, key) -> 1, null, null));
+        }
+    }
+
+    @Test void contextualArgumentsAreSingleIdentifiersAndCountTowardsNesting() {
+        String atom = "target.stacks(core:a.b-c_d)";
+        assertEquals(Set.of("core:a.b-c_d"),
+                Formula.compileSkill("(".repeat(23) + atom + ")".repeat(23)).statuses());
+        assertThrows(IllegalArgumentException.class,
+                () -> Formula.compileSkill("(".repeat(24) + atom + ")".repeat(24)));
+        for (String input : new String[]{"", " ", "A", "0", "a:b:c", "a b", "'ember'", "\"ember\"",
+                "a,b", "foo()", "a + b", "a / b", "a".repeat(97)}) {
+            for (String key : new String[]{"target.stacks", "caster.resource"}) {
+                assertThrows(IllegalArgumentException.class, () -> Formula.compileSkill(key + "(" + input + ")"), input);
+            }
+        }
+        for (String input : new String[]{"target.stacks(ember", "target.stacks(ember))", "target.stacks(ember)(a)",
+                "skill.stacks(a)", "resource(a)", "caster.resources(a)", "target.stack(a)", "caster .resource(a)"})
+            assertThrows(IllegalArgumentException.class, () -> Formula.compileSkill(input), input);
+    }
+
+    @Test void nonFiniteResourceFailsBeforeDivisionCanMaskIt() {
+        var formula = Formula.compileSkill("1 / caster.resource(mana)");
+        for (double value : new double[]{Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY}) {
+            var context = new Formula.Context() {
+                @Override public double get(UUID actor, String key) { return fail(key); }
+                @Override public int stacks(UUID source, UUID recipient, String id) { return fail(id); }
+                @Override public double resource(UUID actor, String id) { return value; }
+            };
+            assertThrows(ArithmeticException.class, () -> formula.number(context, null, null));
+        }
+    }
+
     private double evaluate(String expression) {
         return Formula.compile(expression).evaluate(null, null, null);
     }

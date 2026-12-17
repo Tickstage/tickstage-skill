@@ -20,10 +20,14 @@ public final class Condition {
 
     private final Predicate root;
     private final Set<String> attributes;
+    private final Set<String> statuses;
+    private final Set<String> resources;
 
-    private Condition(Predicate root, Set<String> attributes) {
+    private Condition(Predicate root, Parser parser) {
         this.root = root;
-        this.attributes = Set.copyOf(attributes);
+        this.attributes = Set.copyOf(parser.attributes);
+        this.statuses = Set.copyOf(parser.statuses);
+        this.resources = Set.copyOf(parser.resources);
     }
 
     public static Condition compile(String text) {
@@ -32,7 +36,7 @@ public final class Condition {
         Predicate root = parser.or(0);
         parser.space();
         if (parser.at != text.length()) throw parser.error("Unexpected token");
-        return new Condition(root, parser.attributes);
+        return new Condition(root, parser);
     }
 
     public boolean test(Attributes.Base attributes, UUID caster, UUID target) {
@@ -48,9 +52,19 @@ public final class Condition {
         return attributes;
     }
 
+    public Set<String> statuses() {
+        return statuses;
+    }
+
+    public Set<String> resources() {
+        return resources;
+    }
+
     private static final class Parser {
         final String text;
         final Set<String> attributes = new HashSet<>();
+        final Set<String> statuses = new HashSet<>();
+        final Set<String> resources = new HashSet<>();
         int at;
 
         Parser(String text) { this.text = text; }
@@ -139,6 +153,8 @@ public final class Condition {
         Formula formula(int start, int end) {
             Formula formula = Formula.compileSkill(text.substring(start, end).strip());
             attributes.addAll(formula.attributes());
+            statuses.addAll(formula.statuses());
+            resources.addAll(formula.resources());
             return formula;
         }
     }
