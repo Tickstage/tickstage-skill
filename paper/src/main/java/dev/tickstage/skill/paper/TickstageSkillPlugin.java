@@ -129,6 +129,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
                 getConfig().getInt("limits.zones", CombatLimits.DEFAULT.zones()));
         effects = new PaperEffects(getServer(), getConfig().getInt("limits.particles-per-viewer", 256),
                 getConfig().getInt("limits.particles-total", 8192));
+        getServer().getPluginManager().registerEvents(effects.audience(), this);
         ResourcePort accounts;
         String resourceProvider = getConfig().getString("resource-provider", "");
         if (resourceProvider.isBlank()) accounts = new ResourcePool(resources);
@@ -190,6 +191,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         }
         if (ticker != null) ticker.cancel();
         if (feedback != null) feedback.close();
+        if (effects != null) effects.audience().invalidate();
         if (passives != null) passives.close();
         if (levels != null) levels.close();
         if (actions != null) actions.close();

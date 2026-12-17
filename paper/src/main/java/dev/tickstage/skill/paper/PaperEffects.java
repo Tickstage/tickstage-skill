@@ -49,12 +49,16 @@ final class PaperEffects {
     private static final int MAX_LENGTH = 80;
     private final Server server;
     private final Budget budget;
+    private final ParticleViewers audience;
     private long sent;
 
     PaperEffects(Server server, int perViewerPerTick, int totalPerTick) {
         this.server = server;
+        this.audience = new ParticleViewers(server);
         this.budget = new Budget(perViewerPerTick, totalPerTick);
     }
+
+    ParticleViewers audience() { return audience; }
 
     /** Cumulative particle deliveries submitted to Paper, counted per recipient. */
     long sent() { return sent; }
@@ -65,13 +69,13 @@ final class PaperEffects {
     static Vec3 ringOffset(int index) { return RING[index]; }
 
     void guardRing(UUID anchor) {
-        if (!budget.enabled()) return;
+        if (!budget.enabled() || !audience.any()) return;
         if (!(server.getEntity(anchor) instanceof LivingEntity entity) || !entity.isValid() || entity.isDead()) return;
         ring(entity.getLocation(), .6);
     }
 
     void groundRing(World world, Vec3 point) {
-        if (budget.enabled()) ring(new Location(world, point.x(), point.y(), point.z()), .08);
+        if (budget.enabled() && audience.any()) ring(new Location(world, point.x(), point.y(), point.z()), .08);
     }
 
     private void ring(Location center, double height) {
@@ -83,7 +87,7 @@ final class PaperEffects {
     }
 
     void boundary(Location center, double height, AreaShape shape) {
-        if (!budget.enabled()) return;
+        if (!budget.enabled() || !audience.any()) return;
         switch (shape) {
             case AreaShape.Box box -> draw(center, height, UNIT_BOX, box.width() / 2, box.depth() / 2);
             case AreaShape.Sphere sphere -> draw(center, height, UNIT_CIRCLE, sphere.radius(), sphere.radius());
@@ -95,15 +99,17 @@ final class PaperEffects {
     private void draw(Location center, double height, Vec3[] offsets, double halfX, double halfZ) {
         var world = center.getWorld();
         double padding = offsets == RING ? 0 : Math.max(halfX, halfZ);
-        var nearby = world.getNearbyPlayers(center, RANGE + padding);
+        double radius = RANGE + padding;
+        var nearby = audience.candidates(world, center.getX() - radius, center.getX() + radius);
         if (nearby.isEmpty()) return;
         int tick = server.getCurrentTick();
         var viewers = new Audience<Player>();
-        for (Player player : nearby) {
-            var viewer = player.getLocation();
-            int stride = offsets == RING ? distanceStride(center.distanceSquared(viewer))
-                    : boundaryStride(viewer.getX() - center.getX(), viewer.getY() - center.getY() - height,
-                            viewer.getZ() - center.getZ(), offsets == UNIT_BOX, halfX, halfZ);
+        for (var candidate : nearby) {
+            var viewer = candidate.position();
+            var player = candidate.player();
+            double dx = viewer.x() - center.getX(), dy = viewer.y() - center.getY(), dz = viewer.z() - center.getZ();
+            int stride = offsets == RING ? distanceStride(dx * dx + dy * dy + dz * dz)
+                    : boundaryStride(dx, dy - height, dz, offsets == UNIT_BOX, halfX, halfZ);
             if (stride != 0) viewers.add(player, budget.reserveRing(tick, player.getUniqueId(), stride));
         }
         if (viewers.ends.isEmpty()) return;
@@ -130,7 +136,7 @@ final class PaperEffects {
     }
 
     void lightning(UUID from, UUID target) {
-        if (!budget.enabled()) return;
+        if (!budget.enabled() || !audience.any()) return;
         if (!(server.getEntity(from) instanceof LivingEntity source) || !source.isValid() || source.isDead()
                 || !(server.getEntity(target) instanceof LivingEntity victim) || !victim.isValid() || victim.isDead()
                 || source.getWorld() != victim.getWorld()) return;
@@ -138,7 +144,7 @@ final class PaperEffects {
     }
 
     void lightning(LivingEntity source, Vec3 destination) {
-        if (!budget.enabled()) return;
+        if (!budget.enabled() || !audience.any()) return;
         Location start = source.getEyeLocation();
         Vec3 eye = source instanceof Player ? point(start) : null;
         if (eye != null) {
@@ -149,7 +155,7 @@ final class PaperEffects {
     }
 
     void trail(UUID owner, Vec3 from, Vec3 to) {
-        if (!budget.enabled()) return;
+        if (!budget.enabled() || !audience.any()) return;
         var entity = server.getEntity(owner);
         if (entity == null) return;
         Vec3 eye = entity instanceof Player player ? point(player.getEyeLocation()) : null;
@@ -183,14 +189,14 @@ final class PaperEffects {
         int steps = length == 0 ? 0 : lightning
                 ? Math.clamp((int) Math.ceil(length * 4), 2, 64)
                 : Math.clamp((int) Math.ceil(length * 3), 1, 48);
-        Vec3 center = from.add(delta.multiply(.5));
-        var nearby = world.getNearbyPlayers(new Location(world, center.x(), center.y(), center.z()),
-                RANGE + Math.abs(delta.x()) * .5, RANGE + Math.abs(delta.y()) * .5, RANGE + Math.abs(delta.z()) * .5);
+        var nearby = audience.candidates(world, Math.min(from.x(), to.x()) - RANGE,
+                Math.max(from.x(), to.x()) + RANGE);
         if (nearby.isEmpty()) return;
         int tick = server.getCurrentTick();
         var viewers = new Audience<Player>();
-        for (Player player : nearby) {
-            int stride = stride(from, delta, point(player.getLocation()));
+        for (var candidate : nearby) {
+            var player = candidate.player();
+            int stride = stride(from, delta, candidate.position());
             if (stride == 0) continue;
             viewers.add(player, budget.reserve(tick, player.getUniqueId(), steps, stride));
         }
