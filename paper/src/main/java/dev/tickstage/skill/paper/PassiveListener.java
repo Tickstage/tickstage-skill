@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
+import java.util.function.ToIntBiFunction;
 
 /** Capture confirmed melee events now and dispatch through the shared engine on its next tick. */
 final class PassiveListener implements Listener {
@@ -28,12 +29,15 @@ final class PassiveListener implements Listener {
     private final Server server;
     private final SkillEngine engine;
     private final BooleanSupplier dealingDamage;
+    private final ToIntBiFunction<UUID, Skill> levels;
     private final PassiveQueue queue = new PassiveQueue(1024);
     private Map<PassiveTrigger, List<Passive>> byTrigger = Map.of();
     private Map<String, Skill> skills = Map.of();
     private boolean closed;
 
-    PassiveListener(Server server, SkillEngine engine, BooleanSupplier dealingDamage) {
+    PassiveListener(Server server, SkillEngine engine, BooleanSupplier dealingDamage,
+                    ToIntBiFunction<UUID, Skill> levels) {
+        this.levels = levels;
         this.server = server;
         this.engine = engine;
         this.dealingDamage = dealingDamage;
@@ -91,7 +95,9 @@ final class PassiveListener implements Listener {
         if (!(server.getEntity(other) instanceof Enemy enemy) || !enemy.isValid() || enemy.isDead()
                 || player.getWorld() != enemy.getWorld()) return;
         Skill skill = skills.get(passive.skillId());
-        if (skill != null) engine.cast(actor, skill.selfTarget() ? null : other, skill);
+        if (skill == null) return;
+        int level = levels.applyAsInt(actor, skill);
+        if (!closed && level > 0) engine.cast(actor, skill.selfTarget() ? null : other, skill, level);
     }
 
     void forget(UUID entity) { queue.forget(entity); }

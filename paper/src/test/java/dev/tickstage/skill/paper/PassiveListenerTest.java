@@ -71,7 +71,8 @@ class PassiveListenerTest {
         @Override public DamageResult damage(DamageRequest request) { return fail(); }
         @Override public void fx(String id, UUID from, UUID to) { targets.add(to); }
     });
-    private final PassiveListener listener = new PassiveListener(server, engine, () -> dealing);
+    private int level = 1;
+    private final PassiveListener listener = new PassiveListener(server, engine, () -> dealing, (id, skill) -> level);
     private final List<Passive> rules = List.of(new Passive("strike", PassiveTrigger.MELEE_HIT, "attack"),
             new Passive("counter", PassiveTrigger.DAMAGED, "buff"));
     private final Map<String, Skill> skills = Map.of(
@@ -110,6 +111,20 @@ class PassiveListenerTest {
         listener.tick();
         assertEquals(List.of(other, actor), targets);
         assertEquals(1, listener.dropped());
+    }
+
+    @Test void lockedOrUnavailableLevelAtDispatchBlocksThePassive() {
+        for (int denied : new int[]{0, -1}) {
+            level = 1;
+            melee();
+            level = denied;
+            listener.tick();
+        }
+        assertTrue(targets.isEmpty());
+        level = 1;
+        melee();
+        listener.tick();
+        assertEquals(List.of(other), targets);
     }
 
     @Test void filtersProtectedIndirectAndEngineDamage() {

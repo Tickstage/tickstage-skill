@@ -54,6 +54,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
     private PaperFxService fxService;
     private SkillFeedback feedback;
     private PassiveListener passives;
+    private PlayerSkillLevels levels;
     private ControlListener controls;
     private CombatBridge bridge;
     private PaperEffects effects;
@@ -156,7 +157,10 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
                 new ResourcePool(resources), limits);
         feedback = new SkillFeedback(getServer(), engine, resources.containsKey("mana"),
                 getConfig().getBoolean("feedback.action-bar", true));
-        passives = new PassiveListener(getServer(), engine, PaperCombatWorld::skillDamageActive);
+        levels = new PlayerSkillLevels(getServer().getServicesManager(), getLogger(),
+                getConfig().getString("level-provider", ""));
+        getServer().getPluginManager().registerEvents(levels, this);
+        passives = new PassiveListener(getServer(), engine, PaperCombatWorld::skillDamageActive, levels::level);
         passives.reload(catalog.passives(), catalog.skills());
         getServer().getPluginManager().registerEvents(passives, this);
         controls = new ControlListener(engine);
@@ -186,6 +190,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         if (ticker != null) ticker.cancel();
         if (feedback != null) feedback.close();
         if (passives != null) passives.close();
+        if (levels != null) levels.close();
         if (controls != null) {
             controls.close();
             controls = null;
@@ -321,13 +326,18 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
             return false;
         }
         UUID actor = caster.getUniqueId();
-        var result = engine.cast(actor, target.getUniqueId(), skill);
+        int level = caster instanceof Player ? levels.level(actor, skill) : 1;
+        if (level <= 0) {
+            sender.sendMessage(level == 0 ? "尚未解锁 " + skill.name() : "暂时无法确认技能等级");
+            return false;
+        }
+        var result = engine.cast(actor, target.getUniqueId(), skill, level);
         boolean displayed = sender == caster && caster instanceof Player && feedback.show(actor, skill, result);
         if (boundInput && displayed) return result == CastResult.ACCEPTED;
         if (result == CastResult.COOLDOWN) {
             sender.sendMessage("冷却剩余 " + engine.cooldownRemaining(actor, id) + " tick");
         } else {
-            sender.sendMessage(feedback(result, "开始施放 " + id));
+            sender.sendMessage(feedback(result, "开始施放 " + id + (skill.maxLevel() > 1 ? " 等级 " + level : "")));
         }
         return result == CastResult.ACCEPTED;
     }
