@@ -1,0 +1,109 @@
+package dev.tickstage.skill.cli;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class CheckTest {
+    @TempDir Path temp;
+    private final ByteArrayOutputStream stdout = new ByteArrayOutputStream();
+    private final ByteArrayOutputStream stderr = new ByteArrayOutputStream();
+
+    private int run(String... args) {
+        stdout.reset();
+        stderr.reset();
+        return Check.run(args, new PrintStream(stdout, true, StandardCharsets.UTF_8),
+                new PrintStream(stderr, true, StandardCharsets.UTF_8));
+    }
+
+    private String write(String file, String yaml) throws IOException {
+        return Files.writeString(temp.resolve(file), yaml).toString();
+    }
+
+    @Test void checksAllFilesAfterErrorsAndAllowsUndefinedResourcesByDefault() throws IOException {
+        String first = write("错.yml", "id: first\nrelease: [{delay: 0t}]");
+        String second = write("second.yaml", "id: second\ncost: {mana: 50}\nrelease: [{resource: {id: rage, add: 2}}]");
+        String third = write("third.yml", "id: third\nrelease: []");
+        assertEquals(1, run(first, second, third));
+        assertTrue(stderr.toString(StandardCharsets.UTF_8).contains(first + ":2:"));
+        assertTrue(stderr.toString(StandardCharsets.UTF_8).contains(third + ":2:"));
+        assertTrue(stdout.toString(StandardCharsets.UTF_8).contains("OK second"));
+        assertEquals(0, run(second));
+        assertEquals(1, run(second, second));
+        assertTrue(stderr.toString(StandardCharsets.UTF_8).contains("second"));
+    }
+
+    @Test void loadsStatusDirectoryAndReportsMissingOrDuplicateStatuses() throws IOException {
+        Path directory = Files.createDirectory(temp.resolve("statuses"));
+        String skill = write("skill.yml", "id: flame\nrelease: [{status: burn}, {removeStatus: burn}]");
+        assertEquals(1, run(skill));
+        assertTrue(stderr.toString(StandardCharsets.UTF_8).contains("burn"));
+        write("statuses/burn.yaml", "id: burn\nduration: 5s");
+        write("statuses/ignored.txt", "invalid");
+        assertEquals(0, run(skill, "--statuses", directory.toString()));
+        write("statuses/duplicate.yml", "id: burn\nduration: 1s");
+        assertEquals(1, run("--statuses", directory.toString(), skill));
+        assertTrue(stderr.toString(StandardCharsets.UTF_8).contains("burn"));
+    }
+
+    @Test void validatesCostsAndNestedReferencesIncludingUnreachableBranches() throws IOException {
+        String definitions = write("resources.yml", "mana: {max: 25}");
+        String skill = write("storm.yml", """
+                id: storm
+                cost: {mana: 25}
+                release:
+                  - repeat:
+                      count: 2
+                      interval: 1t
+                      effects:
+                        - projectile:
+                            speed: 10
+                            range: 12
+                            onHit:
+                              - if: 'true'
+                                then: [{fx: arc}]
+                                else: [{resource: {id: rage, add: 1}}]
+                """);
+        assertEquals(1, run("--resources", definitions, skill));
+        assertTrue(stderr.toString(StandardCharsets.UTF_8).contains("rage"));
+        write("resources.yml", "mana: {max: 25}\nrage: {max: 5}");
+        assertEquals(0, run(skill, "--resources", definitions));
+        write("resources.yml", "mana: {max: 24}\nrage: {max: 5}");
+        assertEquals(1, run("--resources", definitions, skill));
+        assertTrue(stderr.toString(StandardCharsets.UTF_8).contains("mana"));
+        write("resources.yml", "{}");
+        assertEquals(1, run("--resources", definitions, skill));
+        assertTrue(stderr.toString(StandardCharsets.UTF_8).contains("mana"));
+    }
+
+    @Test void reportsIoAndDefinitionErrorsWithoutStackTraces() throws IOException {
+        var missing = temp.resolve("missing.yml").toString();
+        assertEquals(1, run(missing));
+        assertTrue(stderr.toString(StandardCharsets.UTF_8).contains(missing));
+        assertEquals(1, run("--statuses", missing, "x.yml"));
+        assertEquals(1, run("--resources", missing, "x.yml"));
+        String invalid = write("bad.yml", "mana: {max: 0}");
+        assertEquals(1, run("--resources", invalid, "x.yml"));
+        assertTrue(stderr.toString(StandardCharsets.UTF_8).contains("$.mana.max"));
+        assertEquals(1, run(write("big.yml", "a".repeat(262145))));
+        assertEquals(0, stdout.size());
+    }
+
+    @Test void distinguishesHelpAndInvalidUsageFromValidationFailure() {
+        assertEquals(0, run("--help"));
+        assertTrue(stdout.toString(StandardCharsets.UTF_8).contains("skill-check.jar"));
+        assertEquals(2, run());
+        assertEquals(2, run("--unknown"));
+        assertEquals(2, run("file.yml", "--statuses"));
+        assertEquals(2, run("--resources", "--statuses", "dir", "file.yml"));
+        assertEquals(2, run("--resources", "a", "--resources", "b", "file.yml"));
+    }
+}
