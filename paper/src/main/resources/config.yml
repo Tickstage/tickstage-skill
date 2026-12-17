@@ -12,6 +12,11 @@ damage-mode: vanilla
 # 可信插件通过 TickstageSkillApi 施法时自行授权并传入等级。
 level-provider: ""
 
+# 留空使用内存账户。指定 SkillResourceProvider 的 ID 后，整套资源交给同一服务原子扣费。
+# 资源名和上限仍取自 resources.yml，初始余额、恢复和持久化由服务负责。
+# 服务失联时暂停施法。扣费结果不明时不重试，不切回本地余额。
+resource-provider: ""
+
 # mapped 和 delegated 需要第三方插件注册 SkillCombatProvider。填写其 id，未就绪时暂停施法。
 combat-provider: ""
 attribute-mapping: {}

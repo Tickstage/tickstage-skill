@@ -157,6 +157,14 @@ class SkillFeedbackTest {
         assertEquals(0, feedback.size());
     }
 
+    @Test void unavailableManaDoesNotHideTheChargePrompt() {
+        try (var unavailable = new SkillEngine(world)) {
+            var hud = new SkillFeedback(unavailable, true, true, (id, text) -> messages.add(plain(text)));
+            assertTrue(hud.show(actor, instant, unavailable.cast(actor, target, instant)));
+            assertEquals("闪电  冷却 0.2 秒  法力未知", messages.getLast());
+        }
+    }
+
     @Test void deliveryFailureCannotPreventReleaseOrChargeTwice() {
         var broken = new SkillFeedback(engine, true, true, (id, text) -> {
             throw new IllegalStateException("test delivery failure");

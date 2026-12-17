@@ -6,6 +6,7 @@ import dev.tickstage.skill.core.passive.Passive;
 import dev.tickstage.skill.compiler.ResourceCompiler;
 import dev.tickstage.skill.core.resource.ResourceDefinition;
 import dev.tickstage.skill.core.resource.ResourcePool;
+import dev.tickstage.skill.core.resource.ResourcePort;
 import dev.tickstage.skill.core.CastResult;
 import dev.tickstage.skill.core.CombatLimits;
 import dev.tickstage.skill.core.Skill;
@@ -152,9 +153,17 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
                 getConfig().getInt("limits.zones", CombatLimits.DEFAULT.zones()));
         effects = new PaperEffects(getServer(), getConfig().getInt("limits.particles-per-viewer", 256),
                 getConfig().getInt("limits.particles-total", 8192));
+        ResourcePort accounts;
+        String resourceProvider = getConfig().getString("resource-provider", "");
+        if (resourceProvider.isBlank()) accounts = new ResourcePool(resources);
+        else {
+            var external = new ExternalResources(getServer().getServicesManager(), getLogger(), resourceProvider, resources);
+            getServer().getPluginManager().registerEvents(external, this);
+            accounts = external;
+        }
         engine = new SkillEngine(new PaperCombatWorld(getServer(), getLogger(), bridge, effects,
                 (id, anchor) -> playback.play(catalog.effects().get(id), anchor), this::syncControls),
-                new ResourcePool(resources), limits);
+                accounts, limits);
         feedback = new SkillFeedback(getServer(), engine, resources.containsKey("mana"),
                 getConfig().getBoolean("feedback.action-bar", true));
         levels = new PlayerSkillLevels(getServer().getServicesManager(), getLogger(),
@@ -262,7 +271,13 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
             case "resources" -> {
                 if (!(sender instanceof Player player)) return false;
                 for (String key : resources.keySet()) {
-                    double value = engine.balance(player.getUniqueId(), key);
+                    double value;
+                    try {
+                        value = engine.balance(player.getUniqueId(), key);
+                    } catch (RuntimeException failure) {
+                        player.sendMessage("无法查询资源 " + key + "，请联系管理员");
+                        break;
+                    }
                     player.sendMessage(String.format(Locale.ROOT, "%s %.1f / %.1f", key, value, resources.get(key).max()));
                 }
             }

@@ -102,7 +102,15 @@ final class SkillFeedback {
             text = text.append(keep ? Component.text("冷却 " + seconds(remaining) + " 秒", GOLD)
                     : Component.text("就绪", GREEN));
         }
-        if (mana) text = text.append(Component.text("  法力 " + balance.format(engine.balance(actor, "mana")), AQUA));
+        if (mana) {
+            try {
+                text = text.append(Component.text("  法力 " + balance.format(engine.balance(actor, "mana")), AQUA));
+            } catch (RuntimeException unavailable) {
+                // An external balance lookup can fail independently of the cast.
+                text = text.append(Component.text("  法力未知", GRAY));
+            }
+            if (viewers.get(actor) != notice) return false;
+        }
         if (!text.equals(notice.last) || now - notice.lastSent >= 20) {
             if (!send.test(actor, text)) return false;
             notice.last = text;
