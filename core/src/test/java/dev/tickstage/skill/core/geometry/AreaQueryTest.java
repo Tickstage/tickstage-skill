@@ -28,7 +28,51 @@ class AreaQueryTest {
         nearest.offer(new UUID(0, 5), new Vec3(0, 1, 0));
         nearest.offer(a, new Vec3(-1, 0, 0));
         assertEquals(List.of(a, b), nearest.result());
-        assertEquals(4, rays.size());
+        assertEquals(List.of(new Vec3(-1, 0, 0), new Vec3(1, 0, 0)), rays);
+    }
+
+    @Test void blockedCandidatesDoNotHideFartherVisibleTargets() {
+        var rays = new ArrayList<Vec3>();
+        var nearest = new AreaQuery.Nearest(ZERO, null, SHAPE, 2, (from, to) -> {
+            rays.add(to);
+            return to.x() > 1;
+        });
+        for (int i = 8; i > 0; i--) nearest.offer(new UUID(0, i), new Vec3(i, 0, 0));
+        var result = List.of(new UUID(0, 2), new UUID(0, 3));
+        assertEquals(result, nearest.result());
+        assertEquals(result, nearest.result());
+        assertEquals(3, rays.size());
+    }
+
+    @Test void batchBoundariesAndOcclusionMatchAFullVisibleSort() {
+        record Point(UUID id, Vec3 position, double distance) {}
+        var rng = new java.util.Random(434);
+        for (int count : new int[]{1, 255, 256, 257, 1500}) {
+            var points = new ArrayList<Point>();
+            for (int i = 0; i < count; i++) {
+                var pos = new Vec3(rng.nextInt(-8, 9), rng.nextInt(-2, 3), rng.nextInt(-8, 9));
+                points.add(new Point(new UUID(0, i), pos, pos.dot(pos)));
+            }
+            for (int limit : new int[]{1, 8, 64}) {
+                var query = new AreaQuery.Nearest(ZERO, null, SHAPE, limit, (a, b) -> b.y() > 0);
+                points.forEach(point -> query.offer(point.id(), point.position()));
+                assertEquals(points.stream().filter(p -> p.distance() <= 64 && p.position().y() > 0)
+                        .sorted(java.util.Comparator.comparingDouble(Point::distance).thenComparing(Point::id))
+                        .limit(limit).map(Point::id).toList(), query.result());
+            }
+        }
+    }
+
+    @Test void denseReversedInputRetainsGlobalNearestAcrossVisibilityBatches() {
+        var rays = new ArrayList<Vec3>();
+        var nearest = new AreaQuery.Nearest(ZERO, null, SHAPE, 8, (from, to) -> {
+            rays.add(to);
+            return true;
+        });
+        for (int i = 500; i > 0; i--) nearest.offer(new UUID(0, i), new Vec3(i / 100.0, 0, 0));
+        var result = nearest.result();
+        for (int i = 0; i < 8; i++) assertEquals(new UUID(0, i + 1), result.get(i));
+        assertEquals(16, rays.size());
     }
 
     @Test

@@ -20,7 +20,7 @@ public final class SimulationAreas implements AreaQuery {
         Vec3 direction = simulation.point(aim).subtract(simulation.point(caster));
         Vec3 origin = simulation.point(center);
         var nearest = new Nearest(origin, direction, shape, limit,
-                sight ? simulation.projectileWorld()::clearLine : null);
+                sight && simulation.projectileWorld().hasObstacles() ? simulation.projectileWorld()::clearLine : null);
         var bounds = shape.bounds(origin, direction);
         simulation.visitEnemies(caster, bounds.min(), bounds.max(), 0, nearest::offer);
         return nearest.result();

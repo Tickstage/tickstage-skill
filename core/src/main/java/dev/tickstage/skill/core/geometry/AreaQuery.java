@@ -16,7 +16,9 @@ public interface AreaQuery {
 
     /** Retain only the nearest eligible actors. Avoid tracing rays for candidates that cannot win. */
     final class Nearest {
-        private record Candidate(UUID id, double distanceSquared) {}
+        // Limit transient storage even when a world query spans thousands of entities.
+        private static final int VISIBILITY_BATCH = 256;
+        private record Candidate(UUID id, Vec3 point, double distanceSquared) {}
         private static final Comparator<Candidate> ORDER = Comparator
                 .comparingDouble(Candidate::distanceSquared).thenComparing(Candidate::id);
 
@@ -26,6 +28,7 @@ public interface AreaQuery {
         private final int limit;
         private final BiPredicate<Vec3, Vec3> visible;
         private final PriorityQueue<Candidate> best = new PriorityQueue<>(ORDER.reversed());
+        private final PriorityQueue<Candidate> pending;
         private final Set<UUID> selected = new HashSet<>();
 
         public Nearest(Vec3 origin, Vec3 direction, AreaShape shape, int limit, BiPredicate<Vec3, Vec3> visible) {
@@ -35,20 +38,47 @@ public interface AreaQuery {
             this.shape = shape;
             this.limit = limit;
             this.visible = visible;
+            this.pending = visible == null ? null : new PriorityQueue<>(ORDER);
         }
 
         public void offer(UUID id, Vec3 point) {
             if (selected.contains(id) || !shape.contains(origin, direction, point)) return;
             Vec3 delta = point.subtract(origin);
-            var candidate = new Candidate(id, delta.dot(delta));
-            if (best.size() == limit && ORDER.compare(candidate, best.element()) >= 0) return;
-            if (visible != null && !visible.test(origin, point)) return;
+            var candidate = new Candidate(id, point, delta.dot(delta));
+            if (cannotWin(candidate)) return;
+            if (pending == null) {
+                select(candidate);
+            } else {
+                pending.add(candidate);
+                if (pending.size() == VISIBILITY_BATCH) checkVisibility();
+            }
+        }
+
+        private boolean cannotWin(Candidate candidate) {
+            return best.size() == limit && ORDER.compare(candidate, best.element()) >= 0;
+        }
+
+        private void select(Candidate candidate) {
             if (best.size() == limit) selected.remove(best.remove().id());
             best.add(candidate);
-            selected.add(id);
+            selected.add(candidate.id());
+        }
+
+        // Process the nearest candidates first. Once the next one cannot enter the visible
+        // top K, none of the remaining candidates in this batch needs a block ray trace.
+        private void checkVisibility() {
+            while (!pending.isEmpty()) {
+                var candidate = pending.remove();
+                if (cannotWin(candidate)) {
+                    pending.clear();
+                    break;
+                }
+                if (!selected.contains(candidate.id()) && visible.test(origin, candidate.point())) select(candidate);
+            }
         }
 
         public List<UUID> result() {
+            if (pending != null) checkVisibility();
             return best.stream().sorted(ORDER).map(Candidate::id).toList();
         }
     }
