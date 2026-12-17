@@ -97,6 +97,16 @@ class ExternalActionsTest {
         assertEquals(2, scans);
     }
 
+    @Test void microsecondDisplayPreservesFastCallbacksWithoutChangingOtherTimingUnits() {
+        var samples = new TickSamples(100);
+        for (int i = 1; i <= 100; i++) samples.record(i * 3L);
+        var snapshot = samples.snapshot();
+        assertEquals(0.000150, snapshot.p50());
+        String report = ExternalActions.timing(snapshot);
+        assertTrue(report.contains("最近 100 次，微秒"));
+        assertTrue(report.contains("P50 0.150  P95 0.285  P99 0.297  最大 0.300"));
+    }
+
     @Test void timingsIncludeFailuresButNotRejectedCallsAndKeepPerRegistrationTotalsSeparate() {
         var provider = add("Demo", mark);
         for (int i = 0; i < 1205; i++) actions.execute(call);

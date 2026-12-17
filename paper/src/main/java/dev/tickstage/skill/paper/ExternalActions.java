@@ -33,13 +33,19 @@ final class ExternalActions implements Listener {
         }
 
         String describe() {
-            return String.format(Locale.ROOT, "本次注册调用 %d  异常 %d  平均 %.4f ms  最大 %.4f ms",
-                    calls, failures, calls == 0 ? 0 : nanos / 1e6 / calls, max / 1e6);
+            return String.format(Locale.ROOT, "本次注册调用 %d  异常 %d  平均 %.3f 微秒  最大 %.3f 微秒",
+                    calls, failures, calls == 0 ? 0 : nanos / 1e3 / calls, max / 1e3);
         }
     }
 
     private final TickSamples samples = new TickSamples(1200);
     TickSamples.Snapshot timings() { return samples.snapshot(); }
+
+    static String timing(TickSamples.Snapshot stats) {
+        return String.format(Locale.ROOT,
+                "扩展回调（已计入施法或引擎推进，最近 %d 次，微秒） P50 %.3f  P95 %.3f  P99 %.3f  最大 %.3f",
+                stats.count(), stats.p50() * 1000, stats.p95() * 1000, stats.p99() * 1000, stats.max() * 1000);
+    }
 
     private final ServicesManager services;
     private final Logger logger;
