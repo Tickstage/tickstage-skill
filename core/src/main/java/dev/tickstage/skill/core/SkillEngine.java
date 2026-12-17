@@ -10,6 +10,7 @@ import dev.tickstage.skill.core.projectile.ProjectileWorld;
 import dev.tickstage.skill.core.resource.ResourcePool;
 import dev.tickstage.skill.core.resource.ResourcePort;
 import dev.tickstage.skill.core.zone.ZoneEngine;
+import dev.tickstage.skill.core.geometry.AreaTarget;
 import dev.tickstage.skill.core.motion.MotionEngine;
 import dev.tickstage.skill.core.motion.MotionSpec;
 import dev.tickstage.skill.core.control.Control;
@@ -77,7 +78,7 @@ public final class SkillEngine implements AutoCloseable {
         };
         damage = Objects.requireNonNull(world.damagePipeline(attributes));
         motions = new MotionEngine(world.motionWorld());
-        zones = new ZoneEngine(world, zoneEffects(Power.BASE));
+        zones = new ZoneEngine(world, zoneEffects(Power.BASE, AreaTarget.ENEMIES));
         space = world.projectileWorld();
         flights = space == null ? null : new ProjectileEngine(space, this::projectileContact);
     }
@@ -487,16 +488,22 @@ public final class SkillEngine implements AutoCloseable {
                     case Action.EndZone end -> zones.end(caster, end.key(), end.expire());
                     case Action.Zone zone -> {
                         claim.createZone();
-                        if (power == Power.BASE) zones.create(caster, target, skill.id(), zone.spec());
-                        else zones.create(caster, target, skill.id(), zone.spec(), zoneEffects(power));
+                        var spec = zone.spec();
+                        if (power == Power.BASE && spec.target() == AreaTarget.ENEMIES)
+                            zones.create(caster, target, skill.id(), spec);
+                        else zones.create(caster, target, skill.id(), spec, zoneEffects(power, spec.target()));
                     }
                     case Action.Area area -> {
                         UUID center = area.atCaster() ? caster : target;
-                        var targets = world.areas().enemies(caster, center, target,
+                        var targets = area.target().select(world.areas(), caster, center, target,
                                 area.shape(), area.limit(), area.sight());
                         for (var victim : targets) {
                             if (!alive(caster)) return;
-                            if (alive(victim)) effects(area.effects(), center, victim);
+                            if (!alive(victim)) continue;
+                            for (var effect : area.effects()) {
+                                immediate(effect, caster, center, victim, skill.id(), this, power, area.target());
+                                if (!alive(victim) || !alive(caster)) break;
+                            }
                         }
                     }
                     case Action.Repeat repeat -> {
@@ -560,18 +567,18 @@ public final class SkillEngine implements AutoCloseable {
                 claim.launch();
                 launch(caster, current, skill.id(), shot, power);
             } else {
-                immediate(action, caster, from, current, skill.id(), this, power);
+                immediate(action, caster, from, current, skill.id(), this, power, null);
             }
             return alive(caster) && alive(current);
         }
     }
 
     // Capture release power without retaining a completed Cast or its scheduled actions.
-    private ZoneEngine.Listener zoneEffects(Power power) {
+    private ZoneEngine.Listener zoneEffects(Power power, AreaTarget selection) {
         return (zoneId, caster, target, center, skillId, effects) -> {
             for (var effect : effects) {
                 if (!zones.current(zoneId) || !world.active(caster) || !world.active(target)) break;
-                immediate(effect, caster, center, target, skillId, null, power);
+                immediate(effect, caster, center, target, skillId, null, power, selection);
             }
         };
     }
@@ -588,19 +595,22 @@ public final class SkillEngine implements AutoCloseable {
         flights.launch(owner, primary, start.get(), direction, shot.spec(), (source, victim) -> {
             for (var effect : shot.onHit()) {
                 if (closed || !world.active(source) || !world.active(victim)) break;
-                immediate(effect, source, source, victim, skillId, null, power);
+                immediate(effect, source, source, victim, skillId, null, power, null);
             }
         });
     }
 
-    private void immediate(Action action, UUID caster, UUID from, UUID target, String id, Cast parent, Power power) {
+    private void immediate(Action action, UUID caster, UUID from, UUID target, String id, Cast parent,
+                           Power power, AreaTarget selection) {
+        boolean friendly = selection == AreaTarget.ALLIES || selection == AreaTarget.PARTY;
+        if (friendly && !selection.permits(world.areas(), caster, target)) return;
         switch (action) {
             case Action.Branch branch -> {
                 boolean taken = branch.condition().test(values, caster, target, power.level);
                 for (Action effect : taken ? branch.thenActions() : branch.elseActions()) {
                     if (closed || !world.active(caster) || !world.active(target)) break;
                     if (parent != null && !parent.running()) break;
-                    immediate(effect, caster, from, target, id, parent, power);
+                    immediate(effect, caster, from, target, id, parent, power, selection);
                 }
             }
             case Action.Damage hit -> {
@@ -614,12 +624,13 @@ public final class SkillEngine implements AutoCloseable {
                 for (var effect : hit.onDamage()) {
                     if (closed || !world.active(caster) || !world.active(target)) break;
                     if (parent != null && !parent.running()) break;
-                    immediate(effect, caster, from, target, id, parent, power);
+                    immediate(effect, caster, from, target, id, parent, power, selection);
                 }
             }
             case Action.Heal heal -> {
                 double amount = heal.amount().evaluateWith(values, caster, target, power.level) * power.scale;
-                if (amount > 0 && !closed && (parent == null || parent.running()))
+                if (amount > 0 && !closed && (parent == null || parent.running())
+                        && (!friendly || selection.permits(world.areas(), caster, target)))
                     world.heal(caster, heal.self() ? caster : target, amount);
             }
             case Action.Motion move -> {

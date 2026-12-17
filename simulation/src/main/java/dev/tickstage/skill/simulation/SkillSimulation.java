@@ -37,7 +37,7 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
 
     private static final class Actor {
         final UUID id;
-        final String team;
+        String team;
         final double maxHealth;
         final Map<String, Double> attributes = new HashMap<>();
         double health;
@@ -133,6 +133,12 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
         return actor;
     }
 
+    /** Team changes take effect on the next selection, without disturbing spatial membership. */
+    public void setTeam(UUID id, String team) {
+        if (team.isBlank()) throw new IllegalArgumentException("Expected team");
+        actor(id).team = team;
+    }
+
     public void move(UUID id, double x, double y, double z) {
         Actor actor = actor(id);
         var next = new Vec3(x, y, z);
@@ -175,10 +181,16 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
     Vec3 point(UUID id) { return actor(id).position; }
 
     void visitEnemies(UUID caster, Vec3 from, Vec3 to, double radius, BiConsumer<UUID, Vec3> offer) {
+        visitActors(caster, from, to, radius, false, false, offer);
+    }
+
+    void visitActors(UUID caster, Vec3 from, Vec3 to, double radius, boolean allies, boolean includeSelf,
+                     BiConsumer<UUID, Vec3> offer) {
         Actor source = actors.get(caster);
         if (source == null || source.health <= 0) return;
         Consumer<Actor> visit = actor -> {
-            if (actor.health > 0 && !source.team.equals(actor.team)) offer.accept(actor.id, actor.position);
+            if (actor.health > 0 && (includeSelf || source != actor) && source.team.equals(actor.team) == allies)
+                offer.accept(actor.id, actor.position);
         };
         if (index == null || !index.visit(from, to, radius, visit)) actors.values().forEach(visit);
     }

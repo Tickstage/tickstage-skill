@@ -35,7 +35,7 @@ class AreaCompilerTest {
                 "shape: box, width: 1, height: 2, depth: 3, radius: 1", "shape: box, width: 1, height: 2",
                 "shape: sector, radius: 4, height: 2, angle: 0", "shape: sector, radius: 4, height: 2, angle: 360.1",
                 "shape: cone, length: 2, radius: 3, angle: 30", "shape: capsule, length: 1, radius: 2, width: 4",
-                "radius: 1, at: self", "radius: 2, target: allies", "radius: 1, limit: 0", "radius: 1, limit: 65",
+                "radius: 1, at: self", "radius: 2, target: caster", "radius: 1, limit: 0", "radius: 1, limit: 65",
                 "radius: 1, sight: yes", "radius: 2, radius: 3")) {
             var error = assertThrows(IllegalArgumentException.class, () -> area(fields), fields);
             assertTrue(error.getMessage().contains("$.release[0].area."), error.getMessage());

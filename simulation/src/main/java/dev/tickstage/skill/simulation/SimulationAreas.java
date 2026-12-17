@@ -16,13 +16,29 @@ public final class SimulationAreas implements AreaQuery {
 
     @Override
     public List<UUID> enemies(UUID caster, UUID center, UUID aim, AreaShape shape, int limit, boolean sight) {
+        return select(caster, center, aim, shape, limit, sight, false, false);
+    }
+
+    @Override
+    public boolean allied(UUID caster, UUID target) {
+        return simulation.active(caster) && simulation.active(target) && !simulation.enemies(caster, target);
+    }
+
+    @Override
+    public List<UUID> allies(UUID caster, UUID center, UUID aim, AreaShape shape, int limit,
+                             boolean sight, boolean includeSelf) {
+        return select(caster, center, aim, shape, limit, sight, true, includeSelf);
+    }
+
+    private List<UUID> select(UUID caster, UUID center, UUID aim, AreaShape shape, int limit,
+                              boolean sight, boolean allies, boolean includeSelf) {
         if (!simulation.active(caster) || !simulation.active(center) || !simulation.active(aim)) return List.of();
         Vec3 direction = simulation.point(aim).subtract(simulation.point(caster));
         Vec3 origin = simulation.point(center);
         var nearest = new Nearest(origin, direction, shape, limit,
                 sight && simulation.projectileWorld().hasObstacles() ? simulation.projectileWorld()::clearLine : null);
         var bounds = shape.bounds(origin, direction);
-        simulation.visitEnemies(caster, bounds.min(), bounds.max(), 0, nearest::offer);
+        simulation.visitActors(caster, bounds.min(), bounds.max(), 0, allies, includeSelf, nearest::offer);
         return nearest.result();
     }
 }

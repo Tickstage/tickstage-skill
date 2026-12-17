@@ -6,6 +6,7 @@ import dev.tickstage.skill.core.Condition;
 import dev.tickstage.skill.core.Formula;
 import dev.tickstage.skill.core.Skill;
 import dev.tickstage.skill.core.geometry.AreaShape;
+import dev.tickstage.skill.core.geometry.AreaTarget;
 import dev.tickstage.skill.core.motion.MotionSpec;
 import dev.tickstage.skill.core.projectile.ProjectileSpec;
 import dev.tickstage.skill.core.status.StatusDefinition;
@@ -298,15 +299,14 @@ public final class SkillCompiler {
                     "radius", "height", "angle", "width", "depth", "length");
             var shape = areaShape(fields);
             boolean atCaster = self(fields.get("at"), false);
-            var target = fields.get("target");
-            if (target != null && !target.string().equals("enemies")) throw target.error("expected enemies");
+            var target = areaTarget(fields.get("target"));
             int limit = fields.get("limit") == null ? 16 : fields.get("limit").integer(1, 64);
             boolean sight = fields.get("sight") == null || fields.get("sight").bool();
-            return new Action.Area(shape, atCaster, limit, sight, actions(fields.require("effects"), Scope.IMMEDIATE));
+            return new Action.Area(shape, atCaster, limit, sight, areaEffects(fields.require("effects"), target), target);
         }
 
         private Action.Zone zone(YamlValue body) {
-            var fields = body.fields("key", "shape", "at", "limit", "sight", "duration", "interval",
+            var fields = body.fields("key", "shape", "at", "target", "limit", "sight", "duration", "interval",
                     "radius", "height", "width", "depth", "onEnter", "onPulse", "onExit", "onExpire");
             String key = fields.get("key") == null ? null : identifier(fields.get("key"));
             var shape = fields.get("shape");
@@ -314,22 +314,41 @@ public final class SkillCompiler {
                 throw shape.error("expected sphere, cylinder or box");
             var volume = areaShape(fields);
             boolean atCaster = self(fields.get("at"), true);
+            var target = areaTarget(fields.get("target"));
             int limit = fields.get("limit") == null ? 16 : fields.get("limit").integer(1, 64);
             boolean sight = fields.get("sight") == null || fields.get("sight").bool();
             int duration = ticks(fields.require("duration"), 1);
             int interval = ticks(fields.require("interval"), 1);
-            var enter = zoneEffects(fields.get("onEnter"));
-            var pulse = zoneEffects(fields.get("onPulse"));
-            var exit = zoneEffects(fields.get("onExit"));
-            var expire = zoneEffects(fields.get("onExpire"));
+            var enter = areaEffects(fields.get("onEnter"), target);
+            var pulse = areaEffects(fields.get("onPulse"), target);
+            var exit = areaEffects(fields.get("onExit"), target);
+            var expire = areaEffects(fields.get("onExpire"), target);
             if (enter.isEmpty() && pulse.isEmpty() && exit.isEmpty() && expire.isEmpty())
                 throw body.error("expected at least one of onEnter, onPulse, onExit or onExpire");
             return new Action.Zone(new ZoneSpec(volume, atCaster, limit, sight, duration, interval,
-                    enter, pulse, exit, expire, key));
+                    enter, pulse, exit, expire, key, target));
         }
 
-        private List<Action> zoneEffects(YamlValue effects) {
-            return effects == null ? List.of() : actions(effects, Scope.IMMEDIATE);
+        private static AreaTarget areaTarget(YamlValue value) {
+            if (value == null) return AreaTarget.ENEMIES;
+            return switch (value.string()) {
+                case "enemies" -> AreaTarget.ENEMIES;
+                case "allies" -> AreaTarget.ALLIES;
+                case "party" -> AreaTarget.PARTY;
+                default -> throw value.error("expected enemies, allies or party");
+            };
+        }
+
+        private List<Action> areaEffects(YamlValue effects, AreaTarget target) {
+            if (effects == null) return List.of();
+            var compiled = actions(effects, Scope.IMMEDIATE);
+            try {
+                // Check expanded calls and shared fragments in the scope of their receiving list.
+                target.validate(compiled);
+            } catch (IllegalArgumentException error) {
+                throw effects.error(error.getMessage());
+            }
+            return compiled;
         }
 
         private Action.Projectile projectile(YamlValue body) {

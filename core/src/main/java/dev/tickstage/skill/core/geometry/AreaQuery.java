@@ -14,6 +14,15 @@ public interface AreaQuery {
     /** Direction is caster to aim, even if the volume and line of sight start at aim. */
     List<UUID> enemies(UUID caster, UUID center, UUID aim, AreaShape shape, int limit, boolean sight);
 
+    /** Existing hosts have no implicit allies. A host supporting parties must also implement allied(). */
+    default List<UUID> allies(UUID caster, UUID center, UUID aim, AreaShape shape, int limit, boolean sight,
+                              boolean includeSelf) {
+        return List.of();
+    }
+
+    /** True for a currently eligible ally, including the caster if eligible. */
+    default boolean allied(UUID caster, UUID target) { return false; }
+
     /** Retain only the nearest eligible actors. Avoid tracing rays for candidates that cannot win. */
     final class Nearest {
         // Limit transient storage even when a world query spans thousands of entities.

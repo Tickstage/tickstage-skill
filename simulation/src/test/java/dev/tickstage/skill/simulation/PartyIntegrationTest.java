@@ -1,0 +1,115 @@
+package dev.tickstage.skill.simulation;
+
+import dev.tickstage.skill.compiler.SkillCompiler;
+import dev.tickstage.skill.compiler.StatusCompiler;
+import dev.tickstage.skill.core.DamageRequest;
+import dev.tickstage.skill.core.geometry.AreaShape;
+import dev.tickstage.skill.core.projectile.Aabb;
+import dev.tickstage.skill.core.projectile.Vec3;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+import static dev.tickstage.skill.core.CastResult.ACCEPTED;
+import static org.junit.jupiter.api.Assertions.*;
+
+class PartyIntegrationTest {
+    private final SkillSimulation sim = new SkillSimulation();
+    private final UUID owner = sim.spawn("blue", 30, 0, 0, 0);
+    private final UUID attacker = sim.spawn("red", 30, 0, 0, 1);
+    private final UUID friend = sim.spawn("blue", 30, 2, 0, 0);
+    private final UUID other = sim.spawn("blue", 30, -2, 0, 0);
+    private final SkillCompiler compiler = new SkillCompiler();
+
+    private void wound(UUID id) {
+        sim.damage(new DamageRequest(attacker, id, "hit", 15, "physical"));
+    }
+
+    @Test void spatialIndexAndLinearQueryAgreeOnOcclusionTiesAndSelfLimit() {
+        var shape = new AreaShape.Sphere(5);
+        sim.projectileWorld().addObstacle(new Aabb(new Vec3(-1.2, -1, -1), new Vec3(-1, 1, 1)));
+        for (int pass = 0; pass < 2; pass++) {
+            assertEquals(List.of(owner), sim.areas().allies(owner, owner, owner, shape, 1, true, true));
+            assertEquals(List.of(friend), sim.areas().allies(owner, owner, owner, shape, 3, true, false));
+            assertEquals(List.of(friend, other), sim.areas().allies(owner, owner, owner, shape, 3, false, false));
+            assertEquals(List.of(attacker), sim.areas().enemies(owner, owner, owner, shape, 3, false));
+            for (int i = 0; i < 80; i++) sim.spawn("blue", 20, i + 20, 0, 0);
+        }
+    }
+
+    @Test void alliesExcludeCasterEvenWhenTheAreaIsCenteredOnAnEnemy() {
+        wound(owner);
+        wound(friend);
+        wound(other);
+        var skill = compiler.compile("aid", """
+                id: aid
+                release:
+                  - area: {at: target, target: allies, radius: 3, limit: 1, effects: [{heal: {amount: 5, target: target}}]}
+                """);
+        assertEquals(ACCEPTED, sim.engine().cast(owner, attacker, skill));
+        assertEquals(15, sim.health(owner));
+        assertEquals(20, sim.health(friend));
+        assertEquals(15, sim.health(other));
+        assertEquals(30, sim.health(attacker));
+    }
+
+    @Test void changingTeamsDoesNotGrantExitRewardsOrFuturePulsesToFormerMembers() {
+        wound(owner);
+        wound(friend);
+        wound(other);
+        var circle = compiler.compile("circle", """
+                id: circle
+                target: self
+                release:
+                  - zone:
+                      key: circle
+                      target: party
+                      radius: 5
+                      duration: 6t
+                      interval: 2t
+                      onEnter: [{heal: {amount: 1, target: target}}]
+                      onPulse: [{heal: {amount: 2, target: target}}]
+                      onExit: [{heal: {amount: 4, target: target}}]
+                      onExpire: [{heal: {amount: 3, target: target}}]
+                """);
+        assertEquals(ACCEPTED, sim.engine().cast(owner, null, circle));
+        sim.setTeam(friend, "red");
+        sim.move(other, 8, 0, 0);
+        sim.advance(2);
+        assertEquals(16, sim.health(friend));
+        assertEquals(20, sim.health(other));
+        assertEquals(18, sim.health(owner));
+        sim.setTeam(friend, "blue");
+        sim.advance(2);
+        assertEquals(19, sim.health(friend));
+        sim.setTeam(friend, "red");
+        assertTrue(sim.engine().endZone(owner, "circle", true));
+        assertEquals(23, sim.health(owner));
+        assertEquals(19, sim.health(friend));
+        assertTrue(sim.errors().isEmpty());
+    }
+
+    @Test void friendlyStatusUsesTheOriginalCasterAsItsSourceAndExpiresNormally() {
+        var buff = new StatusCompiler().compile("ward", """
+                id: ward
+                duration: 3t
+                modifiers: [{attribute: attack, add: 2}]
+                controls: [block_projectiles]
+                """);
+        var skill = new SkillCompiler(Map.of("ward", buff)).compile("ward", """
+                id: share
+                target: self
+                release: [{area: {target: allies, radius: 5, effects: [{status: ward}]}}]
+                """);
+        sim.setAttribute(friend, "attack", 1);
+        assertEquals(ACCEPTED, sim.engine().cast(owner, null, skill));
+        assertEquals(1, sim.engine().stacks(owner, friend, "ward"));
+        assertEquals(0, sim.engine().stacks(owner, attacker, "ward"));
+        assertEquals(0, sim.engine().stacks(owner, owner, "ward"));
+        assertEquals(3, sim.engine().attributes().get(friend, "attack"));
+        sim.advance(3);
+        assertEquals(1, sim.engine().attributes().get(friend, "attack"));
+    }
+}

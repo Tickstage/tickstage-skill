@@ -3,6 +3,7 @@ package dev.tickstage.skill.core.zone;
 import dev.tickstage.skill.core.Action;
 import dev.tickstage.skill.core.CombatWorld;
 import dev.tickstage.skill.core.Skill;
+import dev.tickstage.skill.core.geometry.AreaTarget;
 
 import java.util.Comparator;
 import java.util.HashMap;
@@ -197,11 +198,11 @@ public final class ZoneEngine implements AutoCloseable {
             var query = world.areas();
             if (!current(id)) return;
             // All allowed shapes are direction-independent. Do not retain a discarded primary.
-            var candidates = query.enemies(caster, center, center, spec.shape(), spec.limit(), spec.sight());
+            var candidates = spec.target().select(query, caster, center, center, spec.shape(), spec.limit(), spec.sight());
             if (!current(id)) return;
             var next = new LinkedHashSet<UUID>();
             for (UUID target : candidates) {
-                if (!target.equals(caster) && !forgotten.contains(target)) next.add(target);
+                if (!forgotten.contains(target) && (!caster.equals(target) || spec.target() == AreaTarget.PARTY)) next.add(target);
                 if (next.size() == spec.limit()) break;
             }
             if (!expireOnly) updateMembers(next);
@@ -225,7 +226,8 @@ public final class ZoneEngine implements AutoCloseable {
 
         boolean emit(UUID target, List<Action> actions) {
             if (actions.isEmpty() || forgotten.contains(target)) return current(id);
-            if (!world.active(target) || forgotten.contains(target)) {
+            if (!world.active(target) || forgotten.contains(target)
+                    || (spec.target() != AreaTarget.ENEMIES && !spec.target().permits(world.areas(), caster, target))) {
                 members.remove(target);
                 return current(id);
             }

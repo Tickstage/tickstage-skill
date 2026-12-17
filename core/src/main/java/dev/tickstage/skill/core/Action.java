@@ -3,6 +3,7 @@ package dev.tickstage.skill.core;
 import dev.tickstage.skill.core.status.StatusDefinition;
 import dev.tickstage.skill.core.projectile.ProjectileSpec;
 import dev.tickstage.skill.core.geometry.AreaShape;
+import dev.tickstage.skill.core.geometry.AreaTarget;
 import dev.tickstage.skill.core.zone.ZoneSpec;
 import dev.tickstage.skill.core.motion.MotionSpec;
 import java.util.List;
@@ -71,11 +72,17 @@ public sealed interface Action {
         public Zone { Objects.requireNonNull(spec); }
     }
 
-    record Area(AreaShape shape, boolean atCaster, int limit, boolean sight, List<Action> effects) implements Action {
+    record Area(AreaShape shape, boolean atCaster, int limit, boolean sight, List<Action> effects,
+                AreaTarget target) implements Action {
+        public Area(AreaShape shape, boolean atCaster, int limit, boolean sight, List<Action> effects) {
+            this(shape, atCaster, limit, sight, effects, AreaTarget.ENEMIES);
+        }
+
         public Area {
             Objects.requireNonNull(shape);
             if (limit < 1 || limit > 64) throw new IllegalArgumentException("Expected 1..64 targets");
             effects = immediate(effects, false);
+            target.validate(effects);
         }
     }
 

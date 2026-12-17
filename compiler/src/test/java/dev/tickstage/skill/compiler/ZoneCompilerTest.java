@@ -38,7 +38,7 @@ class ZoneCompilerTest {
         for (var fields : List.of("radius: 0", "radius: 65", "radius: 1, width: 1", "shape: cylinder, radius: 2",
                 "shape: box, height: 2, depth: 2", "shape: box, width: 1, height: 2, depth: 3, radius: 1",
                 "shape: cone, radius: 1", "shape: sector, radius: 1, height: 2", "shape: capsule, radius: 1",
-                "radius: 1, angle: 90", "radius: 1, length: 2", "radius: 1, at: world", "radius: 1, target: enemies",
+                "radius: 1, angle: 90", "radius: 1, length: 2", "radius: 1, at: world", "radius: 1, target: self",
                 "radius: 1, limit: 0", "radius: 1, limit: 65", "radius: 1, sight: yes", "radius: 1, effects: []")) {
             var error = assertThrows(IllegalArgumentException.class, () -> zone(fields + events), fields);
             assertTrue(error.getMessage().contains("$.release[0].zone."), error.getMessage());
