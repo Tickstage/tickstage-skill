@@ -72,6 +72,22 @@ class SkillBenchmarkTest {
         assertEquals(201, staggered.accepted());
     }
 
+    @Test void groundBenchmarkCountsOnlyTheThreePulseTicksAndClearsEveryField() throws Exception {
+        var field = scenario("frost_circle");
+        var before = SkillBenchmark.run(field, 25, true);
+        assertEquals(100, before.beforeClose().zones());
+        assertEquals(0, before.impactTicks());
+        assertEquals(0, before.impactTiming().max());
+        var result = SkillBenchmark.run(field, 200, true);
+        assertEquals(1, result.submissionTicks());
+        assertEquals(100, result.accepted());
+        assertEquals(3, result.impactTicks());
+        assertEquals(2400, result.hits());
+        assertTrue(result.impactTiming().max() <= result.timing().max());
+        assertTrue(result.beforeClose().empty());
+        assertEquals(0, result.errors());
+    }
+
     @Test void repeatedRunsResetTheWorldAndCleanPendingWork() throws Exception {
         var mix = scenario(null);
         var first = SkillBenchmark.run(mix, 400, false);

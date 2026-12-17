@@ -9,6 +9,8 @@ import dev.tickstage.skill.compiler.SkillCompiler;
 import dev.tickstage.skill.compiler.StatusCompiler;
 import dev.tickstage.skill.core.Action;
 import dev.tickstage.skill.core.geometry.AreaTarget;
+import dev.tickstage.skill.core.projectile.Aabb;
+import dev.tickstage.skill.core.projectile.Vec3;
 import dev.tickstage.skill.core.CastResult;
 import dev.tickstage.skill.core.Skill;
 import dev.tickstage.skill.core.SkillEngine;
@@ -52,6 +54,7 @@ public final class SkillBenchmark {
 
     record Timing(long p50, long p95, long p99, long max) {
         static Timing measure(long[] samples) {
+            if (samples.length == 0) return new Timing(0, 0, 0, 0);
             Arrays.sort(samples);
             return new Timing(percentile(samples, 50), percentile(samples, 95), percentile(samples, 99),
                     samples[samples.length - 1]);
@@ -64,7 +67,7 @@ public final class SkillBenchmark {
 
     record Result(int ticks, int attempts, int accepted, int hits, int heals, double restored, int errors, Timing timing,
                   int submissionTicks, Timing submissionTiming, long motionSteps, double distance,
-                  long extensionCalls, long evaluatedArgs, State beforeClose, State afterClose) {
+                  int impactTicks, Timing impactTiming, long extensionCalls, long evaluatedArgs, State beforeClose, State afterClose) {
         void print(String phase) {
             System.out.printf(Locale.ROOT,
                     "%s ticks=%d attempts=%d accepted=%d hits=%d heals=%d restored=%.2f errors=%d tick_ms p50=%.6f p95=%.6f p99=%.6f max=%.6f%n",
@@ -74,6 +77,10 @@ public final class SkillBenchmark {
                     "%s submission_ticks=%d motion_steps=%d moved_blocks=%.3f submission_tick_ms p50=%.6f p95=%.6f p99=%.6f max=%.6f%n",
                     phase, submissionTicks, motionSteps, distance, submissionTiming.p50 / 1e6, submissionTiming.p95 / 1e6,
                     submissionTiming.p99 / 1e6, submissionTiming.max / 1e6);
+            if (impactTicks > 0) System.out.printf(Locale.ROOT,
+                    "%s impact_ticks=%d impact_tick_ms p50=%.6f p95=%.6f p99=%.6f max=%.6f%n",
+                    phase, impactTicks, impactTiming.p50 / 1e6, impactTiming.p95 / 1e6,
+                    impactTiming.p99 / 1e6, impactTiming.max / 1e6);
             System.out.println(phase + " extension_calls=" + extensionCalls + " evaluated_args=" + evaluatedArgs);
             System.out.println(phase + " beforeClose=" + beforeClose + " afterClose=" + afterClose);
             if (attempts > 0 && accepted == 0)
@@ -159,6 +166,8 @@ public final class SkillBenchmark {
     static Result run(Scenario scenario, int ticks, boolean burst, ActionCatalog actions) {
         if (ticks < 1) throw new IllegalArgumentException("Expected a positive tick count");
         var samples = new long[ticks];
+        var impacts = new long[ticks];
+        int impactTicks = 0;
         int interval = burst ? PERIOD : PERIOD / CASTERS;
         var submissions = new long[Math.ceilDiv(ticks, interval)];
         var sim = new SkillSimulation(scenario.resources);
@@ -180,12 +189,16 @@ public final class SkillBenchmark {
             for (int i = 0; i < TARGETS; i++) {
                 targets[i] = sim.spawn("red", 1e9, (i % 25) * .75, 0, (i / 25) * .75);
             }
+            boolean ground = scenario.skills.stream().anyMatch(Skill::pointTarget);
+            if (ground) sim.projectileWorld().addObstacle(new Aabb(new Vec3(-64, -2, -64), new Vec3(64, -1, 64)));
             double startingHealth = scenario.skills.stream().anyMatch(SkillBenchmark::support) ? 5e8 : 1e9;
             for (int i = 0; i < CASTERS; i++) {
                 casters[i] = sim.spawn("blue", 1e9, startingHealth, (i % 10) * 1.5 - 3.75, 0, (i / 10) * 1.5);
                 sim.setAttribute(casters[i], "attack", 4);
+                if (ground) sim.face(casters[i], 3.75, -1, 0);
             }
             for (int tick = 0; tick < ticks; tick++) {
+                long outcomes = sim.impactCount() + counter.calls;
                 long start = System.nanoTime();
                 int phase = tick % PERIOD;
                 if (tick % interval == 0) {
@@ -204,6 +217,8 @@ public final class SkillBenchmark {
                 }
                 engine.tick();
                 samples[tick] = System.nanoTime() - start;
+                // Delayed damage, healing and extension callbacks may run well after the input tick.
+                if (sim.impactCount() + counter.calls != outcomes) impacts[impactTicks++] = samples[tick];
                 // Include the same engine tick as the overall measurement. A burst can occur
                 // less than 1% of the time, so the overall P99 can omit every submission.
                 if (tick % interval == 0) submissions[tick / interval] = samples[tick];
@@ -214,6 +229,8 @@ public final class SkillBenchmark {
         double restored = heals.stream().mapToDouble(SkillSimulation.Heal::restored).sum();
         return new Result(ticks, attempts, accepted, sim.hits().size(), heals.size(), restored, sim.errors().size(),
                 Timing.measure(samples), submissions.length, Timing.measure(submissions),
-                sim.motionWorld().steps(), sim.motionWorld().distance(), counter.calls, counter.arguments, before, State.read(engine));
+                sim.motionWorld().steps(), sim.motionWorld().distance(),
+                impactTicks, Timing.measure(Arrays.copyOf(impacts, impactTicks)),
+                counter.calls, counter.arguments, before, State.read(engine));
     }
 }

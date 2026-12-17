@@ -126,6 +126,7 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
 
 
     public SkillEngine engine() { return engine; }
+    int impactCount() { return hits.size() + heals.size(); }
     public List<Hit> hits() { return List.copyOf(hits); }
     public List<Heal> heals() { return List.copyOf(heals); }
     public List<Fx> effects() { return List.copyOf(effects); }
