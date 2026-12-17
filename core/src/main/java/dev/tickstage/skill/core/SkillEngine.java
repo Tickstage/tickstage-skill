@@ -380,6 +380,14 @@ public final class SkillEngine implements AutoCloseable {
 
     private void immediate(Action action, UUID caster, UUID from, UUID target, String id, Cast parent) {
         switch (action) {
+            case Action.Branch branch -> {
+                boolean taken = branch.condition().test(readAttribute, caster, target);
+                for (Action effect : taken ? branch.thenActions() : branch.elseActions()) {
+                    if (closed || !world.active(caster) || !world.active(target)) break;
+                    if (parent != null && !parent.running()) break;
+                    immediate(effect, caster, from, target, id, parent);
+                }
+            }
             case Action.Damage hit -> {
                 double amount = hit.amount().evaluateWith(readAttribute, caster, target);
                 if (amount <= 0 || closed || !world.active(caster) || !world.active(target)) return;

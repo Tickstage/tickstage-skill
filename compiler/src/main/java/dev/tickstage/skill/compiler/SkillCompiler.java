@@ -1,6 +1,7 @@
 package dev.tickstage.skill.compiler;
 
 import dev.tickstage.skill.core.Action;
+import dev.tickstage.skill.core.Condition;
 import dev.tickstage.skill.core.Formula;
 import dev.tickstage.skill.core.Skill;
 import dev.tickstage.skill.core.geometry.AreaShape;
@@ -11,7 +12,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.function.ToDoubleFunction;
 import java.util.regex.Pattern;
 
 public final class SkillCompiler {
@@ -71,11 +71,25 @@ public final class SkillCompiler {
         List<Action> actions = new ArrayList<>(sequence.size());
         for (var entry : sequence) {
             var fields = switch (scope) {
-                case RELEASE -> entry.fields("damage", "fx", "status", "removeStatus", "resource",
+                case RELEASE -> entry.fields("if", "then", "else", "damage", "fx", "status", "removeStatus", "resource",
                         "projectile", "delay", "repeat", "chain", "area");
-                case REPEAT -> entry.fields("damage", "fx", "status", "removeStatus", "resource", "projectile");
-                case IMMEDIATE -> entry.fields("damage", "fx", "status", "removeStatus", "resource");
+                case REPEAT -> entry.fields("if", "then", "else", "damage", "fx", "status", "removeStatus", "resource", "projectile");
+                case IMMEDIATE -> entry.fields("if", "then", "else", "damage", "fx", "status", "removeStatus", "resource");
             };
+            if (fields.get("if") != null) {
+                var branch = entry.fields("if", "then", "else");
+                var condition = branch.require("if");
+                Condition compiled;
+                try {
+                    compiled = Condition.compile(condition.string());
+                } catch (IllegalArgumentException error) {
+                    throw condition.error(error.getMessage());
+                }
+                actions.add(new Action.Branch(compiled,
+                        actions(branch.require("then"), Scope.IMMEDIATE),
+                        branch.get("else") == null ? List.of() : actions(branch.get("else"), Scope.IMMEDIATE)));
+                continue;
+            }
             if (fields.values().size() != 1) throw entry.error("expected exactly one action");
             var action = fields.values().entrySet().iterator().next();
             var body = action.getValue();
@@ -122,19 +136,22 @@ public final class SkillCompiler {
         String name = shape == null ? "sphere" : shape.string();
         var unused = new LinkedHashMap<>(fields.values());
         unused.keySet().removeAll(List.of("shape", "at", "target", "limit", "sight", "effects"));
-        ToDoubleFunction<String> dimension = key -> {
-            unused.remove(key);
-            return bounded(fields.require(key), key.equals("angle") ? 360 : 64, false);
-        };
+        class Dimensions {
+            double get(String key) {
+                unused.remove(key);
+                return bounded(fields.require(key), key.equals("angle") ? 360 : 64, false);
+            }
+        }
+        var dimensions = new Dimensions();
         AreaShape result = switch (name) {
-            case "sphere" -> new AreaShape.Sphere(dimension.applyAsDouble("radius"));
-            case "cylinder" -> new AreaShape.Cylinder(dimension.applyAsDouble("radius"), dimension.applyAsDouble("height"));
-            case "sector" -> new AreaShape.Sector(dimension.applyAsDouble("radius"), dimension.applyAsDouble("height"),
-                    dimension.applyAsDouble("angle"));
-            case "box" -> new AreaShape.Box(dimension.applyAsDouble("width"), dimension.applyAsDouble("height"),
-                    dimension.applyAsDouble("depth"));
-            case "cone" -> new AreaShape.Cone(dimension.applyAsDouble("length"), dimension.applyAsDouble("radius"));
-            case "capsule" -> new AreaShape.Capsule(dimension.applyAsDouble("length"), dimension.applyAsDouble("radius"));
+            case "sphere" -> new AreaShape.Sphere(dimensions.get("radius"));
+            case "cylinder" -> new AreaShape.Cylinder(dimensions.get("radius"), dimensions.get("height"));
+            case "sector" -> new AreaShape.Sector(dimensions.get("radius"), dimensions.get("height"),
+                    dimensions.get("angle"));
+            case "box" -> new AreaShape.Box(dimensions.get("width"), dimensions.get("height"),
+                    dimensions.get("depth"));
+            case "cone" -> new AreaShape.Cone(dimensions.get("length"), dimensions.get("radius"));
+            case "capsule" -> new AreaShape.Capsule(dimensions.get("length"), dimensions.get("radius"));
             default -> throw shape.error("unknown area shape: " + name);
         };
         if (!unused.isEmpty()) throw unused.firstEntry().getValue().error("unexpected dimension for " + name);

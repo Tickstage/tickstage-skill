@@ -32,15 +32,23 @@ public record Skill(String id, String name, double range, int windupTicks, boole
     }
 
     private static int steps(List<Action> release) {
+        return steps(release, 0);
+    }
+
+    private static int steps(List<Action> release, int depth) {
+        if (depth > 12) throw new IllegalArgumentException("Action nesting exceeds 12");
+
         int steps = 0;
         for (Action action : release) {
             steps += switch (action) {
-                case Action.Area a -> a.limit() * a.effects().size();
-                case Action.Repeat r -> r.count() * steps(r.effects());
-                case Action.Projectile p -> 1 + (1 + p.spec().pierce()) * p.onHit().size();
-                case Action.Chain c -> c.maxTargets() * c.effects().size();
+                case Action.Branch b -> 1 + Math.max(steps(b.thenActions(), depth + 1), steps(b.elseActions(), depth + 1));
+                case Action.Area a -> a.limit() * steps(a.effects(), depth + 1);
+                case Action.Repeat r -> r.count() * steps(r.effects(), depth + 1);
+                case Action.Projectile p -> 1 + (1 + p.spec().pierce()) * steps(p.onHit(), depth + 1);
+                case Action.Chain c -> c.maxTargets() * steps(c.effects(), depth + 1);
                 default -> 1;
             };
+            if (steps > 1024) throw new IllegalArgumentException("Expanded action count exceeds 1024");
         }
         return steps;
     }

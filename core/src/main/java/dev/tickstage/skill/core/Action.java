@@ -51,6 +51,14 @@ public sealed interface Action {
         }
     }
 
+    record Branch(Condition condition, List<Action> thenActions, List<Action> elseActions) implements Action {
+        public Branch {
+            Objects.requireNonNull(condition);
+            thenActions = immediate(thenActions, false);
+            elseActions = elseActions.isEmpty() ? List.of() : immediate(elseActions, false);
+        }
+    }
+
     record Delay(int ticks) implements Action {
         public Delay { Skill.checkTicks(ticks, 1); }
     }
@@ -77,7 +85,7 @@ public sealed interface Action {
         if (copy.isEmpty() || copy.size() > 16) throw new IllegalArgumentException("Expected 1..16 effects");
         for (Action effect : copy) {
             if (launches && effect instanceof Projectile) continue;
-            if (!(effect instanceof Fx || effect instanceof Damage || effect instanceof Resource || effect instanceof Status || effect instanceof RemoveStatus))
+            if (!(effect instanceof Branch || effect instanceof Fx || effect instanceof Damage || effect instanceof Resource || effect instanceof Status || effect instanceof RemoveStatus))
                 throw new IllegalArgumentException("Expected an immediate effect");
         }
         return copy;

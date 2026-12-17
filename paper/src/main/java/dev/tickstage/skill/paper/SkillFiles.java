@@ -71,6 +71,14 @@ final class SkillFiles {
     private static void validate(String source, List<Action> actions, Map<String, ResourceDefinition> resources) {
         for (var action : actions) {
             switch (action) {
+                case Action.Branch branch -> {
+                    for (String key : branch.condition().attributes()) {
+                        if (!PaperCombatWorld.supports(key))
+                            throw new IllegalArgumentException(source + " 不支持的条件属性 " + key);
+                    }
+                    validate(source, branch.thenActions(), resources);
+                    validate(source, branch.elseActions(), resources);
+                }
                 case Action.Area area -> validate(source, area.effects(), resources);
                 case Action.Projectile p -> validate(source, p.onHit(), resources);
                 case Action.Chain chain -> validate(source, chain.effects(), resources);
