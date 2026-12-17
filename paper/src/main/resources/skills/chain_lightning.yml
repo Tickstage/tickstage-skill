@@ -1,0 +1,18 @@
+id: chain_lightning
+name: 连锁闪电
+target:
+  range: 20
+cooldown: 4s
+cast:
+  duration: 6t
+  interruptible: true
+release:
+  - chain:
+      maxTargets: 4
+      radius: 6
+      interval: 3t
+      effects:
+        - fx: lightning_arc
+        - damage:
+            type: magic
+            amount: "5 + caster.attack * 0.5"

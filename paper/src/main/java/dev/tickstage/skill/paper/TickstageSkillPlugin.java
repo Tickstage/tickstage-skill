@@ -1,0 +1,176 @@
+package dev.tickstage.skill.paper;
+
+import dev.tickstage.skill.core.Skill;
+import dev.tickstage.skill.core.SkillEngine;
+import org.bukkit.command.Command;
+import org.bukkit.command.CommandSender;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.Listener;
+import org.bukkit.event.entity.EntityDeathEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.scheduler.BukkitTask;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.FutureTask;
+
+public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
+    static final String ADMIN = "tickstage.skill.admin";
+    private static final String USE = "tickstage.skill.use";
+    private Map<String, Skill> skills = Map.of();
+    private SkillEngine engine;
+    private BukkitTask ticker;
+    private Path directory;
+    private PendingReload reload;
+
+    private record PendingReload(CommandSender sender, FutureTask<Map<String, Skill>> task) {}
+
+    @Override
+    public void onEnable() {
+        directory = getDataFolder().toPath().resolve("skills");
+        if (Files.notExists(directory)) saveResource("skills/chain_lightning.yml", false);
+        try {
+            skills = SkillFiles.load(directory);
+            getLogger().info("已加载技能 " + skills.keySet());
+        } catch (IOException | RuntimeException error) {
+            getLogger().severe("技能加载失败，修复后可执行 /tskill reload。 " + error.getMessage());
+        }
+        engine = new SkillEngine(new PaperCombatWorld(getServer(), getLogger()));
+        getServer().getPluginManager().registerEvents(this, this);
+        ticker = getServer().getScheduler().runTaskTimer(this, this::tick, 1, 1);
+    }
+
+    @Override
+    public void onDisable() {
+        if (ticker != null) ticker.cancel();
+        if (engine != null) engine.close();
+        skills = Map.of();
+        if (reload != null) reload.task().cancel(false);
+        reload = null;
+    }
+
+    @EventHandler
+    public void quit(PlayerQuitEvent event) {
+        engine.cancel(event.getPlayer().getUniqueId());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void death(EntityDeathEvent event) {
+        engine.cancel(event.getEntity().getUniqueId());
+    }
+
+    @Override
+    public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
+        if (args.length == 0) return false;
+        String action = args[0].toLowerCase(Locale.ROOT);
+        boolean adminCommand = action.equals("castas") || action.equals("reload");
+        if (!sender.hasPermission(adminCommand ? ADMIN : USE)) {
+            sender.sendMessage("没有执行该命令的权限");
+            return true;
+        }
+        switch (action) {
+            case "list" -> sender.sendMessage("已加载技能 " + skills.keySet());
+            case "reload" -> reloadSkills(sender);
+            case "interrupt" -> {
+                if (!(sender instanceof Player player)) sender.sendMessage("仅玩家可打断自己的施法");
+                else sender.sendMessage(engine.interrupt(player.getUniqueId()) ? "已打断" : "没有可打断的施法");
+            }
+            case "cast" -> {
+                if (args.length < 2 || args.length > 3) return false;
+                if (sender instanceof Player player) cast(sender, player, args[1], args.length == 3 ? args[2] : null);
+                else sender.sendMessage("控制台请使用 /tskill castas <施法者> <技能ID> <目标>");
+            }
+            case "castas" -> {
+                if (args.length != 4) return false;
+                cast(sender, resolve(args[1]), args[2], args[3]);
+            }
+            default -> { return false; }
+        }
+        return true;
+    }
+
+    private void cast(CommandSender sender, LivingEntity caster, String id, String targetName) {
+        Skill skill = skills.get(id);
+        if (skill == null) {
+            sender.sendMessage("未知技能 " + id);
+            return;
+        }
+        if (caster == null) {
+            sender.sendMessage("找不到施法者");
+            return;
+        }
+        LivingEntity target = targetName == null ? PaperCombatWorld.aim(caster, skill.range()) : resolve(targetName);
+        if (target == null || (target instanceof Player && !sender.hasPermission(ADMIN))) {
+            sender.sendMessage("没有可选目标，请瞄准怪物");
+            return;
+        }
+        UUID actor = caster.getUniqueId();
+        sender.sendMessage(switch (engine.cast(actor, target.getUniqueId(), skill)) {
+            case ACCEPTED -> "开始施放 " + id;
+            case COOLDOWN -> "冷却剩余 " + engine.cooldownRemaining(actor, id) + " tick";
+            case BUSY -> "正在施法";
+            case INVALID_TARGET -> "目标不可攻击、被遮挡或超出范围";
+            case INVALID_CASTER -> "施法者不可用";
+            case CLOSED -> "技能系统已关闭";
+        });
+    }
+
+    private LivingEntity resolve(String name) {
+        if (name.length() != 36) return getServer().getPlayerExact(name);
+        try {
+            Entity entity = getServer().getEntity(UUID.fromString(name));
+            return entity instanceof LivingEntity living ? living : null;
+        } catch (IllegalArgumentException invalid) {
+            return null;
+        }
+    }
+
+    private void reloadSkills(CommandSender sender) {
+        if (reload != null) {
+            sender.sendMessage("技能正在重载");
+            return;
+        }
+        Path path = directory;
+        var read = new FutureTask<>(() -> SkillFiles.load(path));
+        reload = new PendingReload(sender, read);
+        getServer().getScheduler().runTaskAsynchronously(this, read);
+    }
+
+    private void tick() {
+        if (reload != null && reload.task().isDone()) {
+            var ready = reload;
+            reload = null;
+            if (ready.task().state() == FutureTask.State.SUCCESS) {
+                skills = ready.task().resultNow();
+                ready.sender().sendMessage("已重载技能 " + skills.keySet());
+            } else {
+                ready.sender().sendMessage("重载失败，保留原技能。 " + ready.task().exceptionNow().getMessage());
+            }
+        }
+        engine.tick();
+    }
+
+    @Override
+    public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
+        boolean admin = sender.hasPermission(ADMIN);
+        if (!sender.hasPermission(USE)) return List.of();
+        var choices = switch (args.length) {
+            case 1 -> admin ? List.of("list", "cast", "interrupt", "reload", "castas")
+                            : List.of("list", "cast", "interrupt");
+            case 2 -> args[0].equalsIgnoreCase("cast") ? skills.keySet() : List.<String>of();
+            case 3 -> admin && args[0].equalsIgnoreCase("castas") ? skills.keySet() : List.<String>of();
+            default -> List.<String>of();
+        };
+        return choices.stream().filter(s -> s.startsWith(args[args.length - 1])).toList();
+    }
+}
