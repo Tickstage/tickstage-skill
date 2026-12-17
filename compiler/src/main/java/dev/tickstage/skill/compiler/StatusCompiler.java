@@ -6,6 +6,8 @@ import dev.tickstage.skill.core.status.StatusDefinition;
 import dev.tickstage.skill.core.status.StatusDefinition.Refresh;
 
 import java.math.BigDecimal;
+import dev.tickstage.skill.core.control.Control;
+import java.util.EnumSet;
 import java.util.ArrayList;
 
 import static dev.tickstage.skill.compiler.SkillCompiler.damage;
@@ -15,7 +17,7 @@ import static dev.tickstage.skill.compiler.SkillCompiler.ticks;
 public final class StatusCompiler {
     public StatusDefinition compile(String sourceName, String yaml) {
         var root = YamlValue.parse(sourceName, yaml).fields(
-                "id", "duration", "maxStacks", "refresh", "modifiers", "pulse", "onFull");
+                "id", "duration", "maxStacks", "refresh", "modifiers", "pulse", "onFull", "controls");
         String id = identifier(root.require("id"));
         int duration = ticks(root.require("duration"), 1);
         int maxStacks = root.get("maxStacks") == null ? 1 : root.get("maxStacks").integer(1, 1024);
@@ -43,7 +45,19 @@ public final class StatusCompiler {
         if (root.get("onFull") != null) {
             onFull = damage(root.get("onFull").fields("damage").require("damage"));
         }
-        return new StatusDefinition(id, duration, maxStacks, policy, modifiers, interval, periodic, onFull);
+        var controls = EnumSet.noneOf(Control.class);
+        if (root.get("controls") != null) {
+            for (var item : root.get("controls").sequence(3)) {
+                var control = switch (item.string()) {
+                    case "stun" -> Control.STUN;
+                    case "silence" -> Control.SILENCE;
+                    case "root" -> Control.ROOT;
+                    default -> throw item.error("expected stun, silence or root");
+                };
+                if (!controls.add(control)) throw item.error("duplicate control");
+            }
+        }
+        return new StatusDefinition(id, duration, maxStacks, policy, modifiers, interval, periodic, onFull, controls);
     }
 
     private static Modifier modifier(YamlValue entry) {

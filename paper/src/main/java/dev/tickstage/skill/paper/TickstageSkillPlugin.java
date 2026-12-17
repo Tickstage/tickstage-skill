@@ -48,6 +48,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
     private final ComboEngine combos = new ComboEngine();
     private PaperSkillService service;
     private SkillFeedback feedback;
+    private ControlListener controls;
     private CombatBridge bridge;
     private PaperEffects effects;
     private PlaybackLibrary library;
@@ -136,10 +137,12 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         effects = new PaperEffects(getServer(), getConfig().getInt("limits.particles-per-viewer", 256),
                 getConfig().getInt("limits.particles-total", 8192));
         engine = new SkillEngine(new PaperCombatWorld(getServer(), getLogger(), bridge, effects,
-                (id, anchor) -> playback.play(catalog.effects().get(id), anchor)),
+                (id, anchor) -> playback.play(catalog.effects().get(id), anchor), this::syncControls),
                 new ResourcePool(resources), limits);
         feedback = new SkillFeedback(getServer(), engine, resources.containsKey("mana"),
                 getConfig().getBoolean("feedback.action-bar", true));
+        controls = new ControlListener(engine);
+        getServer().getPluginManager().registerEvents(controls, this);
         service = new PaperSkillService(engine, () -> catalog.skills(), getServer()::isPrimaryThread);
         getServer().getServicesManager().register(TickstageSkillApi.class, service, this, ServicePriority.Normal);
         getServer().getPluginManager().registerEvents(this, this);
@@ -157,6 +160,10 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         }
         if (ticker != null) ticker.cancel();
         if (feedback != null) feedback.close();
+        if (controls != null) {
+            controls.close();
+            controls = null;
+        }
         if (engine != null) engine.close();
         if (playback != null) playback.close();
         if (bridge != null) bridge.close();
@@ -305,6 +312,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
             case RESOURCE_ERROR -> "无法确认资源扣除，请联系管理员";
             case COMBAT_UNAVAILABLE -> "战斗服务未就绪，请联系管理员";
             case CAPACITY -> "战斗实例已达上限，本次没有消耗资源";
+            case CONTROLLED -> "当前状态无法施法";
             case BUSY -> "正在施法";
             case INVALID_TARGET -> "目标不可攻击、被遮挡或超出范围";
             case INVALID_CASTER -> "施法者不可用";
@@ -337,6 +345,10 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         getServer().getScheduler().runTaskAsynchronously(this, read);
     }
 
+    private void syncControls() {
+        if (controls != null && isEnabled()) controls.sync(this);
+    }
+
     private void tick() {
         if (reload != null && reload.task().isDone()) {
             var ready = reload;
@@ -352,6 +364,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         long started = System.nanoTime();
         combos.tick();
         engine.tick();
+        syncControls();
         feedback.tick();
         playback.tick();
         samples.record(System.nanoTime() - started);

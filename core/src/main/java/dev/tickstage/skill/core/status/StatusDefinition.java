@@ -3,15 +3,23 @@ package dev.tickstage.skill.core.status;
 import dev.tickstage.skill.core.Action;
 import dev.tickstage.skill.core.Skill;
 import dev.tickstage.skill.core.combat.Modifier;
+import dev.tickstage.skill.core.control.Control;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 
 /** Immutable per-stack modifiers and optional damage actions. A zero interval disables pulses. */
 public record StatusDefinition(String id, int durationTicks, int maxStacks, Refresh refresh,
                                List<Modifier> modifiers, int intervalTicks,
-                               Action.Damage periodic, Action.Damage onFull) {
+                               Action.Damage periodic, Action.Damage onFull, Set<Control> controls) {
     public enum Refresh { RESET, EXTEND, KEEP }
+
+    public StatusDefinition(String id, int durationTicks, int maxStacks, Refresh refresh,
+                            List<Modifier> modifiers, int intervalTicks,
+                            Action.Damage periodic, Action.Damage onFull) {
+        this(id, durationTicks, maxStacks, refresh, modifiers, intervalTicks, periodic, onFull, Set.of());
+    }
 
     public StatusDefinition {
         Skill.checkId(id);
@@ -20,6 +28,7 @@ public record StatusDefinition(String id, int durationTicks, int maxStacks, Refr
         checkStacks(maxStacks);
         Objects.requireNonNull(refresh);
         modifiers = List.copyOf(modifiers);
+        controls = Set.copyOf(controls);
         if (modifiers.size() > 64) throw new IllegalArgumentException("Expected at most 64 modifiers");
         if (hasCallbacks(periodic) || hasCallbacks(onFull))
             throw new IllegalArgumentException("Status damage does not support follow-up actions");

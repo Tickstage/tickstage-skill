@@ -31,6 +31,13 @@ final class PaperCombatWorld implements CombatWorld {
     }
 
     private final CombatBridge bridge;
+    private final Runnable syncControls;
+    private static int skillDamageDepth;
+
+    static boolean skillDamageActive() { return skillDamageDepth > 0; }
+
+    @Override public void movementControlsChanged() { syncControls.run(); }
+
     private final PaperEffects effects;
     private final BiConsumer<String, UUID> playback;
     private final Server server;
@@ -38,7 +45,8 @@ final class PaperCombatWorld implements CombatWorld {
     private final PaperAreas areas;
 
     PaperCombatWorld(Server server, Logger logger, CombatBridge bridge, PaperEffects effects,
-                     BiConsumer<String, UUID> playback) {
+                     BiConsumer<String, UUID> playback, Runnable syncControls) {
+        this.syncControls = syncControls;
         this.playback = playback;
         this.effects = effects;
         this.bridge = bridge;
@@ -162,6 +170,15 @@ final class PaperCombatWorld implements CombatWorld {
         var caster = living(request.caster());
         var victim = living(request.target());
         if (!permitted(caster, victim)) return DamageResult.unknown();
+        skillDamageDepth++;
+        try {
+            return commit(request, caster, victim);
+        } finally {
+            skillDamageDepth--;
+        }
+    }
+
+    private DamageResult commit(DamageRequest request, LivingEntity caster, LivingEntity victim) {
         if (bridge.delegated()) return bridge.submit(request);
         if (request.amount() > Float.MAX_VALUE) throw new IllegalArgumentException("伤害超过游戏数值范围");
         double before = victim.getHealth();

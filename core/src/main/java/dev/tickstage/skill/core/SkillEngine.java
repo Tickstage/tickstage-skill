@@ -11,6 +11,9 @@ import dev.tickstage.skill.core.resource.ResourcePool;
 import dev.tickstage.skill.core.resource.ResourcePort;
 import dev.tickstage.skill.core.zone.ZoneEngine;
 import dev.tickstage.skill.core.motion.MotionEngine;
+import dev.tickstage.skill.core.motion.MotionSpec;
+import dev.tickstage.skill.core.control.Control;
+import dev.tickstage.skill.core.control.ControlState;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -35,6 +38,7 @@ public final class SkillEngine implements AutoCloseable {
     private final ProjectileEngine flights;
     private final ZoneEngine zones;
     private final MotionEngine motions;
+    private final ControlState controls = new ControlState();
     private final StatusEngine statuses = new StatusEngine(new StatusEffects());
     private final Map<UUID, Cast> active = new HashMap<>();
     private final Map<Long, LinkedHashSet<Cast>> schedule = new HashMap<>();
@@ -74,6 +78,18 @@ public final class SkillEngine implements AutoCloseable {
     public double balance(UUID actor, String id) { return resources.amount(actor, id, now); }
 
     public int activeProjectiles() { return flights == null ? 0 : flights.size(); }
+    public boolean controlled(UUID actor, Control control) { return controls.has(actor, control); }
+    public int activeControls() { return controls.size(); }
+    public int movementControls() { return controls.movementCount(); }
+
+    private boolean cannotCast(UUID actor) {
+        return controlled(actor, Control.SILENCE) || controlled(actor, Control.STUN);
+    }
+
+    private boolean rooted(UUID actor) {
+        return controlled(actor, Control.ROOT) || controlled(actor, Control.STUN);
+    }
+
     public int activeMotions() { return motions.size(); }
     public int activeZones() { return zones.size(); }
     public int activeStatuses() { return statuses.size(); }
@@ -94,6 +110,7 @@ public final class SkillEngine implements AutoCloseable {
         if (dispatching || active.containsKey(caster)) return CastResult.BUSY;
         Objects.requireNonNull(skill);
         if (caster == null) return CastResult.INVALID_CASTER;
+        if (cannotCast(caster)) return CastResult.CONTROLLED;
         if (skill.selfTarget()) {
             if (target != null && !caster.equals(target)) return CastResult.INVALID_TARGET;
             target = caster;
@@ -212,6 +229,7 @@ public final class SkillEngine implements AutoCloseable {
         motions.close();
         zones.close();
         statuses.close();
+        controls.clear();
         if (flights != null) flights.close();
         attributes.clear();
         pending = 0;
@@ -289,6 +307,13 @@ public final class SkillEngine implements AutoCloseable {
         }
 
         @Override public void changed(StatusInstance status) {
+            if (!status.definition().controls().isEmpty()) {
+                int before = movementControls();
+                controls.changed(status);
+                if (rooted(status.target())) motions.stop(status.target());
+                if (cannotCast(status.target())) interrupt(status.target());
+                if (before == 0 && movementControls() > 0) notifyMovement();
+            }
             var modifiers = status.definition().modifiers();
             if (modifiers.isEmpty()) return;
             int count = status.stacks();
@@ -298,6 +323,9 @@ public final class SkillEngine implements AutoCloseable {
         }
 
         @Override public void ended(StatusInstance status) {
+            int before = movementControls();
+            if (!status.definition().controls().isEmpty()) controls.ended(status);
+            if (before > 0 && movementControls() == 0) notifyMovement();
             if (!status.definition().modifiers().isEmpty()) attributes.remove(status.target(), key(status));
         }
 
@@ -316,6 +344,15 @@ public final class SkillEngine implements AutoCloseable {
 
         @Override public void onError(StatusInstance status, RuntimeException error) {
             world.onError(status.source(), status.definition().id(), error);
+        }
+    }
+
+    private void notifyMovement() {
+        try {
+            world.movementControlsChanged();
+        } catch (RuntimeException error) {
+            System.getLogger(SkillEngine.class.getName()).log(System.Logger.Level.WARNING,
+                    "Control listener update failed", error);
         }
     }
 
@@ -503,7 +540,10 @@ public final class SkillEngine implements AutoCloseable {
                 if (amount > 0 && !closed && (parent == null || parent.running()))
                     world.heal(caster, heal.self() ? caster : target, amount);
             }
-            case Action.Motion move -> motions.start(caster, target, move.spec());
+            case Action.Motion move -> {
+                UUID mover = move.spec().kind() == MotionSpec.Kind.DASH ? caster : target;
+                if (!rooted(mover)) motions.start(caster, target, move.spec());
+            }
             case Action.Resource resource -> resources.add(resource.self() ? caster : target,
                     resource.id(), resource.delta(), now);
             case Action.Status s -> statuses.apply(caster, s.self() ? caster : target, s.definition(), s.stacks());

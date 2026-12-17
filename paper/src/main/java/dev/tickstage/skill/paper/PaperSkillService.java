@@ -59,6 +59,7 @@ final class PaperSkillService implements TickstageSkillApi {
             case RECOVERING -> Result.RECOVERING;
             case ACCEPTED -> Result.ACCEPTED;
             case COMBAT_UNAVAILABLE -> Result.COMBAT_UNAVAILABLE;
+            case CONTROLLED -> Result.CONTROLLED;
             case CAPACITY -> Result.CAPACITY;
             case BUSY -> Result.BUSY;
             case COOLDOWN -> Result.COOLDOWN;

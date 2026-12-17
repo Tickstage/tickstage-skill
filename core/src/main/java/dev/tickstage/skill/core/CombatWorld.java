@@ -36,6 +36,9 @@ public interface CombatWorld {
     /** Optional for test worlds that only implement instantaneous combat. */
     default ProjectileWorld projectileWorld() { return null; }
 
+    /** Invoked only on transitions into and out of movement control. */
+    default void movementControlsChanged() {}
+
     default MotionWorld motionWorld() { return MotionWorld.NONE; }
 
     default AreaQuery areas() { throw new UnsupportedOperationException("Missing area queries"); }
