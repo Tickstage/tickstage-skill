@@ -145,3 +145,11 @@ export interface ResourceDefinition {
 }
 
 export type Resources = Readonly<Record<string, ResourceDefinition>>;
+
+export type PassiveTrigger = "melee_hit" | "damaged";
+
+export interface Passive {
+  id: string;
+  trigger: PassiveTrigger;
+  skill: string;
+}

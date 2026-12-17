@@ -84,6 +84,17 @@ class CheckTest {
         assertTrue(stderr.toString(StandardCharsets.UTF_8).contains("mana"));
     }
 
+    @Test void linksPassivesToSuccessfullyCompiledSkills() throws IOException {
+        var skill = write("arc.yml", "id: arc\nrelease: [{damage: 2}]");
+        var rules = write("passives.yml", "[{id: shock, trigger: melee_hit, skill: arc}]");
+        assertEquals(0, run("--passives", rules, skill));
+        assertTrue(stdout.toString(StandardCharsets.UTF_8).contains("OK passives 1"));
+        write("passives.yml", "[{id: shock, trigger: melee_hit, skill: unknown}]");
+        assertEquals(1, run(skill, "--passives", rules));
+        assertTrue(stderr.toString(StandardCharsets.UTF_8).contains("$[0].skill"));
+        assertEquals(2, run("--passives", rules, "--passives", rules, skill));
+    }
+
     @Test void reportsIoAndDefinitionErrorsWithoutStackTraces() throws IOException {
         var missing = temp.resolve("missing.yml").toString();
         assertEquals(1, run(missing));

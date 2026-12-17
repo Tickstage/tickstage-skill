@@ -1,4 +1,4 @@
-import type { Resources, StatusDefinition } from "./types.ts";
+import type { Passive, Resources, StatusDefinition } from "./types.ts";
 import { checkDuration, identifier } from "./validation.ts";
 
 export function defineStatus(definition: StatusDefinition): StatusDefinition {
@@ -48,4 +48,18 @@ export function defineResources(resources: Resources): Resources {
     }
   }
   return resources;
+}
+
+/** The Java compiler resolves skill references and excludes charged skills. */
+export function definePassives(passives: readonly Passive[]): readonly Passive[] {
+  if (passives.length > 64) throw new RangeError("Expected at most 64 passives");
+  const seen = new Set<string>();
+  for (const { id, trigger, skill } of passives) {
+    identifier(id);
+    identifier(skill);
+    if (trigger !== "melee_hit" && trigger !== "damaged") throw new RangeError("Expected melee_hit or damaged");
+    if (seen.has(id)) throw new RangeError("Duplicate passive id " + id);
+    seen.add(id);
+  }
+  return passives;
 }

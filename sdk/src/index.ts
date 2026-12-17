@@ -1,8 +1,8 @@
 import { defineBindings, defineCombo } from "./combo.ts";
-import { defineResources, defineStatus } from "./definitions.ts";
+import { definePassives, defineResources, defineStatus } from "./definitions.ts";
 import type { Condition, Formula } from "./condition.ts";
 import type {
-  Action, Area, Chain, Combo, Cue, DamageOptions, Duration, FxAnchor, Immediate, InputBinding, Motion, Projectile, RepeatEffect,
+  Action, Area, Chain, Combo, Cue, DamageOptions, Duration, FxAnchor, Immediate, InputBinding, Motion, Passive, Projectile, RepeatEffect,
   ResourceChange, Resources, Skill, StatusDefinition, StatusRef, Target, TimelineEffect, Zone,
 } from "./types.ts";
 
@@ -130,7 +130,11 @@ export function serializeResources(resources: Resources): string {
   return encode(defineResources(resources));
 }
 
-function encode(document: Skill | Combo | readonly InputBinding[] | StatusDefinition | Resources): string {
+export function serializePassives(passives: readonly Passive[]): string {
+  return encode(definePassives(passives));
+}
+
+function encode(document: Skill | Combo | readonly InputBinding[] | StatusDefinition | Resources | readonly Passive[]): string {
   const json = JSON.stringify(document, (_key, value) => {
     if (typeof value === "number" && (!Number.isFinite(value) || /e/i.test(String(value)))) {
       throw new RangeError("Expected a finite decimal without exponent");

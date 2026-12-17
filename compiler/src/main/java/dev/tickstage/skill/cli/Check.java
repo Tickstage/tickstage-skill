@@ -1,5 +1,6 @@
 package dev.tickstage.skill.cli;
 
+import dev.tickstage.skill.compiler.PassiveCompiler;
 import dev.tickstage.skill.compiler.ResourceCompiler;
 import dev.tickstage.skill.compiler.SkillCompiler;
 import dev.tickstage.skill.compiler.StatusCompiler;
@@ -18,7 +19,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 public final class Check {
-    private static final String USAGE = "java -jar skill-check.jar [--statuses <目录>] [--resources <文件>] <技能.yml...>";
+    private static final String USAGE = "java -jar skill-check.jar [--statuses <目录>] [--resources <文件>] [--passives <文件>] <技能.yml...>";
 
     private Check() {}
 
@@ -27,7 +28,7 @@ public final class Check {
     }
 
     static int run(String[] args, PrintStream out, PrintStream err) {
-        Path statuses = null, resources = null;
+        var options = new HashMap<String, Path>();
         var files = new ArrayList<Path>();
         try {
             for (int i = 0; i < args.length; i++) {
@@ -37,16 +38,11 @@ public final class Check {
                         out.println(USAGE);
                         return 0;
                     }
-                    case "--statuses", "--resources" -> {
+                    case "--statuses", "--resources", "--passives" -> {
                         if (++i == args.length || args[i].startsWith("-") || args[i].isBlank())
                             throw new IllegalArgumentException(arg + " 缺少路径");
-                        if (arg.equals("--statuses")) {
-                            if (statuses != null) throw new IllegalArgumentException("重复参数 " + arg);
-                            statuses = Path.of(args[i]);
-                        } else {
-                            if (resources != null) throw new IllegalArgumentException("重复参数 " + arg);
-                            resources = Path.of(args[i]);
-                        }
+                        if (options.putIfAbsent(arg, Path.of(args[i])) != null)
+                            throw new IllegalArgumentException("重复参数 " + arg);
                     }
                     default -> {
                         if (arg.startsWith("-")) throw new IllegalArgumentException("未知参数 " + arg);
@@ -64,7 +60,8 @@ public final class Check {
         SkillCompiler compiler;
         Map<String, ResourceDefinition> definitions;
         try {
-            compiler = new SkillCompiler(loadStatuses(statuses));
+            compiler = new SkillCompiler(loadStatuses(options.get("--statuses")));
+            var resources = options.get("--resources");
             definitions = resources == null ? null : new ResourceCompiler().compile(resources.toString(), read(resources));
         } catch (IllegalArgumentException | IOException | UncheckedIOException error) {
             err.println(error.getMessage());
@@ -72,6 +69,7 @@ public final class Check {
         }
 
         var sources = new HashMap<String, Path>();
+        var skills = new HashMap<String, Skill>();
         var checks = definitions == null ? null : new SkillValidation(definitions, key -> true, type -> true, id -> true);
         int result = 0;
         for (Path file : files) {
@@ -81,7 +79,18 @@ public final class Check {
                 Path previous = sources.putIfAbsent(skill.id(), file);
                 if (previous != null)
                     throw new IllegalArgumentException(file + " 与 " + previous + " 重复的技能 ID " + skill.id());
+                skills.put(skill.id(), skill);
                 out.println("OK " + skill.id() + " " + file);
+            } catch (IllegalArgumentException | IOException error) {
+                err.println(error.getMessage());
+                result = 1;
+            }
+        }
+        var passives = options.get("--passives");
+        if (passives != null) {
+            try {
+                var rules = new PassiveCompiler().compile(passives.toString(), read(passives), skills);
+                out.println("OK passives " + rules.size() + " " + passives);
             } catch (IllegalArgumentException | IOException error) {
                 err.println(error.getMessage());
                 result = 1;

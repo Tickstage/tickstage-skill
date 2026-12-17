@@ -7,13 +7,14 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { chainLightning, swordRain } from "../examples/skills.ts";
 import {
-  area, at, call, compare, damage, dash, defineResources, defineSkill, defineStatus, delay, fx, heal, knockback, not, or, pull, removeStatus,
-  resource, serialize, serializeResources, serializeStatus, status, timeline, when, zone,
+  area, at, call, compare, damage, dash, definePassives, defineResources, defineSkill, defineStatus, delay, fx, heal,
+  knockback, not, or, pull, removeStatus,
+  resource, serialize, serializePassives, serializeResources, serializeStatus, status, timeline, when, zone,
 } from "../src/index.ts";
 
 const jar = fileURLToPath(new URL("../../compiler/target/skill-check.jar", import.meta.url));
 
-test("the Java checker validates generated skills, statuses and resource references", t => {
+test("the Java checker validates generated skills, statuses, resources and passives", t => {
   assert.ok(existsSync(jar), "Build checker first with mvn -o -pl compiler -am package from the repository root");
   const dir = mkdtempSync(join(tmpdir(), "skill-sdk-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -67,9 +68,23 @@ test("the Java checker validates generated skills, statuses and resource referen
     release: [timeline(at("0t", dash(3))), damage(10, { onDamage: [knockback({ distance: 5, easing: "easeOut" })] }), pull(1)],
   });
   const skills = [chainLightning, swordRain(), drain, ward, shot, move];
-  const valid = check(...skills.map(skill => write(skill.id + ".yml", serialize(skill))));
+  const files = skills.map(skill => write(skill.id + ".yml", serialize(skill)));
+  const passives = definePassives([
+    { id: "thorns", trigger: "damaged", skill: "ward" },
+    { id: "siphon", trigger: "melee_hit", skill: "drain" },
+  ]);
+  const passiveFile = write("passives.yml", serializePassives(passives));
+  const valid = check("--passives", passiveFile, ...files);
   assert.equal(valid.status, 0, valid.stderr);
+  assert.match(valid.stdout, /OK passives 2 /);
   for (const skill of skills) assert.ok(valid.stdout.includes("OK " + skill.id + " "), valid.stdout);
+  for (const [skill, reason] of [["missing", /unknown skill/], ["shot", /charged skill/]] as const) {
+    write("passives.yml", serializePassives([{ id: "counter", trigger: "damaged", skill }]));
+    const rejected = check("--passives", passiveFile, ...files);
+    assert.equal(rejected.status, 1);
+    assert.match(rejected.stderr, /passives\.yml:.*\$\[0\]\.skill/);
+    assert.match(rejected.stderr, reason);
+  }
   const invalid = check(write("invalid.yml", serialize({ id: "invalid", release: [timeline(at("missing", damage(1)))] })));
   assert.equal(invalid.status, 1);
   assert.match(invalid.stderr, /missing/);
