@@ -27,6 +27,7 @@ import java.util.function.Consumer;
  */
 public final class SkillSimulation implements CombatWorld, AutoCloseable {
     public record Hit(long tick, DamageRequest request, double healthLost) {}
+    public record Heal(long tick, UUID source, UUID recipient, double requested, double restored) {}
     public record Fx(long tick, String id, UUID from, UUID target) {}
     public record Failure(long tick, UUID caster, String skillId, RuntimeException cause) {}
 
@@ -89,12 +90,14 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
     private final Map<UUID, Actor> actors = new HashMap<>();
     private SpatialIndex<Actor> index;
     private final List<Hit> hits = new ArrayList<>();
+    private final List<Heal> heals = new ArrayList<>();
     private final List<Fx> effects = new ArrayList<>();
     private final List<Failure> errors = new ArrayList<>();
     private long nextId;
 
     public SkillEngine engine() { return engine; }
     public List<Hit> hits() { return List.copyOf(hits); }
+    public List<Heal> heals() { return List.copyOf(heals); }
     public List<Fx> effects() { return List.copyOf(effects); }
     public List<Failure> errors() { return List.copyOf(errors); }
 
@@ -105,8 +108,16 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
 
     /** UUID order follows spawn order, including after removals. */
     public UUID spawn(String team, double health, double x, double y, double z) {
+        return spawn(team, health, health, x, y, z);
+    }
+
+    /** Set up an injured actor without creating a synthetic damage event. */
+    public UUID spawn(String team, double maxHealth, double initialHealth, double x, double y, double z) {
+        if (!(initialHealth > 0 && initialHealth <= maxHealth))
+            throw new IllegalArgumentException("Expected initial health in (0, maxHealth]");
         UUID id = new UUID(0, nextId + 1);
-        Actor actor = new Actor(id, team, health, new Vec3(x, y, z));
+        Actor actor = new Actor(id, team, maxHealth, new Vec3(x, y, z));
+        actor.health = initialHealth;
         nextId++;
         actors.put(id, actor);
         if (index != null) {
@@ -238,7 +249,9 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
         if (!active(source) || !active(recipient)) return;
         if (!Double.isFinite(amount) || amount <= 0) throw new IllegalArgumentException("Invalid healing");
         Actor entity = actor(recipient);
-        entity.health = Math.min(entity.maxHealth, entity.health + amount);
+        double before = entity.health;
+        entity.health = Math.min(entity.maxHealth, before + amount);
+        heals.add(new Heal(engine.currentTick(), source, recipient, amount, entity.health - before));
     }
 
     @Override

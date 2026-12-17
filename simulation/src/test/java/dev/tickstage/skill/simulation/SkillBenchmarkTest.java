@@ -21,6 +21,19 @@ class SkillBenchmarkTest {
         assertEquals(new SkillBenchmark.Timing(50, 95, 99, 100), SkillBenchmark.Timing.measure(samples));
     }
 
+    @Test void healingScenariosUseInjuredAlliesAndCountHealthRestored() throws Exception {
+        var direct = SkillBenchmark.run(scenario("healing_touch"), 400, true);
+        assertEquals(200, direct.accepted());
+        assertEquals(600, direct.heals());
+        assertEquals(1600, direct.restored());
+        assertEquals(0, direct.hits());
+        var group = SkillBenchmark.run(scenario("healing_circle"), 100, true);
+        assertEquals(100, group.accepted());
+        assertTrue(group.heals() > group.accepted());
+        assertTrue(group.restored() > 0);
+        assertTrue(group.beforeClose().empty());
+    }
+
     @Test void repeatedRunsResetTheWorldAndCleanPendingWork() throws Exception {
         var mix = scenario(null);
         var first = SkillBenchmark.run(mix, 400, false);

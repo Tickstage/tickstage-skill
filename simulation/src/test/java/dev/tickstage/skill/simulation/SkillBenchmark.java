@@ -3,6 +3,8 @@ package dev.tickstage.skill.simulation;
 import dev.tickstage.skill.compiler.ResourceCompiler;
 import dev.tickstage.skill.compiler.SkillCompiler;
 import dev.tickstage.skill.compiler.StatusCompiler;
+import dev.tickstage.skill.core.Action;
+import dev.tickstage.skill.core.geometry.AreaTarget;
 import dev.tickstage.skill.core.CastResult;
 import dev.tickstage.skill.core.Skill;
 import dev.tickstage.skill.core.SkillEngine;
@@ -48,14 +50,16 @@ public final class SkillBenchmark {
         }
     }
 
-    record Result(int ticks, int attempts, int accepted, int hits, int errors, Timing timing,
+    record Result(int ticks, int attempts, int accepted, int hits, int heals, double restored, int errors, Timing timing,
                   State beforeClose, State afterClose) {
         void print(String phase) {
             System.out.printf(Locale.ROOT,
-                    "%s ticks=%d attempts=%d accepted=%d hits=%d errors=%d tick_ms p50=%.6f p95=%.6f p99=%.6f max=%.6f%n",
-                    phase, ticks, attempts, accepted, hits, errors, timing.p50 / 1e6, timing.p95 / 1e6,
+                    "%s ticks=%d attempts=%d accepted=%d hits=%d heals=%d restored=%.2f errors=%d tick_ms p50=%.6f p95=%.6f p99=%.6f max=%.6f%n",
+                    phase, ticks, attempts, accepted, hits, heals, restored, errors, timing.p50 / 1e6, timing.p95 / 1e6,
                     timing.p99 / 1e6, timing.max / 1e6);
             System.out.println(phase + " beforeClose=" + beforeClose + " afterClose=" + afterClose);
+            if (attempts > 0 && accepted == 0)
+                throw new IllegalStateException("No cast was accepted. Check target, resources and prerequisite skills.");
             if (errors != 0 || !afterClose.empty()) throw new IllegalStateException("Simulation error or incomplete cleanup");
         }
     }
@@ -118,6 +122,12 @@ public final class SkillBenchmark {
         }
     }
 
+    private static boolean support(Skill skill) {
+        return skill.allyTarget() || skill.release().stream().anyMatch(action ->
+                action instanceof Action.Area area && area.target() != AreaTarget.ENEMIES
+                || action instanceof Action.Zone field && field.spec().target() != AreaTarget.ENEMIES);
+    }
+
     static Result run(Scenario scenario, int ticks, boolean burst) {
         if (ticks < 1) throw new IllegalArgumentException("Expected a positive tick count");
         var samples = new long[ticks];
@@ -132,8 +142,9 @@ public final class SkillBenchmark {
             for (int i = 0; i < TARGETS; i++) {
                 targets[i] = sim.spawn("red", 1e9, (i % 25) * .75, 0, (i / 25) * .75);
             }
+            double startingHealth = scenario.skills.stream().anyMatch(SkillBenchmark::support) ? 5e8 : 1e9;
             for (int i = 0; i < CASTERS; i++) {
-                casters[i] = sim.spawn("blue", 1e9, (i % 10) * 1.5 - 3.75, 0, (i / 10) * 1.5);
+                casters[i] = sim.spawn("blue", 1e9, startingHealth, (i % 10) * 1.5 - 3.75, 0, (i / 10) * 1.5);
                 sim.setAttribute(casters[i], "attack", 4);
             }
             for (int tick = 0; tick < ticks; tick++) {
@@ -144,7 +155,11 @@ public final class SkillBenchmark {
                     int end = burst ? CASTERS : first + 1;
                     for (int i = first; i < end; i++) {
                         var skill = scenario.skills.get((i + tick / PERIOD) % scenario.skills.size());
-                        var target = skill.selfTarget() ? null : targets[(i / 10) * 50 + (i % 10) * 2];
+                        var target = switch (skill.target()) {
+                            case SELF -> null;
+                            case ALLY -> casters[i ^ 1]; // Pair adjacent teammates in each row.
+                            case ENEMY -> targets[(i / 10) * 50 + (i % 10) * 2];
+                        };
                         attempts++;
                         if (engine.cast(casters[i], target, skill) == CastResult.ACCEPTED) accepted++;
                     }
@@ -154,7 +169,9 @@ public final class SkillBenchmark {
             }
             before = State.read(engine);
         }
-        return new Result(ticks, attempts, accepted, sim.hits().size(), sim.errors().size(),
+        var heals = sim.heals();
+        double restored = heals.stream().mapToDouble(SkillSimulation.Heal::restored).sum();
+        return new Result(ticks, attempts, accepted, sim.hits().size(), heals.size(), restored, sim.errors().size(),
                 Timing.measure(samples), before, State.read(engine));
     }
 }

@@ -27,6 +27,18 @@ class PartyIntegrationTest {
         sim.damage(new DamageRequest(attacker, id, "hit", 15, "physical"));
     }
 
+    @Test void healingLogDistinguishesAttemptedAndEffectiveHealthWithoutSyntheticHits() {
+        var injured = sim.spawn("blue", 30, 27, 1, 0, 0);
+        sim.heal(owner, injured, 7);
+        var snapshot = sim.heals();
+        sim.heal(owner, injured, 4);
+        assertEquals(List.of(new SkillSimulation.Heal(0, owner, injured, 7, 3)), snapshot);
+        assertEquals(0, sim.heals().getLast().restored());
+        assertTrue(sim.hits().isEmpty());
+        assertThrows(IllegalArgumentException.class, () -> sim.spawn("blue", 30, 31, 1, 0, 0));
+        assertThrows(IllegalArgumentException.class, () -> sim.spawn("blue", 30, 0, 1, 0, 0));
+    }
+
     @Test void paymentAndDelayedHealingRequireAVisibleTeammateAtExecution() {
         var mana = new dev.tickstage.skill.core.resource.ResourceDefinition(20, 20, 0);
         try (var world = new SkillSimulation(Map.of("mana", mana))) {
