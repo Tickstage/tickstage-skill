@@ -2,6 +2,10 @@
 # 主手点击空气或方块时，普通点击和潜行点击分别匹配。换手按交换前的主手物品匹配。
 # trigger 可选 right_click、left_click、sneak_right_click、sneak_left_click、swap_hand。
 # 需要 tickstage.skill.use 权限。仅在技能被接受且 cancel 为 true 时取消原操作。
+# 另一个输入可用 action 释放蓄力或打断当前技能。没有对应施法时保留原操作。
+# - {trigger: right_click, material: TRIDENT, skill: charged_lance, cancel: true}
+# - {trigger: left_click, material: TRIDENT, action: release, cancel: true}
+# - {trigger: swap_hand, material: TRIDENT, action: interrupt, cancel: true}
 # - {trigger: swap_hand, material: SHIELD, skill: mirror_guard, cancel: true}
 # - {trigger: right_click, material: BLAZE_ROD, skill: chain_lightning, cancel: false}
 # - {trigger: sneak_right_click, material: IRON_SWORD, combo: thunder_style, cancel: true}

@@ -294,14 +294,11 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
             }
             case "release" -> {
                 if (!(sender instanceof Player player)) return false;
-                player.sendMessage(feedback(casts.release(player.getUniqueId()), "已释放蓄力技能"));
+                release(player, false);
             }
             case "interrupt" -> {
                 if (!(sender instanceof Player player)) sender.sendMessage("仅玩家可打断自己的施法");
-                else if (engine.interrupt(player.getUniqueId())) {
-                    feedback.forget(player.getUniqueId());
-                    sender.sendMessage("已打断");
-                } else sender.sendMessage("没有可打断的施法");
+                else interrupt(player, false);
             }
             case "combo" -> {
                 if (!(sender instanceof Player player) || args.length != 2) return false;
@@ -327,8 +324,31 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
     }
 
     private boolean activate(Player player, Binding input) {
-        if (input.combo()) return combo(player, input.skill(), true);
-        return cast(player, player, input.skill(), null, true);
+        return switch (input.operation()) {
+            case SKILL -> cast(player, player, input.skill(), null, true);
+            case COMBO -> combo(player, input.skill(), true);
+            case RELEASE -> release(player, true);
+            case INTERRUPT -> interrupt(player, true);
+        };
+    }
+
+    private boolean release(Player player, boolean bound) {
+        UUID actor = player.getUniqueId();
+        if (bound && engine.chargeTicks(actor) < 0) return false;
+        var result = casts.release(actor);
+        if (!bound || result != CastResult.ACCEPTED && result != CastResult.TOO_EARLY)
+            player.sendMessage(feedback(result, "已释放蓄力技能"));
+        return result == CastResult.ACCEPTED;
+    }
+
+    private boolean interrupt(Player player, boolean bound) {
+        UUID actor = player.getUniqueId();
+        if (!engine.interrupt(actor)) {
+            if (!bound) player.sendMessage("没有可打断的施法");
+            return false;
+        }
+        if (!feedback.interrupted(actor) || !bound) player.sendMessage("已打断");
+        return true;
     }
 
     private boolean combo(Player player, String id, boolean boundInput) {

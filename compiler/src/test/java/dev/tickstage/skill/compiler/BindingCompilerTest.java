@@ -5,6 +5,7 @@ import dev.tickstage.skill.compiler.BindingCompiler.Input;
 import dev.tickstage.skill.compiler.BindingCompiler.Trigger;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -72,10 +73,21 @@ class BindingCompilerTest {
         assertThrows(IllegalArgumentException.class, () -> compile(combo));
     }
 
+    @Test void releaseAndInterruptDoNotResolveASkillOrCombo() {
+        String start = "- {trigger: swap_hand, material: STICK, action: ";
+        for (var op : List.of(BindingCompiler.Operation.RELEASE, BindingCompiler.Operation.INTERRUPT)) {
+            var result = compileBoth(start + op.name().toLowerCase(java.util.Locale.ROOT) + ", cancel: true}");
+            assertEquals(new Binding(null, true, op), result.get(new Input(Trigger.SWAP_HAND, "STICK")));
+        }
+        for (String invalid : List.of("stop", "null", "interrupt, skill: arc", "release, combo: storm:pair")) {
+            assertThrows(IllegalArgumentException.class, () -> compileBoth(start + invalid + "}"));
+        }
+    }
+
     @Test void referencesAreExclusiveAndTyped() {
         String head = "- {trigger: swap_hand, material: STICK, ";
-        Map.of("cancel: false", "$[0]: expected exactly one of skill or combo",
-                "skill: arc, combo: storm:pair", "$[0]: expected exactly one of skill or combo",
+        Map.of("cancel: false", "$[0]: expected exactly one of skill, combo or action",
+                "skill: arc, combo: storm:pair", "$[0]: expected exactly one of skill, combo or action",
                 "combo: arc", "$[0].combo: unknown combo: arc",
                 "skill: storm:pair", "$[0].skill: unknown skill: storm:pair",
                 "combo: false", "$[0].combo: expected string",

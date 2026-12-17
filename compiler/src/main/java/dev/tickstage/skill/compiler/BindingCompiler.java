@@ -16,9 +16,14 @@ public final class BindingCompiler {
 
     public enum Trigger { RIGHT_CLICK, LEFT_CLICK, SNEAK_RIGHT_CLICK, SNEAK_LEFT_CLICK, SWAP_HAND }
     public record Input(Trigger trigger, String material) {}
-    /** The skill accessor holds the referenced id for both skill and combo bindings. */
-    public record Binding(String skill, boolean cancel, boolean combo) {
-        public Binding(String skill, boolean cancel) { this(skill, cancel, false); }
+    public enum Operation { SKILL, COMBO, RELEASE, INTERRUPT }
+    /** Only SKILL and COMBO have an ID. Other operations target the current cast. */
+    public record Binding(String skill, boolean cancel, Operation operation) {
+        public Binding(String skill, boolean cancel) { this(skill, cancel, Operation.SKILL); }
+        public Binding(String skill, boolean cancel, boolean combo) {
+            this(skill, cancel, combo ? Operation.COMBO : Operation.SKILL);
+        }
+        public boolean combo() { return operation == Operation.COMBO; }
     }
 
     public Map<Input, Binding> compile(String source, String yaml, Set<String> skills, Set<String> materials) {
@@ -43,7 +48,7 @@ public final class BindingCompiler {
 
         var result = new HashMap<Input, Binding>();
         for (var entry : root.sequence(256)) {
-            var fields = entry.fields("trigger", "material", "skill", "combo", "cancel");
+            var fields = entry.fields("trigger", "material", "skill", "combo", "action", "cancel");
             var trigger = fields.require("trigger");
             Trigger type = switch (trigger.string()) {
                 case "right_click" -> Trigger.RIGHT_CLICK;
@@ -60,15 +65,27 @@ public final class BindingCompiler {
             String material = raw.toUpperCase(Locale.ROOT);
             if (!materialExists.test(material)) throw item.error("unknown item material: " + material);
             boolean combo = fields.get("combo") != null;
-            if (combo == (fields.get("skill") != null))
-                throw entry.error("expected exactly one of skill or combo");
-            String kind = combo ? "combo" : "skill";
-            var reference = fields.require(kind);
-            String id = SkillCompiler.identifier(reference);
-            if (!(combo ? combos : skills).contains(id)) throw reference.error("unknown " + kind + ": " + id);
+            var action = fields.get("action");
+            int choices = (combo ? 1 : 0) + (fields.get("skill") == null ? 0 : 1) + (action == null ? 0 : 1);
+            if (choices != 1) throw entry.error("expected exactly one of skill, combo or action");
+            String id = null;
+            Operation operation;
+            if (action != null) {
+                operation = switch (action.string()) {
+                    case "release" -> Operation.RELEASE;
+                    case "interrupt" -> Operation.INTERRUPT;
+                    default -> throw action.error("expected release or interrupt");
+                };
+            } else {
+                operation = combo ? Operation.COMBO : Operation.SKILL;
+                String kind = combo ? "combo" : "skill";
+                var reference = fields.require(kind);
+                id = SkillCompiler.identifier(reference);
+                if (!(combo ? combos : skills).contains(id)) throw reference.error("unknown " + kind + ": " + id);
+            }
             boolean cancel = fields.get("cancel") != null && fields.get("cancel").bool();
             var input = new Input(type, material);
-            if (result.putIfAbsent(input, new Binding(id, cancel, combo)) != null)
+            if (result.putIfAbsent(input, new Binding(id, cancel, operation)) != null)
                 throw entry.error("duplicate binding: " + trigger.string() + " " + material);
         }
         return Map.copyOf(result);

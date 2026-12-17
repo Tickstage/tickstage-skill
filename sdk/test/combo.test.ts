@@ -37,7 +37,37 @@ test("skill and combo bindings share one case-insensitive material key", () => {
   assert.throws(() => serializeBindings([{ ...a, skill: "hit" } as unknown as InputBinding]), /exactly one/);
 });
 
+test("separate inputs start, release and interrupt the current cast", () => {
+  const bindings = [
+    { trigger: "right_click", material: "BOW", skill: "shot" },
+    { trigger: "left_click", material: "BOW", action: "release", cancel: true },
+    { trigger: "swap_hand", material: "BOW", action: "interrupt", cancel: false },
+  ] as const;
+  assert.deepEqual(JSON.parse(serializeBindings(bindings)), bindings);
+  assert.throws(() => defineBindings([...bindings, { trigger: "right_click", material: "bow", action: "release" }]),
+    /Duplicate binding/);
+});
+
+test("raw inputs must choose one binding kind and a supported control action", () => {
+  const base = { trigger: "swap_hand", material: "BOW" } as const;
+  for (const extra of [
+    {}, { skill: "shot", action: "release" }, { combo: "arc", action: "interrupt" },
+    { combo: "arc", skill: "shot", action: "release" }, { skill: undefined, action: "release" },
+  ]) {
+    assert.throws(() => defineBindings([{ ...base, ...extra } as unknown as InputBinding]), /exactly one/);
+  }
+  for (const action of ["cancel", "Release", "interrupt ", "", null, undefined, 1]) {
+    assert.throws(() => serializeBindings([{ ...base, action } as InputBinding]), /release or interrupt/);
+  }
+});
+
 function invalidTypes() {
+  // @ts-expect-error a control action cannot also start a skill
+  defineBindings([{ trigger: "right_click", material: "BOW", skill: "shot", action: "release" }]);
+  // @ts-expect-error a control action cannot advance a combo
+  defineBindings([{ trigger: "left_click", material: "BOW", combo: "arc", action: "interrupt" }]);
+  // @ts-expect-error only release and interrupt are supported
+  defineBindings([{ trigger: "swap_hand", material: "BOW", action: "cancel" }]);
   // @ts-expect-error windows require a time unit
   comboStep("slash", 15);
   // @ts-expect-error a combo step must reference a skill

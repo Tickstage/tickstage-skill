@@ -125,8 +125,9 @@ export type InputBinding = {
   material: string;
   cancel?: boolean;
 } & (
-  | { skill: string; combo?: never }
-  | { combo: string; skill?: never }
+  | { skill: string; combo?: never; action?: never }
+  | { combo: string; skill?: never; action?: never }
+  | { action: "release" | "interrupt"; skill?: never; combo?: never }
 );
 
 export type Control = "root" | "stun" | "silence" | "block_projectiles" | "reflect_projectiles";

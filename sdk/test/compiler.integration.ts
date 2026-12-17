@@ -91,13 +91,16 @@ test("the Java checker links generated skills, statuses, resources, passives, co
   const bindings = defineBindings([
     { trigger: "right_click", material: "stick", combo: combo.id, cancel: true },
     { trigger: "swap_hand", material: "BLAZE_ROD", skill: "ward" },
+    { trigger: "right_click", material: "BOW", skill: shot.id },
+    { trigger: "left_click", material: "BOW", action: "release", cancel: true },
+    { trigger: "swap_hand", material: "BOW", action: "interrupt" },
   ]);
   const bindingFile = write("bindings.yml", serializeBindings(bindings));
   const valid = check("--passives", passiveFile, "--combos", combos, "--bindings", bindingFile, ...files);
   assert.equal(valid.status, 0, valid.stderr);
   assert.match(valid.stdout, /OK passives 2 /);
   assert.match(valid.stdout, /OK combos 1 /);
-  assert.match(valid.stdout, /OK bindings 2 /);
+  assert.match(valid.stdout, /OK bindings 5 /);
   assert.match(valid.stdout, /Paper/);
   for (const skill of skills) assert.ok(valid.stdout.includes("OK " + skill.id + " "), valid.stdout);
   for (const [skill, reason] of [["missing", /unknown skill/], ["shot", /charged skill/]] as const) {
@@ -106,6 +109,13 @@ test("the Java checker links generated skills, statuses, resources, passives, co
     assert.equal(rejected.status, 1);
     assert.match(rejected.stderr, /passives\.yml:.*\$\[0\]\.skill/);
     assert.match(rejected.stderr, reason);
+  }
+  for (const invalid of [{ skill: shot.id, action: "release" }, { action: "cancel" }]) {
+    const badFile = write("invalid-binding.yml", JSON.stringify([{ trigger: "left_click", material: "BOW", ...invalid }]));
+    const rejected = check("--bindings", badFile, ...files);
+    assert.equal(rejected.status, 1);
+    assert.match(rejected.stderr, /invalid-binding\.yml:.*\$\[0\]/);
+    assert.match(rejected.stderr, "skill" in invalid ? /exactly one/ : /\.action:/);
   }
   const missingCombo = check("--bindings", bindingFile, ...files);
   assert.equal(missingCombo.status, 1);

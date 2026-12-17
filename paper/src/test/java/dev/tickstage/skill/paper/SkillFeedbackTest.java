@@ -157,7 +157,19 @@ class SkillFeedbackTest {
         assertEquals(0, feedback.size());
     }
 
-    @Test void unavailableManaDoesNotHideTheChargePrompt() {
+    @Test void interruptReplacesAStaleChargeBarOnlyOnce() {
+        assertTrue(feedback.show(actor, charged, engine.cast(actor, target, charged)));
+        advance(4);
+        assertTrue(engine.interrupt(actor));
+        assertTrue(feedback.interrupted(actor));
+        assertFalse(feedback.interrupted(actor));
+        advance(20);
+        assertEquals("蓄雷枪  已打断", messages.getLast());
+        assertEquals(0, releases);
+        assertEquals(100, engine.balance(actor, "mana"));
+    }
+
+    @Test void unavailableManaDoesNotHideTheCooldownPrompt() {
         try (var unavailable = new SkillEngine(world)) {
             var hud = new SkillFeedback(unavailable, true, true, (id, text) -> messages.add(plain(text)));
             assertTrue(hud.show(actor, instant, unavailable.cast(actor, target, instant)));

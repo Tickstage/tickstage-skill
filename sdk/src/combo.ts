@@ -22,8 +22,17 @@ export function defineBindings(bindings: readonly InputBinding[]): readonly Inpu
   if (bindings.length > 256) throw new RangeError("Expected at most 256 input bindings");
   const seen = new Set<string>();
   for (const binding of bindings) {
-    if (("skill" in binding) === ("combo" in binding)) throw new RangeError("Expected exactly one of skill or combo");
-    identifier(binding.skill ?? binding.combo);
+    const choices = ["skill", "combo", "action"].filter(key => Object.hasOwn(binding, key));
+    if (choices.length !== 1) throw new RangeError("Expected exactly one of skill, combo or action");
+    if (choices[0] === "action") {
+      if (binding.action !== "release" && binding.action !== "interrupt") {
+        throw new RangeError("Expected binding action release or interrupt");
+      }
+    } else {
+      const id = choices[0] === "skill" ? binding.skill : binding.combo;
+      if (typeof id !== "string") throw new RangeError("Expected a binding identifier");
+      identifier(id);
+    }
     const key = binding.trigger + " " + binding.material.toUpperCase();
     if (seen.has(key)) throw new RangeError("Duplicate binding " + key);
     seen.add(key);

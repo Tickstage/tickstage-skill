@@ -135,6 +135,16 @@ final class SkillFeedback {
     }
 
     // Do not send an empty ActionBar on removal, which could erase another plugin's message.
+    boolean interrupted(UUID actor) {
+        var notice = viewers.remove(actor);
+        if (notice == null || !enabled) return false;
+        try {
+            return send.test(actor, notice.title.append(Component.text("已打断", GRAY)));
+        } catch (RuntimeException failure) {
+            return false;
+        }
+    }
+
     void forget(UUID actor) { viewers.remove(actor); }
 
     void close() {
