@@ -14,7 +14,7 @@ import java.util.RandomAccess;
 final class ReleasePlan extends AbstractList<Action> implements RandomAccess {
     private final List<Action> actions;
     final List<ExtensionSignature> extensions;
-    final Set<String> explicitAttributes, builtinAttributes, casterResources;
+    final Set<String> explicitAttributes, builtinAttributes, casterResources, resources;
 
     /** Collected during the existing bounded action walk. Never queries the host or a live actor. */
     static final class Dependencies {
@@ -23,21 +23,30 @@ final class ReleasePlan extends AbstractList<Action> implements RandomAccess {
         final Set<String> implicit = new HashSet<>();
         final Set<String> casterResources = new HashSet<>();
 
+        final Set<String> resources = new HashSet<>();
+
+        void formula(Formula value) {
+            explicit.addAll(value.attributes());
+            resources.addAll(value.resources());
+        }
+
         void damage(Action.Damage hit) {
             if (hit == null) return;
-            explicit.addAll(hit.amount().attributes());
+            formula(hit.amount());
             implicit.addAll(DamagePipeline.builtinAttributes(hit.type()));
         }
     }
     final int shots, zones;
     final boolean needsParty, hasMotion;
 
-    ReleasePlan(List<Action> source) {
+    ReleasePlan(List<Action> source, Set<String> costs) {
         actions = List.copyOf(source);
         var dependencies = Skill.inspect(actions);
         extensions = List.copyOf(dependencies.contracts.values());
         explicitAttributes = Set.copyOf(dependencies.explicit);
         casterResources = Set.copyOf(dependencies.casterResources);
+        dependencies.resources.addAll(costs);
+        resources = Set.copyOf(dependencies.resources);
         dependencies.explicit.addAll(dependencies.implicit);
         builtinAttributes = dependencies.implicit.isEmpty() ? explicitAttributes : Set.copyOf(dependencies.explicit);
         int shots = 0, areas = 0;

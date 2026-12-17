@@ -68,6 +68,21 @@ class ClassAccessTest {
         assertTrue(ClassAccess.link(Map.of("open", skills.get("open")), Map.of()).ids().isEmpty());
     }
 
+    @Test void resourcesAreVisibleAcrossAllUsingClassesAndSharedOrStandaloneResourcesRemainVisible() {
+        var first = skill("one", "classes: [mage, fire]\ncost: {mana: 5, heat: 2}");
+        var second = skill("two", "classes: [knight]\ncost: {heat: 1}");
+        var shared = skill("third", "cost: {mana: 1}");
+        var access = ClassAccess.link(Map.of("one", first, "two", second, "third", shared), Map.of());
+        assertTrue(access.showsResource("knight", "heat"));
+        assertTrue(access.showsResource("fire", "heat"));
+        assertTrue(access.showsResource("mage", "heat"));
+        assertFalse(access.showsResource("other", "heat"));
+        assertFalse(access.showsResource(null, "heat"));
+        assertTrue(access.showsResource(null, "mana"));
+        assertTrue(access.showsResource("other", "mana"));
+        assertTrue(access.showsResource(null, "stamina"));
+    }
+
     @Test void pairwiseOverlapIsInsufficientForAWholeCombo() {
         var sequence = combo("impossible", "{skill: spark}, {skill: strike}, {skill: scorch}");
         var conflict = assertThrows(IllegalArgumentException.class,

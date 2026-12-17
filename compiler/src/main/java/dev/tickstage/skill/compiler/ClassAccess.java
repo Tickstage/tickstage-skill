@@ -13,11 +13,32 @@ public final class ClassAccess {
     private final Set<String> ids;
     private final Map<String, Skill> skills;
     private final Map<String, Set<String>> combos;
+    private final Map<String, Set<String>> resources;
 
     private ClassAccess(Set<String> ids, Map<String, Skill> skills, Map<String, Set<String>> combos) {
         this.ids = Set.copyOf(ids);
         this.skills = Map.copyOf(skills);
         this.combos = Map.copyOf(combos);
+        resources = ids.isEmpty() ? Map.of() : resourceUsers(skills);
+    }
+
+    private static Map<String, Set<String>> resourceUsers(Map<String, Skill> skills) {
+        var shared = new HashSet<String>();
+        var users = new HashMap<String, Set<String>>();
+        for (var skill : skills.values()) {
+            if (skill.classes().isEmpty()) shared.addAll(skill.referencedResources());
+            else for (String key : skill.referencedResources())
+                users.computeIfAbsent(key, ignored -> new HashSet<>()).addAll(skill.classes());
+        }
+        users.keySet().removeAll(shared);
+        users.replaceAll((key, classes) -> Set.copyOf(classes));
+        return Map.copyOf(users);
+    }
+
+    /** Presentation only. Shared and standalone accounts remain visible, including before class selection. */
+    public boolean showsResource(String classId, String resource) {
+        var users = resources.get(resource);
+        return users == null || classId != null && users.contains(classId);
     }
 
     public static ClassAccess link(Map<String, Skill> skills, Map<String, Combo> combos) {

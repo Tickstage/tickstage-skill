@@ -49,9 +49,13 @@ final class SkillFeedback {
 
     /** True when the initial message reached the HUD, including one-shot notices. */
     boolean show(UUID actor, Skill skill, CastResult result) {
+        return show(actor, skill, result, true);
+    }
+
+    boolean show(UUID actor, Skill skill, CastResult result, boolean showManaFallback) {
         if (!enabled || (result != CastResult.ACCEPTED && result != CastResult.COOLDOWN
                 && result != CastResult.INSUFFICIENT_RESOURCE)) return false;
-        var notice = new Notice(actor, skill, result, resource(skill));
+        var notice = new Notice(actor, skill, result, resource(skill, showManaFallback));
         viewers.putLast(actor, notice);
         if (viewers.size() > MAX_VIEWERS) viewers.pollFirstEntry();
         update(notice);
@@ -59,13 +63,13 @@ final class SkillFeedback {
     }
 
     // One balance lookup per render. Pick a stable key even for a multi-resource skill.
-    private String resource(Skill skill) {
+    private String resource(Skill skill, boolean showManaFallback) {
         Set<String> keys = skill.cost().isEmpty() ? skill.casterResources() : skill.cost().keySet();
         if (keys.contains("mana") && labels.containsKey("mana")) return "mana";
         String first = null;
         for (String key : keys)
             if (labels.containsKey(key) && (first == null || key.compareTo(first) < 0)) first = key;
-        return first == null && labels.containsKey("mana") ? "mana" : first;
+        return first == null && showManaFallback && labels.containsKey("mana") ? "mana" : first;
     }
 
     /** Refresh the active notice on a passive gain, without replacing charge or cooldown feedback. */
@@ -74,13 +78,13 @@ final class SkillFeedback {
         var notice = viewers.get(actor);
         if (notice != null) {
             if (notice.fallback && !engine.preparing(actor, notice.id)) {
-                String key = resource(skill);
+                String key = resource(skill, false);
                 if (key != null && skill.casterResources().contains(key)) notice.resource = key;
             }
             if (notice.resource != null && skill.casterResources().contains(notice.resource)) update(notice);
             return;
         }
-        String key = resource(skill);
+        String key = resource(skill, false);
         if (key == null || !skill.casterResources().contains(key) || engine.preparing(actor, skill.id())) return;
         try {
             var text = Component.text(skill.name(), WHITE).append(balance(actor, key));

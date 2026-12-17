@@ -97,7 +97,7 @@ public record Skill(String id, String name, double range, Preparation preparatio
             checkId(resource);
             if (!Double.isFinite(amount) || amount < 0) throw new IllegalArgumentException("Invalid cost");
         });
-        release = new ReleasePlan(release);
+        release = new ReleasePlan(release, cost.keySet());
         java.util.Objects.requireNonNull(target);
         checkPoint(target, preparation.fx(), release);
         if (target == Target.AIM) {
@@ -120,6 +120,9 @@ public record Skill(String id, String name, double range, Preparation preparatio
 
     /** Resource actions on the caster, including conditional grants. Costs are listed separately. */
     public Set<String> casterResources() { return plan().casterResources; }
+
+    /** Costs and all resource reads and writes, including nested actions and conditions. */
+    public Set<String> referencedResources() { return plan().resources; }
 
     ReleasePlan plan() { return (ReleasePlan) release; }
 
@@ -240,7 +243,7 @@ public record Skill(String id, String name, double range, Preparation preparatio
         for (Action action : release) {
             steps += switch (action) {
                 case Action.Extension effect -> {
-                    effect.args().values().forEach(arg -> dependencies.explicit.addAll(arg.attributes()));
+                    effect.args().values().forEach(dependencies::formula);
                     var previous = dependencies.contracts.putIfAbsent(effect.id(), effect.signature());
                     if (previous != null && !previous.equals(effect.signature()))
                         throw new IllegalArgumentException("Conflicting parameters for " + effect.id());
@@ -251,11 +254,12 @@ public record Skill(String id, String name, double range, Preparation preparatio
                     yield 1 + steps(d.onDamage(), depth + 1, dependencies);
                 }
                 case Action.Resource change -> {
+                    dependencies.resources.add(change.id());
                     if (change.self()) dependencies.casterResources.add(change.id());
                     yield 1;
                 }
                 case Action.Heal heal -> {
-                    dependencies.explicit.addAll(heal.amount().attributes());
+                    dependencies.formula(heal.amount());
                     yield 1;
                 }
                 case Action.Status status -> {
@@ -265,6 +269,7 @@ public record Skill(String id, String name, double range, Preparation preparatio
                 }
                 case Action.Branch b -> {
                     dependencies.explicit.addAll(b.condition().attributes());
+                    dependencies.resources.addAll(b.condition().resources());
                     yield 1 + Math.max(steps(b.thenActions(), depth + 1, dependencies),
                             steps(b.elseActions(), depth + 1, dependencies));
                 }

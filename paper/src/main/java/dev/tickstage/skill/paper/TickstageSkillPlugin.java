@@ -320,7 +320,12 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
             }
             case "resources" -> {
                 if (!(sender instanceof Player player)) return false;
+                var session = selection(player, sender);
+                if (session == null) return true;
+                boolean any = false;
                 for (String key : resources.keySet()) {
+                    if (!catalog.access().showsResource(session.id(), key)) continue;
+                    any = true;
                     double value;
                     try {
                         value = engine.balance(player.getUniqueId(), key);
@@ -332,6 +337,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
                     String resourceName = definition.name() == null ? key : definition.name() + " (" + key + ")";
                     player.sendMessage(String.format(Locale.ROOT, "%s %.1f / %.1f", resourceName, value, definition.max()));
                 }
+                if (!any) player.sendMessage("当前没有可显示的资源");
             }
             case "release" -> {
                 if (!(sender instanceof Player player)) return false;
@@ -497,7 +503,8 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         var result = casts.cast(actor, target == null ? null : target.getUniqueId(), skill, level, classes.guard(actor, session));
         if (result == CastResult.RECOVERING && offer != null && offer.test(engine.recoveryRemaining(actor)))
             return false;
-        boolean displayed = sender == caster && caster instanceof Player && feedback.show(actor, skill, result);
+        boolean displayed = sender == caster && caster instanceof Player && feedback.show(actor, skill, result,
+                catalog.access().showsResource(session.id(), "mana"));
         if (boundInput && displayed) return result == CastResult.ACCEPTED;
         if (result == CastResult.INVALID_TARGET && skill.pointTarget()) {
             sender.sendMessage("请瞄准范围内无遮挡的地面");

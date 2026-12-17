@@ -38,6 +38,19 @@ class AttributeRequirementsTest {
         assertEquals(reads.size() + 8, internal.size());
     }
 
+    @Test void referencedResourcesIncludeCostsConditionsAndNestedReadsWithoutChangingHudRewards() {
+        var condition = Condition.compile("caster.resource(fury) > 0");
+        var strike = new Action.Damage(Formula.compileSkill("target.resource(guard)"), "magic", 0,
+                List.of(new Action.Resource("ember:heat", 2, true)));
+        var extension = new Action.Extension("demo:hit", Map.of("n", Formula.compileSkill("caster.resource(focus)")), Map.of());
+        var branch = new Action.Branch(condition, List.of(strike, extension),
+                List.of(new Action.Heal(Formula.compileSkill("caster.resource(life)"), true)));
+        var skill = new Skill("spark", "Spark", 6, 0, true, 0, List.of(branch), Map.of("mana", 2d));
+        assertEquals(Set.of("ember:heat"), skill.casterResources());
+        assertEquals(Set.of("fury", "guard", "ember:heat", "focus", "life", "mana"), skill.referencedResources());
+        assertThrows(UnsupportedOperationException.class, skill.referencedResources()::clear);
+    }
+
     @Test void mitigationKeysAreTypeSpecificAndNeverRequiredForHealing() {
         var spell = new Skill("fire", "Fire", 16, 0, true, 0, List.of(
                 new Action.Damage(Formula.compile("2"), "magic")));

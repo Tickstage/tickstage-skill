@@ -37,6 +37,7 @@ level-provider: ""
 # bindings.yml 可设 class: emberblade，同一按键先查该职业，仅缺少绑定时才用公共项。
 # 留空使用玩家唯一的 tskill.class.<职业ID> 标签，如 /tag Steve add tskill.class.emberblade。
 # /tskill class 查看职业。指定 SkillClassProvider 的 ID 后仅使用该服务，无法确认时拒绝玩家施法。
+# /tskill resources 隐藏仅被其他职业技能引用的资源。换职业不清空余额。
 # 首次发现职业变化时清除连招和预输入，前摇和蓄力在付款前复核。可信 API 调用者自行授权。
 class-provider: ""
 
