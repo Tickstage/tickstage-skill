@@ -1,0 +1,60 @@
+package dev.tickstage.skill.compiler;
+
+import dev.tickstage.skill.compiler.BindingCompiler.Binding;
+import dev.tickstage.skill.compiler.BindingCompiler.Input;
+import dev.tickstage.skill.compiler.BindingCompiler.Trigger;
+import org.junit.jupiter.api.Test;
+
+import java.util.Map;
+import java.util.Set;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class BindingCompilerTest {
+    private Map<Input, Binding> compile(String yaml) {
+        return new BindingCompiler().compile("bindings.yml", yaml, Set.of("arc", "storm:fire"),
+                Set.of("BLAZE_ROD", "STICK"));
+    }
+
+    @Test void emptyConfigurationAndSeparateMainHandInputs() {
+        assertTrue(compile("[]").isEmpty());
+        var bindings = compile("""
+                - {trigger: right_click, material: blaze_rod, skill: arc}
+                - {trigger: right_click, material: STICK, skill: storm:fire, cancel: true}
+                - {trigger: left_click, material: STICK, skill: arc}
+                - {trigger: sneak_right_click, material: STICK, skill: arc}
+                - {trigger: sneak_left_click, material: STICK, skill: arc}
+                - {trigger: swap_hand, material: STICK, skill: arc}
+                """);
+        assertEquals(6, bindings.size());
+        assertEquals(new Binding("arc", false), bindings.get(new Input(Trigger.RIGHT_CLICK, "BLAZE_ROD")));
+        assertEquals(new Binding("storm:fire", true), bindings.get(new Input(Trigger.RIGHT_CLICK, "STICK")));
+        for (Trigger trigger : Trigger.values()) assertTrue(bindings.containsKey(new Input(trigger, "STICK")));
+        assertThrows(UnsupportedOperationException.class, bindings::clear);
+    }
+
+    @Test void normalizedMaterialCannotShadowAnExistingBinding() {
+        var error = assertThrows(IllegalArgumentException.class, () -> compile("""
+                - {trigger: right_click, material: STICK, skill: arc}
+                - {trigger: right_click, material: stick, skill: storm:fire, cancel: true}
+                """));
+        assertTrue(error.getMessage().contains("bindings.yml:2:3 $[1]"));
+        assertTrue(error.getMessage().contains("duplicate binding"));
+    }
+
+    @Test void rejectsInvalidReferencesTypesAndKeysAtSource() {
+        String valid = "- {trigger: right_click, material: STICK, skill: arc, cancel: false}";
+        Map.of("right_click", "trigger", "STICK", "material", "arc", "skill", "false", "cancel",
+                "cancel", "typo").forEach((original, path) -> {
+            String replacement = original.equals("false") ? "'true'" : "typo";
+            var error = assertThrows(IllegalArgumentException.class, () -> compile(valid.replace(original, replacement)));
+            assertTrue(error.getMessage().contains("$[0]." + path), error.getMessage());
+        });
+        assertThrows(IllegalArgumentException.class, () -> compile(valid.replace("material: STICK,", "")));
+        assertThrows(IllegalArgumentException.class, () -> compile(valid.replace("cancel:", "skill: arc, cancel:")));
+        assertThrows(IllegalArgumentException.class, () -> compile("!!set []"));
+        assertThrows(IllegalArgumentException.class, () -> compile("&alias []"));
+        assertThrows(IllegalArgumentException.class, () -> compile("{}"));
+        assertThrows(IllegalArgumentException.class, () -> compile((valid + "\n").repeat(257)));
+    }
+}
