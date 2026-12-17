@@ -19,6 +19,8 @@ export type PreviewOptions = (
   /** Defaults to preview/target/skill-preview.jar in this checkout. */
   jar?: string;
   effects?: string;
+  /** Studio resourcepack.zip paired with the playback files, enabling a 3D scene. */
+  resourcePack?: string;
   packSha1?: string;
   config?: string;
   /** Applied to every step of a combo. */
@@ -41,6 +43,8 @@ export interface PreviewActor {
   x: number;
   y: number;
   z: number;
+  /** Facing angle in degrees. */
+  yaw?: number;
 }
 
 export interface PreviewFrame {
@@ -70,6 +74,8 @@ export type PreviewEvent = (
   x?: number;
   y?: number;
   z?: number;
+  /** FX anchor yaw in degrees. */
+  yaw?: number;
   endX?: number;
   endY?: number;
   endZ?: number;
@@ -93,6 +99,36 @@ export interface PreviewDefinition {
   recovery: number;
 }
 
+export interface Mesh {
+  texture: string;
+  /** Three vertices per triangle, each x, y, z, u, v. Normalized UVs start at the upper left. */
+  vertices: number[];
+}
+
+export interface Pose {
+  instance: number;
+  effect: string;
+  entity: string;
+  model: string;
+  position: [x: number, y: number, z: number];
+  rotation: [x: number, y: number, z: number, w: number];
+  scale: [x: number, y: number, z: number];
+  brightness?: number;
+  billboard: string;
+  anchor: [x: number, y: number, z: number];
+}
+
+export interface PreviewScene {
+  assets: {
+    sha1: string;
+    sha256: string;
+    models: Record<string, Mesh[]>;
+    textures: Record<string, string>;
+  };
+  /** Visible entities per tick, indexed like SkillPreview.frames. */
+  frames: Pose[][];
+}
+
 export interface SkillPreview {
   schema: "tickstage-skill-preview/v1";
   /** For combos this is the first step. */
@@ -101,6 +137,7 @@ export interface SkillPreview {
   ticks: number;
   mode: Mode;
   frames: PreviewFrame[];
+  scene?: PreviewScene;
   events: PreviewEvent[];
   warnings: string[];
 }
@@ -134,6 +171,7 @@ function argumentsFor(options: PreviewOptions): string[] {
   }
   if (options.effects !== undefined) args.push("--effects", resolve(options.effects));
   if (options.config !== undefined) args.push("--config", resolve(options.config));
+  if (options.resourcePack !== undefined) args.push("--resource-pack", resolve(options.resourcePack));
   if (options.packSha1 !== undefined) args.push("--pack-sha1", options.packSha1);
   if (options.mode !== undefined) args.push("--mode", options.mode);
   for (const key of ["level", "ticks", "distance", "targets", "seed", "release", "interrupt"] as const) {

@@ -673,6 +673,7 @@ test("Java preview records charge, release, damage and resource changes", async 
   assert.equal(replay.schema, "tickstage-skill-preview/v1");
   assert.equal(replay.skill.target, "aim");
   assert.equal(replay.combo, undefined);
+  assert.equal(replay.scene, undefined);
   assert.ok(replay.frames.every(frame => frame.step === 0));
   assert.equal(replay.frames.length, 25);
   assert.equal(replay.frames[5].phase, "charge");
@@ -748,6 +749,22 @@ test("Java preview accepts literal paths, propagates stderr and removes temporar
   await assert.rejects(previewSkill(pack, { ...options, packSha1: "1".repeat(40) }),
     (err: Error & { stderr?: string }) => !!err.stderr?.includes("version_mismatch"));
   assert.deepEqual(readdirSync(root), ["Studio exports"]);
+});
+
+test("Java preview rejects a resource pack whose digest differs from the effect", async t => {
+  const root = mkdtempSync(join(tmpdir(), "preview-hash-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  copyFileSync(new URL("../../fx-runtime/src/test/resources/playback/valid/minimal.fxp.json", import.meta.url),
+    join(root, "fixture.fxp.json"));
+  // A valid empty ZIP whose digest cannot match the all-zero fixture pin.
+  const resourcePack = join(root, "other pack.zip");
+  const zip = Buffer.alloc(22);
+  zip.writeUInt32LE(0x06054b50);
+  writeFileSync(resourcePack, zip);
+  const pack = { skills: [{ id: "show", release: [fx("fixture")] }] };
+  await assert.rejects(previewSkill(pack, {
+    skill: "show", effects: root, resourcePack, packSha1: "0".repeat(40),
+  }), (error: Error & { code?: number; stderr?: string }) => error.code === 1 && !!error.stderr?.includes("资源包"));
 });
 
 test("the HTML example writes one new replay and refuses to replace it", t => {

@@ -115,3 +115,18 @@ export const runeCrystal = defineSkill({
     }),
   ],
 });
+
+// 提灯照雪。定点放下霜灯，四秒内每秒汲取周围敌人的生命，灯灭时击退留在阵内的敌人。
+export const frostLantern = defineSkill({
+  id: "frost_lantern_ward", name: "提灯照雪", target: { type: "point", range: 16 }, cooldown: "7s",
+  cast: { duration: "8t", fx: { id: "tickstage:guard_ring", at: "point" } },
+  release: [
+    zone({
+      at: "point", shape: "cylinder", radius: 3, height: 4, limit: 6,
+      fx: "frost_lantern", duration: "84t", interval: "1s",
+      onEnter: [damage(3, "magic")],
+      onPulse: [damage(4, { type: "magic", lifeSteal: 0.25 })],
+      onExpire: [knockback({ distance: 2, duration: "6t", easing: "easeOut" })],
+    }),
+  ],
+});
