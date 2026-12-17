@@ -8,6 +8,7 @@
   <modules>
     <module>core</module>
     <module>compiler</module>
+    <module>simulation</module>
     <module>paper</module>
   </modules>
   <properties>
