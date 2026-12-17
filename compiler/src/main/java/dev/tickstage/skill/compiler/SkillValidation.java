@@ -97,6 +97,9 @@ public final class SkillValidation {
                 case Action.Fx effect -> {
                     if (!fx.test(effect.id())) throw new IllegalArgumentException(source + " 不支持的特效 " + effect.id());
                 }
+                case Action.Extension extension -> extension.args().forEach((key, formula) ->
+                        checkReferences(source + " extension " + extension.id() + ".args." + key,
+                                formula.attributes(), formula.resources()));
                 case Action.Heal heal -> checkReferences(source, heal.amount().attributes(), heal.amount().resources());
                 case Action.Damage damage -> {
                     if (!damageType.test(damage.type()))

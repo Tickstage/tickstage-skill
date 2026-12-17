@@ -4,6 +4,8 @@ import dev.tickstage.skill.core.CombatWorld;
 import dev.tickstage.skill.core.DamageRequest;
 import dev.tickstage.skill.core.DamageResult;
 import dev.tickstage.skill.core.SkillEngine;
+import dev.tickstage.skill.core.ExtensionCall;
+import dev.tickstage.skill.core.ExtensionSignature;
 
 import dev.tickstage.skill.core.combat.Attributes;
 import dev.tickstage.skill.core.combat.DamagePipeline;
@@ -96,6 +98,26 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
     private final List<Fx> effects = new ArrayList<>();
     private final List<Failure> errors = new ArrayList<>();
     private long nextId;
+    private record Handler(ExtensionSignature signature, Consumer<ExtensionCall> callback) {}
+    private final Map<String, Handler> extensions = new HashMap<>();
+
+    public void register(ExtensionSignature signature, Consumer<ExtensionCall> callback) {
+        var handler = new Handler(signature, java.util.Objects.requireNonNull(callback));
+        if (extensions.putIfAbsent(signature.id(), handler) != null)
+            throw new IllegalArgumentException("Duplicate extension " + signature.id());
+    }
+
+    public void unregister(String id) { extensions.remove(id); }
+
+    @Override public boolean extensionAvailable(ExtensionSignature signature) {
+        var handler = extensions.get(signature.id());
+        return handler != null && handler.signature.equals(signature);
+    }
+
+    @Override public void extension(ExtensionCall call) {
+        if (extensionAvailable(call.signature())) extensions.get(call.signature().id()).callback.accept(call);
+    }
+
 
     public SkillEngine engine() { return engine; }
     public List<Hit> hits() { return List.copyOf(hits); }
@@ -289,5 +311,6 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
     @Override
     public void close() {
         engine.close();
+        extensions.clear();
     }
 }

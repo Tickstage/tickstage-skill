@@ -1,7 +1,5 @@
 package dev.tickstage.skill.core;
 
-import dev.tickstage.skill.core.geometry.AreaTarget;
-
 /** Reserve a whole burst before accepting it. Each emitted instance then occupies its own slot. */
 final class Reservations {
     private final CombatLimits limits;
@@ -14,22 +12,8 @@ final class Reservations {
     long rejected() { return rejected; }
 
     Claim acquire(Skill skill, int active, int flying, int fields) {
-        int shots = 0, areas = 0;
-        boolean needsParty = false;
-        boolean needsDash = false;
-        for (var action : skill.release()) {
-            if (action instanceof Action.Zone zone) {
-                areas++;
-                needsParty |= zone.spec().target() != AreaTarget.ENEMIES;
-            }
-            if (action instanceof Action.Area area) needsParty |= area.target() != AreaTarget.ENEMIES;
-            if (action instanceof Action.Motion && skill.aimTarget()) needsDash = true;
-            if (action instanceof Action.Projectile) shots++;
-            if (action instanceof Action.Repeat repeat) {
-                for (var item : repeat.effects())
-                    if (item instanceof Action.Projectile) shots += repeat.count();
-            }
-        }
+        var plan = skill.plan();
+        int shots = plan.shots, areas = plan.zones;
         if (active >= limits.casts() || shots > limits.projectiles() - flying - projectiles
                 || areas > limits.zones() - fields - zones) {
             rejected++;
@@ -37,7 +21,7 @@ final class Reservations {
         }
         projectiles += shots;
         zones += areas;
-        return new Claim(shots, areas, needsParty, needsDash);
+        return new Claim(shots, areas, plan.needsParty, plan.hasMotion && skill.aimTarget());
     }
 
     final class Claim {

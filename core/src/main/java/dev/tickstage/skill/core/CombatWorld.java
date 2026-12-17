@@ -17,6 +17,14 @@ public interface CombatWorld {
     /** Rechecked just before charging costs, including after a windup. */
     default boolean combatAvailable() { return true; }
 
+    /** Fail closed if a required action or its exact parameter contract is unavailable. */
+    default boolean extensionAvailable(ExtensionSignature signature) { return false; }
+
+    /** Synchronous, at most once per reached action. Never retry a provider after a failure. */
+    default void extension(ExtensionCall call) {
+        throw new UnsupportedOperationException("Missing extension " + call.signature().id());
+    }
+
     /** Apply range, visibility and relationship checks from the current origin. */
     boolean canTarget(UUID caster, UUID from, UUID target, double range);
 

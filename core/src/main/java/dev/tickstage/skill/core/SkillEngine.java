@@ -323,6 +323,15 @@ public final class SkillEngine implements AutoCloseable {
                     return CastResult.INVALID_TARGET;
                 if (!cast.running()) return CastResult.INVALID_TARGET;
                 if (!world.combatAvailable() || !cast.running()) return CastResult.COMBAT_UNAVAILABLE;
+                if (!cast.skill.extensions().isEmpty()) {
+                    try {
+                        for (var required : cast.skill.extensions())
+                            if (!world.extensionAvailable(required) || !cast.running()) return CastResult.EXTENSION_UNAVAILABLE;
+                    } catch (RuntimeException failure) {
+                        report(cast.caster, cast.skill.id(), failure);
+                        return CastResult.EXTENSION_UNAVAILABLE;
+                    }
+                }
                 boolean needsParty = cast.claim.needsParty;
                 if (cast.skill.release().getFirst() instanceof Action.EndZone end) {
                     if (!zones.has(cast.caster, end.key())) return CastResult.NO_ZONE;
@@ -674,6 +683,22 @@ public final class SkillEngine implements AutoCloseable {
                     if (closed || !world.active(caster) || !world.active(target)) break;
                     if (parent != null && !parent.running()) break;
                     immediate(effect, caster, from, target, id, parent, power, selection);
+                }
+            }
+            case Action.Extension actionExtension -> {
+                try {
+                    var signature = actionExtension.signature();
+                    if (!world.extensionAvailable(signature)) return;
+                    Map<String, Double> args = actionExtension.args().isEmpty() ? Map.of() : new HashMap<>();
+                    for (var arg : actionExtension.args().entrySet()) {
+                        if (closed || parent != null && !parent.running()) return;
+                        args.put(arg.getKey(), arg.getValue().number(values, caster, target, power.level));
+                    }
+                    if (closed || !world.active(caster) || !world.active(target) || parent != null && !parent.running()) return;
+                    world.extension(new ExtensionCall(signature, caster, from, target, id, now, power.level,
+                            power.scale, args, actionExtension.options()));
+                } catch (RuntimeException error) {
+                    report(caster, id, error);
                 }
             }
             case Action.Heal heal -> {

@@ -7,6 +7,7 @@ import dev.tickstage.skill.core.geometry.AreaTarget;
 import dev.tickstage.skill.core.zone.ZoneSpec;
 import dev.tickstage.skill.core.motion.MotionSpec;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 public sealed interface Action {
@@ -19,6 +20,26 @@ public sealed interface Action {
             if (!(lifeSteal >= 0 && lifeSteal <= 1)) throw new IllegalArgumentException("Invalid life steal");
             onDamage = onDamage.isEmpty() ? List.of() : immediate(onDamage, false);
         }
+    }
+
+    record Extension(ExtensionSignature signature, Map<String, Formula> args,
+                     Map<String, String> options) implements Action {
+        public Extension(String id, Map<String, Formula> args, Map<String, String> options) {
+            this(new ExtensionSignature(id, args.keySet(), options.keySet()), args, options);
+        }
+
+        public Extension {
+            args = Map.copyOf(args);
+            options = Map.copyOf(options);
+            if (!args.keySet().equals(signature.args()) || !options.keySet().equals(signature.options()))
+                throw new IllegalArgumentException("Extension signature mismatch");
+            for (String value : options.values()) {
+                if (value.isBlank() || value.length() > 128 || value.chars().anyMatch(Character::isISOControl))
+                    throw new IllegalArgumentException("Expected a nonblank extension option of up to 128 characters without controls");
+            }
+        }
+
+        public String id() { return signature.id(); }
     }
 
     record Heal(Formula amount, boolean self) implements Action {
@@ -129,7 +150,7 @@ public sealed interface Action {
         for (Action effect : copy) {
             if (launches && effect instanceof Projectile) continue;
             if (effect instanceof Motion motion && motion.spec().kind() != MotionSpec.Kind.DASH) continue;
-            if (!(effect instanceof Heal || effect instanceof Branch || effect instanceof Fx || effect instanceof Damage || effect instanceof Resource || effect instanceof Status || effect instanceof RemoveStatus))
+            if (!(effect instanceof Extension || effect instanceof Heal || effect instanceof Branch || effect instanceof Fx || effect instanceof Damage || effect instanceof Resource || effect instanceof Status || effect instanceof RemoveStatus))
                 throw new IllegalArgumentException("Expected an immediate effect");
         }
         return copy;

@@ -79,8 +79,7 @@ public record Skill(String id, String name, double range, Preparation preparatio
             checkId(resource);
             if (!Double.isFinite(amount) || amount < 0) throw new IllegalArgumentException("Invalid cost");
         });
-        release = List.copyOf(release);
-        checkRelease(release);
+        release = new ReleasePlan(release);
         java.util.Objects.requireNonNull(target);
         if (target == Target.AIM) {
             if (preparation.fx() != null && preparation.fx().at() == Action.Fx.Anchor.TARGET)
@@ -92,10 +91,21 @@ public record Skill(String id, String name, double range, Preparation preparatio
         if (target == Target.ALLY) checkAlly(release);
     }
 
+    /** Distinct required contracts, including delayed actions and both sides of every branch. */
+    public List<ExtensionSignature> extensions() { return plan().extensions; }
+
+    ReleasePlan plan() { return (ReleasePlan) release; }
+
     /** Target-independent bounds, also applied to shared fragments before they are linked. */
     public static void checkRelease(List<Action> release) {
+        inspect(release);
+    }
+
+    static List<ExtensionSignature> inspect(List<Action> release) {
         if (release.isEmpty() || release.size() > 64) throw new IllegalArgumentException("Expected 1..64 actions");
-        if (steps(release) > 1024) throw new IllegalArgumentException("Expanded action count exceeds 1024");
+        var contracts = new java.util.LinkedHashMap<String, ExtensionSignature>();
+        steps(release, 0, contracts);
+        return List.copyOf(contracts.values());
     }
 
     private static void checkOffsets(List<Action> actions) {
@@ -174,28 +184,30 @@ public record Skill(String id, String name, double range, Preparation preparatio
         }
     }
 
-    private static int steps(List<Action> release) {
-        return steps(release, 0);
-    }
-
-    private static int steps(List<Action> release, int depth) {
+    private static int steps(List<Action> release, int depth, Map<String, ExtensionSignature> contracts) {
         if (depth > 12) throw new IllegalArgumentException("Action nesting exceeds 12");
 
         int steps = 0;
         for (Action action : release) {
             steps += switch (action) {
-                case Action.Damage d -> 1 + steps(d.onDamage(), depth + 1);
-                case Action.Branch b -> 1 + Math.max(steps(b.thenActions(), depth + 1), steps(b.elseActions(), depth + 1));
+                case Action.Extension effect -> {
+                    var previous = contracts.putIfAbsent(effect.id(), effect.signature());
+                    if (previous != null && !previous.equals(effect.signature()))
+                        throw new IllegalArgumentException("Conflicting parameters for " + effect.id());
+                    yield 1;
+                }
+                case Action.Damage d -> 1 + steps(d.onDamage(), depth + 1, contracts);
+                case Action.Branch b -> 1 + Math.max(steps(b.thenActions(), depth + 1, contracts), steps(b.elseActions(), depth + 1, contracts));
                 case Action.Zone zone -> {
                     var z = zone.spec();
                     // Bound each wake-up, including an enter/pulse/expire coincidence.
-                    int edges = steps(z.onEnter(), depth + 1) + steps(z.onExit(), depth + 1);
-                    yield z.limit() * (edges + steps(z.onPulse(), depth + 1) + steps(z.onExpire(), depth + 1));
+                    int edges = steps(z.onEnter(), depth + 1, contracts) + steps(z.onExit(), depth + 1, contracts);
+                    yield z.limit() * (edges + steps(z.onPulse(), depth + 1, contracts) + steps(z.onExpire(), depth + 1, contracts));
                 }
-                case Action.Area a -> a.limit() * steps(a.effects(), depth + 1);
-                case Action.Repeat r -> r.count() * steps(r.effects(), depth + 1);
-                case Action.Projectile p -> 1 + (1 + p.spec().pierce()) * steps(p.onHit(), depth + 1);
-                case Action.Chain c -> c.maxTargets() * steps(c.effects(), depth + 1);
+                case Action.Area a -> a.limit() * steps(a.effects(), depth + 1, contracts);
+                case Action.Repeat r -> r.count() * steps(r.effects(), depth + 1, contracts);
+                case Action.Projectile p -> 1 + (1 + p.spec().pierce()) * steps(p.onHit(), depth + 1, contracts);
+                case Action.Chain c -> c.maxTargets() * steps(c.effects(), depth + 1, contracts);
                 default -> 1;
             };
             if (steps > 1024) throw new IllegalArgumentException("Expanded action count exceeds 1024");
