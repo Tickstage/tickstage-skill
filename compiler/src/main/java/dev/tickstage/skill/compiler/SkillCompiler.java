@@ -66,6 +66,11 @@ public final class SkillCompiler {
     }
 
     public Skill compile(String sourceName, String yaml) {
+        return compile(sourceName, yaml, null);
+    }
+
+    /** Link the skill and its local definitions before discarding the source locations. */
+    public Skill compile(String sourceName, String yaml, SkillValidation validation) {
         var root = YamlValue.parse(sourceName, yaml).fields(
                 "id", "name", "maxLevel", "target", "cast", "charge", "recovery", "cooldown", "cost", "release", "marks", "fragments");
         String id = identifier(root.require("id"));
@@ -128,12 +133,15 @@ public final class SkillCompiler {
             costs.forEach((key, value) -> cost.put(key, ResourceCompiler.amount(value, true).doubleValue()));
         }
         YamlValue release = root.require("release");
-        List<Action> actions = new ActionCompiler(root).compile(release);
+        List<Action> actions = new ActionCompiler(root, validation).compile(release);
+        Skill skill;
         try {
-            return new Skill(id, name, range, preparation, cooldown, actions, cost, target, recovery, maxLevel);
+            skill = new Skill(id, name, range, preparation, cooldown, actions, cost, target, recovery, maxLevel);
         } catch (IllegalArgumentException e) {
             throw release.error(e.getMessage());
         }
+        if (validation != null) validation.check(sourceName, skill);
+        return skill;
     }
 
     private static Charge charge(YamlValue value) {
@@ -181,18 +189,21 @@ public final class SkillCompiler {
         private final Set<String> checked = new HashSet<>();
         private int expanded;
         private final FragmentLibrary loader;
+        private final SkillValidation validation;
         private final Set<String> topLevelKeys;
         private int depth;
 
         ActionCompiler(FragmentLibrary loader) {
             this.loader = loader;
+            validation = null;
             topLevelKeys = new HashSet<>();
             depth = 1;
             marks = Map.of();
             fragments = Map.of();
         }
 
-        ActionCompiler(YamlValue.Fields root) {
+        ActionCompiler(YamlValue.Fields root, SkillValidation validation) {
+            this.validation = validation;
             loader = null;
             topLevelKeys = Set.of();
             marks = TimelineCompiler.marks(root.get("marks"));
@@ -218,7 +229,7 @@ public final class SkillCompiler {
             try {
                 // Recompile each occurrence in its caller's scope, even after a wider scope accepted it.
                 var result = actions(definition, scope);
-                checked.add(id);
+                if (checked.add(id)) FragmentLibrary.validate(definition, "局部片段 " + id, result, validation);
                 return result;
             } finally {
                 active.removeLast();

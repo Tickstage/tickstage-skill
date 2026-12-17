@@ -39,6 +39,16 @@ final class FragmentLibrary {
         return Map.copyOf(compiled);
     }
 
+    /** Check a definition in isolation. Target restrictions belong to the receiving skill. */
+    static void validate(YamlValue at, String label, List<Action> actions, SkillValidation validation) {
+        try {
+            Skill.checkRelease(actions);
+            if (validation != null) validation.checkActions(label, actions);
+        } catch (IllegalArgumentException error) {
+            throw at.error(error.getMessage());
+        }
+    }
+
     Fragment resolve(String id, YamlValue reference) {
         var cached = compiled.get(id);
         if (cached != null) return cached;
@@ -51,13 +61,7 @@ final class FragmentLibrary {
         try {
             var effects = definition.effects();
             var fragment = compiler.compileShared(effects, this);
-            try {
-                // Validate every definition. Target-specific restrictions belong to the receiving skill.
-                Skill.checkRelease(fragment.actions());
-                if (validation != null) validation.checkActions("共享片段 " + id, fragment.actions());
-            } catch (IllegalArgumentException error) {
-                throw effects.error(error.getMessage());
-            }
+            validate(effects, "共享片段 " + id, fragment.actions(), validation);
             compiled.put(id, fragment);
             return fragment;
         } finally {

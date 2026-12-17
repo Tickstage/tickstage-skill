@@ -5,6 +5,8 @@ import dev.tickstage.skill.core.Skill;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -92,6 +94,45 @@ class FragmentCompilerTest {
         rejects(unused + "  a: [{call: a}]", "fragment cycle: a -> a");
         rejects(unused + "  a: [{if: 'false', then: [{call: b}]}]\n  b: [{call: a}]",
                 "$.fragments.b[0].call: fragment cycle: a -> b -> a");
+    }
+
+    @Test void checksUnusedDefinitionsWithoutAttachingTheirDependenciesOrImposingTheSkillTarget() {
+        String yaml = """
+                id: ward
+                target: self
+                fragments:
+                  spare:
+                    - damage: caster.spell_power
+                    - extension: {id: 'demo:mark', args: {power: caster.spell_power}}
+                release: [{heal: caster.health}]
+                """;
+        var checks = new SkillValidation(Map.of(), Set.of("health", "spell_power")::contains,
+                "physical"::equals, id -> false);
+        var skill = compiler.compile("ward.yml", yaml, checks);
+        assertEquals(1, skill.release().size());
+        assertEquals(Set.of("health"), skill.requiredAttributes(true));
+        assertTrue(skill.extensions().isEmpty());
+        var called = yaml.replace("heal: caster.health", "call: spare");
+        var error = assertThrows(IllegalArgumentException.class, () -> compiler.compile("ward.yml", called, checks));
+        assertTrue(error.getMessage().contains("$.release: Self cast cannot damage itself"), error.getMessage());
+    }
+
+    @Test void checksIsolatedWorkLimitsAndNestedDefinitionsEvenWithoutAnExternalCatalog() {
+        String overloaded = "{repeat: {count: 64, interval: 1t, effects: ["
+                + "{damage: 1}, ".repeat(15) + "{damage: 1}]}}";
+        rejects("fragments: {heavy: [" + overloaded + ", {damage: 1}]}\nrelease: [{damage: 1}]",
+                "$.fragments.heavy: Expanded action count exceeds 1024");
+        String nested = """
+                id: ward
+                fragments:
+                  outer: [{call: inner}]
+                  inner: [{if: 'false', then: [{fx: missing}]}]
+                release: [{heal: 1}]
+                """;
+        var error = assertThrows(IllegalArgumentException.class,
+                () -> compiler.compile("ward.yml", nested, SkillValidation.effectsOnly(id -> false)));
+        assertTrue(error.getMessage().contains("ward.yml:4:10 $.fragments.inner:"), error.getMessage());
+        assertDoesNotThrow(() -> compiler.compile("ward.yml", nested));
     }
 
     @Test void enforcesCallDepthAndCapsExpandedBranchTrees() {

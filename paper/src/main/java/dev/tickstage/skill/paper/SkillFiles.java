@@ -43,11 +43,8 @@ final class SkillFiles {
         });
         Path fragments = directory.resolveSibling("fragments");
         var compiler = Files.notExists(fragments) ? base : base.withLibrary(fragments, validation);
-        var skills = DefinitionFiles.load(directory, "技能", (source, yaml) -> {
-            Skill skill = compiler.compile(source, yaml);
-            validation.check(source, skill);
-            return skill;
-        }, Skill::id);
+        var skills = DefinitionFiles.load(directory, "技能",
+                (source, yaml) -> compiler.compile(source, yaml, validation), Skill::id);
         if (skills.isEmpty()) throw new IllegalArgumentException(directory + " 中没有技能文件");
         return skills;
     }

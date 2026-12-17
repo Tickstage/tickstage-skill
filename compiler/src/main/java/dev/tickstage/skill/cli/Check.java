@@ -24,6 +24,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.function.Predicate;
 
 import static dev.tickstage.skill.compiler.DefinitionFiles.read;
@@ -38,6 +39,10 @@ public final class Check {
             + "[--actions <动作清单.json>] [--fragments <目录>] [--passives <文件>] [--combos <目录>] [--bindings <文件>] <技能.yml...>\n" + ITEMS;
 
     private Check() {}
+
+    private static boolean builtinAttribute(String key) {
+        return BUILTIN_ATTRIBUTES.contains(key) || DamagePipeline.DEFAULTS.containsKey(key);
+    }
 
     public static void main(String[] args) {
         System.exit(run(args, System.out, System.err));
@@ -85,6 +90,7 @@ public final class Check {
         }
 
         var pack = options.get("--pack");
+        var unverified = new TreeSet<String>();
         SkillCompiler compiler;
         SkillValidation checks;
         try {
@@ -118,20 +124,22 @@ public final class Check {
             } else if (definitions != null) {
                 checks = new SkillValidation(definitions, key -> true, type -> true, supported);
             } else {
-                checks = effects == null ? null : SkillValidation.effectsOnly(supported);
+                checks = SkillValidation.effectsOnly(supported);
             }
             var config = options.get("--config");
             if (config != null) {
                 var aliases = AttributeSources.configuredAliases(config.toString(), read(config));
-                if (checks == null) checks = SkillValidation.effectsOnly(supported);
-                checks = checks.withAttributes(key -> BUILTIN_ATTRIBUTES.contains(key)
-                        || DamagePipeline.DEFAULTS.containsKey(key) || aliases.contains(key));
+                checks = checks.withAttributes(key -> builtinAttribute(key) || aliases.contains(key));
                 out.println("OK config " + config);
+            } else {
+                checks = checks.withAttributes(key -> {
+                    if (!builtinAttribute(key)) unverified.add(key);
+                    return true;
+                });
             }
             var actions = options.get("--actions");
             if (actions != null) {
                 var catalog = ActionCatalog.parse(actions.toString(), read(actions));
-                if (checks == null) checks = SkillValidation.effectsOnly(supported);
                 checks = checks.withActions(catalog);
                 out.println("OK actions " + catalog.size() + " " + actions);
             }
@@ -141,7 +149,7 @@ public final class Check {
             Map<String, StatusDefinition> states = statuses == null ? Map.of() : DefinitionFiles.load(
                     statuses, "状态", (source, yaml) -> {
                         var state = statusCompiler.compile(source, yaml);
-                        if (validation != null) validation.check(source, state);
+                        validation.check(source, state);
                         return state;
                     }, StatusDefinition::id);
             compiler = new SkillCompiler(states);
@@ -160,8 +168,7 @@ public final class Check {
         int result = 0;
         for (Path file : files) {
             try {
-                Skill skill = compiler.compile(file.toString(), read(file));
-                if (checks != null) checks.check(file.toString(), skill);
+                Skill skill = compiler.compile(file.toString(), read(file), checks);
                 Path previous = sources.putIfAbsent(skill.id(), file);
                 if (previous != null)
                     throw new IllegalArgumentException(file + " 与 " + previous + " 重复的技能 ID " + skill.id());
@@ -172,6 +179,8 @@ public final class Check {
                 result = 1;
             }
         }
+        if (!unverified.isEmpty())
+            out.println("未核对非内置属性 " + String.join(", ", unverified) + "。可用 --config <config.yml> 校验属性来源。");
         if (!options.containsKey("--actions") && skills.values().stream().anyMatch(s -> !s.extensions().isEmpty()))
             out.println("未核对扩展动作服务声明。可用 --actions <动作清单.json> 校验 ID 和参数名。");
         var passives = options.get("--passives");

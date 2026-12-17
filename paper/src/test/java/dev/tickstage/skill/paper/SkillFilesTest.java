@@ -50,6 +50,22 @@ class SkillFilesTest {
     }
 
     @Test
+    void unusedLocalFragmentsStillRequirePaperCapabilities() throws IOException {
+        Path file = directory.resolve("local.yml");
+        for (String effect : new String[]{"fx: missing", "resource: {id: missing, add: 1}", "damage: caster.missing"}) {
+            Files.writeString(file, """
+                    id: ward
+                    fragments:
+                      spare: [{%s}]
+                    release: [{heal: 1}]
+                    """.formatted(effect));
+            var failure = assertThrows(IllegalArgumentException.class, () -> SkillFiles.load(directory));
+            assertTrue(failure.getMessage().contains("local.yml:3:10 $.fragments.spare:"), failure::getMessage);
+            assertTrue(failure.getMessage().contains("missing"), failure::getMessage);
+        }
+    }
+
+    @Test
     void rejectsEmptyDirectoryAndConflictingSources() throws IOException {
         Files.writeString(directory.resolve("example.yml.bak"), "broken");
         assertThrows(IllegalArgumentException.class, () -> SkillFiles.load(directory));

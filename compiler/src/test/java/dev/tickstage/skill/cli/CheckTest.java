@@ -287,6 +287,47 @@ class CheckTest {
         assertEquals(0, run("--pack", root, "--passives", write("alternative.yml", "[]")));
     }
 
+    @Test void packLinksUnusedLocalFragmentsAgainstEachAvailableCatalog() throws IOException {
+        Files.createDirectory(temp.resolve("skills"));
+        write("config.yml", "{}");
+        var actions = write("actions.json", """
+                {"version":1,"actions":[{"id":"demo:mark","args":["power"],"options":[]}]}
+                """);
+        for (String effect : new String[]{"resource: {id: spirit, add: 1}", "damage: caster.resource(spirit)",
+                "fx: missing", "heal: target.spell_power", "damage: {type: frost, amount: 1}",
+                "extension: {id: 'demo:mark', args: {amount: 1}}", "extension: {id: 'demo:missing'}"}) {
+            write("skills/ward.yml", """
+                    id: ward
+                    fragments:
+                      spare: [{if: 'false', then: [{%s}]}]
+                    release: [{heal: 1}]
+                    """.formatted(effect));
+            assertEquals(1, run("--pack", temp.toString(), "--actions", actions), effect);
+            var message = stderr.toString(StandardCharsets.UTF_8);
+            assertTrue(message.contains("ward.yml:3:10 $.fragments.spare:"), message);
+        }
+    }
+
+    @Test void onlyUnverifiedCustomAttributesProduceANonfatalConfigHint() throws IOException {
+        Files.createDirectory(temp.resolve("skills"));
+        String root = temp.toString();
+        write("skills/test.yml", "id: test\nrelease: [{damage: 'caster.attack + target.magic_defense'}]");
+        assertEquals(0, run("--pack", root));
+        assertFalse(stdout.toString(StandardCharsets.UTF_8).contains("未核对非内置属性"));
+        write("skills/test.yml", "id: test\nrelease: [{damage: 'caster.might + target.focus + target.might'}]");
+        assertEquals(0, run("--pack", root));
+        var message = stdout.toString(StandardCharsets.UTF_8);
+        assertTrue(message.contains("未核对非内置属性 focus, might。可用 --config"), message);
+        assertTrue(message.contains("OK pack 1"));
+        write("config.yml", """
+                attribute-sources:
+                  focus: {bukkit: minecraft:max_health}
+                  might: {service: gear, key: stats.Power}
+                """);
+        assertEquals(0, run("--pack", root));
+        assertFalse(stdout.toString(StandardCharsets.UTF_8).contains("未核对非内置属性"));
+    }
+
     @Test void loadsSharedFragmentsAndValidatesEvenUnusedDependencies() throws IOException {
         var fragments = Files.createDirectory(temp.resolve("fragments")).toString();
         var skill = write("echo.yml", "id: echo\nrelease: [{use: common:blast}]");
