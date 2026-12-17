@@ -7,6 +7,7 @@ import dev.tickstage.skill.core.geometry.AreaTarget;
 import dev.tickstage.skill.core.geometry.AreaAnchor;
 import dev.tickstage.skill.core.geometry.GroundPoint;
 
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -109,7 +110,9 @@ public final class ZoneEngine implements AutoCloseable {
                 return 0;
             }
             if (previous != null) cancel(previous.id);
-            return zone.id;
+            // Free the predecessor's visual budget before starting the new instance.
+            if (current(zone.id)) zone.startVisual();
+            return current(zone.id) ? zone.id : 0;
         } finally {
             forgotten.clear();
             dispatching = false;
@@ -133,6 +136,7 @@ public final class ZoneEngine implements AutoCloseable {
         Zone zone = active.remove(id);
         if (zone == null) return false;
         unlink(zone);
+        zone.stopVisual();
         return true;
     }
 
@@ -144,22 +148,32 @@ public final class ZoneEngine implements AutoCloseable {
     /** Losing the caster or anchor ends a zone. Other actors leave silently on cleanup. */
     public void forget(UUID actor) {
         if (dispatching) forgotten.add(actor);
-        active.values().removeIf(zone -> {
+        if (active.isEmpty()) return;
+        List<Zone> stopped = null;
+        var iterator = active.values().iterator();
+        while (iterator.hasNext()) {
+            Zone zone = iterator.next();
             if (zone.caster.equals(actor) || zone.center.equals(actor)) {
+                iterator.remove();
                 unlink(zone);
-                return true;
-            }
-            zone.members.remove(actor);
-            return false;
-        });
+                if (zone.visual != null) {
+                    if (stopped == null) stopped = new ArrayList<>();
+                    stopped.add(zone);
+                }
+            } else zone.members.remove(actor);
+        }
+        // Removal callbacks may synchronously detach more actors.
+        if (stopped != null) stopped.forEach(Zone::stopVisual);
     }
 
     @Override
     public void close() {
         closed = true;
         schedule.clear();
+        var remaining = List.copyOf(active.values());
         active.clear();
         named.clear();
+        remaining.forEach(Zone::stopVisual);
     }
 
     private void advance(Zone zone, boolean expireOnly) {
@@ -192,6 +206,7 @@ public final class ZoneEngine implements AutoCloseable {
         final Listener effects;
         final Set<UUID> members = new LinkedHashSet<>();
         long due;
+        UUID visual;
 
         Zone(long id, UUID caster, UUID center, GroundPoint point, String skillId, ZoneSpec spec, Listener effects) {
             this.effects = effects;
@@ -204,6 +219,40 @@ public final class ZoneEngine implements AutoCloseable {
             this.key = spec.key() == null ? null : new Key(caster, spec.key());
             this.started = now;
             this.expires = now + spec.durationTicks();
+        }
+
+        void startVisual() {
+            var fx = spec.fx();
+            if (fx == null) return;
+            try {
+                if (fx.id().equals(ZoneSpec.BOUNDARY)) {
+                    world.zoneBoundary(caster, center, point, spec.shape());
+                    return;
+                }
+                visual = world.startZoneFx(fx, caster, center, point);
+                if (!current(id)) stopVisual();
+            } catch (RuntimeException error) {
+                visualError(error);
+            }
+        }
+
+        void stopVisual() {
+            if (visual == null) return;
+            var instance = visual;
+            visual = null;
+            try {
+                world.stopZoneFx(instance);
+            } catch (RuntimeException error) {
+                visualError(error);
+            }
+        }
+
+        void visualError(RuntimeException error) {
+            try {
+                world.onError(caster, skillId, error);
+            } catch (RuntimeException ignored) {
+                // Visual failures and their diagnostics must not cancel gameplay.
+            }
         }
 
         boolean anchored() {
@@ -229,6 +278,8 @@ public final class ZoneEngine implements AutoCloseable {
                 if (next.size() == spec.limit()) break;
             }
             if (!expireOnly) updateMembers(next);
+            if (!expireOnly && now > started && now < expires && spec.fx() != null
+                    && spec.fx().id().equals(ZoneSpec.BOUNDARY) && current(id)) startVisual();
             if ((expireOnly || now == expires) && current(id))
                 for (UUID target : next) if (!emit(target, spec.onExpire())) return;
         }

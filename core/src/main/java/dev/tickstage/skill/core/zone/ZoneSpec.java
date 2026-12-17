@@ -11,7 +11,16 @@ import java.util.List;
 /** Membership is sampled at creation, every interval, and at expiration. */
 public record ZoneSpec(AreaShape shape, AreaAnchor anchor, int limit, boolean sight,
                        int durationTicks, int intervalTicks, List<Action> onEnter, List<Action> onPulse,
-                       List<Action> onExit, List<Action> onExpire, String key, AreaTarget target) {
+                       List<Action> onExit, List<Action> onExpire, String key, AreaTarget target, Action.Fx fx) {
+    public static final String BOUNDARY = "tickstage:boundary";
+
+    public ZoneSpec(AreaShape shape, AreaAnchor anchor, int limit, boolean sight,
+                    int durationTicks, int intervalTicks, List<Action> onEnter, List<Action> onPulse,
+                    List<Action> onExit, List<Action> onExpire, String key, AreaTarget target) {
+        this(shape, anchor, limit, sight, durationTicks, intervalTicks, onEnter, onPulse, onExit, onExpire,
+                key, target, null);
+    }
+
     public ZoneSpec(AreaShape shape, boolean atCaster, int limit, boolean sight,
                     int durationTicks, int intervalTicks, List<Action> onEnter, List<Action> onPulse,
                     List<Action> onExit, List<Action> onExpire, String key) {
@@ -36,6 +45,16 @@ public record ZoneSpec(AreaShape shape, AreaAnchor anchor, int limit, boolean si
 
     public ZoneSpec {
         java.util.Objects.requireNonNull(anchor);
+        if (fx != null) {
+            var expected = switch (anchor) {
+                case CASTER -> Action.Fx.Anchor.CASTER;
+                case TARGET -> Action.Fx.Anchor.TARGET;
+                case POINT -> Action.Fx.Anchor.POINT;
+            };
+            if (fx.at() != expected) throw new IllegalArgumentException("Zone FX must use its zone anchor");
+            if (fx.id().equals("lightning_arc") || fx.id().equals("tickstage:guard_ring"))
+                throw new IllegalArgumentException("Use tickstage:boundary or a Studio effect for zone FX");
+        }
         if (key != null) Skill.checkId(key);
         if (!(shape instanceof AreaShape.Sphere || shape instanceof AreaShape.Cylinder || shape instanceof AreaShape.Box))
             throw new IllegalArgumentException("Zones require a sphere, cylinder or axis-aligned box");

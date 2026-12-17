@@ -6,6 +6,7 @@ import dev.tickstage.skill.core.projectile.Aim;
 import dev.tickstage.skill.core.projectile.ProjectileWorld;
 import dev.tickstage.skill.core.geometry.AreaQuery;
 import dev.tickstage.skill.core.geometry.GroundPoint;
+import dev.tickstage.skill.core.geometry.AreaShape;
 import dev.tickstage.skill.core.motion.MotionWorld;
 import java.util.Optional;
 import java.util.Set;
@@ -60,6 +61,17 @@ public interface CombatWorld {
 
     /** Return a stoppable instance for a held effect, or null for one-shot or unavailable visuals. */
     default UUID pointFx(Action.Fx effect, UUID caster, GroundPoint point, boolean hold) { return null; }
+
+    /** Start once per zone. The returned handle belongs only to this zone, even for the same skill ID. */
+    default UUID startZoneFx(Action.Fx effect, UUID caster, UUID center, GroundPoint point) {
+        return point == null ? startPreparationFx(effect, caster, center) : pointFx(effect, caster, point, true);
+    }
+
+    default void stopZoneFx(UUID instance) { stopPreparationFx(instance); }
+
+    /** Draw one horizontal outline per sample, independent of how many actors are inside. */
+    default void zoneBoundary(UUID caster, UUID center, GroundPoint point,
+                              AreaShape shape) {}
 
     /** A host can support directed area attacks even without a flight simulator. */
     default Optional<Aim> aim(UUID caster) {

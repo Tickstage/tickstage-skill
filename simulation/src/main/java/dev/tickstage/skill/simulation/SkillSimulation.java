@@ -3,6 +3,7 @@ package dev.tickstage.skill.simulation;
 import dev.tickstage.skill.core.CombatWorld;
 import dev.tickstage.skill.core.Action;
 import dev.tickstage.skill.core.geometry.GroundPoint;
+import dev.tickstage.skill.core.geometry.AreaShape;
 import dev.tickstage.skill.core.DamageRequest;
 import dev.tickstage.skill.core.DamageResult;
 import dev.tickstage.skill.core.SkillEngine;
@@ -33,6 +34,8 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
     public record Hit(long tick, DamageRequest request, double healthLost) {}
     public record Heal(long tick, UUID source, UUID recipient, double requested, double restored) {}
     public record Fx(long tick, String id, UUID from, UUID target) {}
+    public record Boundary(long tick, UUID caster, UUID center, GroundPoint point,
+                           AreaShape shape) {}
     public record PointFx(long tick, String id, UUID caster, GroundPoint point, boolean hold) {}
     public record Failure(long tick, UUID caster, String skillId, RuntimeException cause) {}
 
@@ -99,6 +102,7 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
     private final List<Hit> hits = new ArrayList<>();
     private final List<Heal> heals = new ArrayList<>();
     private final List<Fx> effects = new ArrayList<>();
+    private final List<Boundary> boundaries = new ArrayList<>();
     private final List<PointFx> pointEffects = new ArrayList<>();
     private static final UUID WORLD = new UUID(1, 0);
     private boolean groundLoaded = true;
@@ -227,6 +231,13 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
 
     /** In this single-world simulation the ground is made of the projectile obstacles. */
     public void setGroundLoaded(boolean loaded) { groundLoaded = loaded; }
+
+    public List<Boundary> boundaries() { return List.copyOf(boundaries); }
+
+    @Override public void zoneBoundary(UUID caster, UUID center, GroundPoint point,
+                                       AreaShape shape) {
+        boundaries.add(new Boundary(engine.currentTick(), caster, center, point, shape));
+    }
 
     public List<PointFx> pointEffects() { return List.copyOf(pointEffects); }
 

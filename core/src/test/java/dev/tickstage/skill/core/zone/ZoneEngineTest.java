@@ -5,6 +5,9 @@ import dev.tickstage.skill.core.CombatWorld;
 import dev.tickstage.skill.core.DamageRequest;
 import dev.tickstage.skill.core.DamageResult;
 import dev.tickstage.skill.core.geometry.AreaQuery;
+import dev.tickstage.skill.core.geometry.AreaAnchor;
+import dev.tickstage.skill.core.geometry.AreaTarget;
+import dev.tickstage.skill.core.geometry.GroundPoint;
 import dev.tickstage.skill.core.geometry.AreaShape;
 import org.junit.jupiter.api.Test;
 
@@ -356,6 +359,102 @@ class ZoneEngineTest {
         duringQuery = () -> engine.forget(B);
         assertTrue(engine.end(CASTER, "trap", true));
         assertEquals(List.of("0/trap/expire/2"), events);
+    }
+
+    private static ZoneSpec visual(String name, String id) {
+        return new ZoneSpec(SHAPE, AreaAnchor.CASTER, 4, true, 6, 2,
+                ENTER, PULSE, EXIT, EXPIRE, name, AreaTarget.ENEMIES, new Action.Fx(id, Action.Fx.Anchor.CASTER));
+    }
+
+    @Test void boundariesAreIndependentOfVictimCountAndNeverRedrawnOnExpiry() {
+        var times = new ArrayList<Long>();
+        var host = new World() {
+            @Override public void zoneBoundary(UUID caster, UUID center, GroundPoint point, AreaShape shape) {
+                assertEquals(CASTER, center);
+                assertNull(point);
+                assertSame(SHAPE, shape);
+                times.add((long) samples);
+            }
+        };
+        var zones = new ZoneEngine(host, (id, caster, target, center, skill, effects) -> {});
+        inside = List.of();
+        zones.create(CASTER, A, "ice", visual("ice", ZoneSpec.BOUNDARY));
+        inside = List.of(A, B);
+        for (int i = 0; i < 6; i++) zones.tick();
+        assertEquals(List.of(1L, 2L, 3L), times);
+        assertEquals(4, samples);
+        assertEquals(0, zones.size());
+    }
+
+    @Test void successfulReplacementReleasesBudgetBeforeStartingAndEveryTerminalPathStopsExactlyOnce() {
+        class VisualWorld extends World {
+            final List<UUID> live = new ArrayList<>();
+            int starts, stops;
+            @Override public UUID startZoneFx(Action.Fx fx, UUID caster, UUID center, GroundPoint point) {
+                assertTrue(live.isEmpty());
+                var handle = new UUID(1, ++starts);
+                live.add(handle);
+                return handle;
+            }
+            @Override public void stopZoneFx(UUID instance) {
+                assertTrue(live.remove(instance));
+                stops++;
+            }
+        }
+        var host = new VisualWorld();
+        var zones = new ZoneEngine(host, (id, caster, target, center, skill, effects) -> {});
+        var field = visual("ice", "studio:field");
+        zones.create(CASTER, A, "ice", field);
+        zones.create(CASTER, A, "ice", field);
+        assertEquals(1, host.stops);
+        assertTrue(zones.end(CASTER, "ice", true));
+        zones.create(CASTER, A, "ice", field);
+        for (int i = 0; i < 6; i++) zones.tick();
+        zones.create(CASTER, A, "ice", field);
+        zones.forget(CASTER);
+        zones.create(CASTER, A, "ice", field);
+        zones.close();
+        zones.close();
+        assertEquals(5, host.starts);
+        assertEquals(5, host.stops);
+        assertTrue(host.live.isEmpty());
+    }
+
+    @Test void synchronousDetachDuringStartReleasesTheLateHandleEvenWhenStopThrows() {
+        class VisualWorld extends World {
+            ZoneEngine zones;
+            int stops;
+            @Override public UUID startZoneFx(Action.Fx fx, UUID caster, UUID center, GroundPoint point) {
+                zones.forget(caster);
+                return B;
+            }
+            @Override public void stopZoneFx(UUID instance) {
+                assertEquals(B, instance);
+                stops++;
+                throw new IllegalStateException("already stopped");
+            }
+        }
+        var host = new VisualWorld();
+        host.zones = new ZoneEngine(host, (id, caster, target, center, skill, effects) -> {});
+        assertEquals(0, host.zones.create(CASTER, A, "ice", visual("ice", "studio:field")));
+        assertEquals(0, host.zones.size());
+        assertEquals(0, host.zones.pendingTasks());
+        assertEquals(1, host.stops);
+        assertEquals(1, errors);
+    }
+
+    @Test void brokenVisualNeverRetriesOrCancelsZoneEffects() {
+        var host = new World() {
+            @Override public UUID startZoneFx(Action.Fx fx, UUID caster, UUID center, GroundPoint point) {
+                throw new IllegalStateException("renderer failed");
+            }
+        };
+        var zones = new ZoneEngine(host, (id, caster, target, center, skill, effects) -> events.add(skill));
+        zones.create(CASTER, A, "ice", visual("ice", "studio:field"));
+        for (int i = 0; i < 6; i++) zones.tick();
+        assertEquals(5, events.size());
+        assertEquals(1, errors);
+        assertEquals(0, zones.size());
     }
 
     private class World implements CombatWorld {
