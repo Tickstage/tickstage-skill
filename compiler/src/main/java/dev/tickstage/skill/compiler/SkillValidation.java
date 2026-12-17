@@ -79,6 +79,8 @@ public final class SkillValidation {
                     if (resources != null && !resources.containsKey(change.id()))
                         throw new IllegalArgumentException(source + " 未定义的资源 " + change.id());
                 }
+                // A different skill may have created the caster's named zone.
+                case Action.EndZone ignored -> {}
                 case Action.Motion ignored -> {}
                 case Action.Delay ignored -> {}
                 case Action.Status ignored -> {}

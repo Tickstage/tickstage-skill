@@ -9,7 +9,7 @@ import { chainLightning, swordRain } from "../examples/skills.ts";
 import {
   area, at, call, comboStep, compare, damage, dash, defineBindings, defineCombo, defineFragment, definePassives,
   defineResources,
-  defineSkill, defineStatus, delay, fx, heal, knockback, not, or, pull, removeStatus, resource, serialize,
+  defineSkill, defineStatus, delay, endZone, fx, heal, knockback, not, or, pull, removeStatus, repeat, resource, serialize,
   serializeBindings, serializeFragment, serializePassives, serializeResources, serializeStatus, status, timeline, use, when, zone,
   type Skill,
 } from "../src/index.ts";
@@ -191,6 +191,9 @@ test("shared fragments resolve across files and enforce scope at each use", t =>
   mkdirSync(library);
   const spark = defineFragment({ id: "storm:spark", effects: [fx("lightning_arc", "target"), damage(2)] });
   const burst = defineFragment({ id: "burst", effects: [use(spark.id), delay("2t"), use(spark.id)] });
+  const field = "storm:field";
+  const finish = defineFragment({ id: "finish", effects: [endZone(field, true)] });
+  writeFileSync(join(library, "finish.yml"), serializeFragment(finish));
   writeFileSync(join(library, "burst.yml"), serializeFragment(burst));
   writeFileSync(join(library, "spark.yaml"), serializeFragment(spark));
 
@@ -204,7 +207,11 @@ test("shared fragments resolve across files and enforce scope at each use", t =>
 
   const valid = check({
     id: "storm", fragments: { burst: [heal(1)] },
-    release: [call("burst"), use("burst"), damage(1, { onDamage: [use(spark.id)] })],
+    release: [
+      endZone(field),
+      zone({ key: field, radius: 4, interval: "1s", duration: "4s", onExpire: [use(spark.id)] }),
+      call("burst"), use("burst"), damage(1, { onDamage: [use(spark.id)] }), use(finish.id),
+    ],
   });
   assert.equal(valid.status, 0, valid.stderr);
   assert.match(valid.stdout, /OK fragments /);
@@ -217,6 +224,16 @@ test("shared fragments resolve across files and enforce scope at each use", t =>
   const badScope = check({ id: "storm", release: [damage(1, { onDamage: [use("burst")] })] });
   assert.equal(badScope.status, 1);
   assert.match(badScope.stderr, /onDamage\[0\]\.use: shared fragment burst cannot use delay here/);
+
+  for (const nested of [
+    timeline(at("1t", use(finish.id))),
+    repeat(2, "2t", [use(finish.id)]),
+    damage(1, { onDamage: [use(finish.id)] }),
+  ]) {
+    const rejected = check({ id: "storm", release: [nested] });
+    assert.equal(rejected.status, 1);
+    assert.match(rejected.stderr, /shared fragment finish cannot use endZone here/);
+  }
 });
 
 test("the Java checker loads a generated pack and rejects a missing shared fragment", t => {

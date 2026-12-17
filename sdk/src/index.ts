@@ -104,11 +104,22 @@ export function area(spec: Area) {
 }
 
 export function zone(spec: Zone) {
+  if (spec.key !== undefined) identifier(spec.key);
   const groups = [spec.onEnter, spec.onPulse, spec.onExit, spec.onExpire];
   if (!groups.some(Boolean) || groups.some(group => group && (group.length === 0 || group.length > 16))) {
     throw new RangeError("Expected at least one zone event with 1..16 effects per event");
   }
   return { zone: spec };
+}
+
+/**
+ * End the caster's keyed zone silently, or resample targets and run only its onExpire effects.
+ * As the first release action, a missing zone prevents payment and cooldown.
+ */
+export function endZone(key: string, expire = false) {
+  identifier(key);
+  if (typeof expire !== "boolean") throw new TypeError("Expected boolean expire");
+  return { endZone: expire ? { key, expire } : key };
 }
 
 export function repeat(count: number, interval: Duration, effects: readonly RepeatEffect[]) {

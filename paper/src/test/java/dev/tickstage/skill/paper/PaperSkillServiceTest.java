@@ -47,6 +47,9 @@ class PaperSkillServiceTest {
             return new DamageResult(DamageResult.Outcome.CANCELLED, 0);
         }
         @Override public void fx(String id, UUID from, UUID to) {}
+        @Override public dev.tickstage.skill.core.geometry.AreaQuery areas() {
+            return (source, center, aim, shape, limit, sight) -> List.of(target);
+        }
     };
     private final SkillEngine engine = new SkillEngine(world,
             new ResourcePool(Map.of("mana", new ResourceDefinition(10, 10, 0))));
@@ -54,6 +57,37 @@ class PaperSkillServiceTest {
     private final TickstageSkillApi api = service;
 
     @AfterEach void close() { engine.close(); }
+
+    @Test void zoneHandlesUseOriginalLevelAndRemainScopedAcrossCatalogChanges() {
+        var compiler = new dev.tickstage.skill.compiler.SkillCompiler();
+        catalog.put("field", compiler.compile("field", """
+                id: field
+                maxLevel: 3
+                target: self
+                release:
+                  - zone:
+                      key: rune
+                      radius: 5
+                      duration: 20t
+                      interval: 10t
+                      onExpire: [{damage: "skill.level + 1"}]
+                """));
+        catalog.put("end", compiler.compile("end", "id: end\ntarget: self\nrelease: [{endZone: rune}]"));
+        assertEquals(NO_ZONE, api.cast(caster, "end"));
+        assertEquals(ACCEPTED, api.cast(caster, null, "field", 3));
+        catalog.clear();
+        assertTrue(api.hasZone(caster, "rune"));
+        assertFalse(api.endZone(target, "rune", true));
+        assertTrue(api.endZone(caster, "rune", true));
+        assertFalse(api.endZone(caster, "rune", true));
+        assertEquals(1, submissions);
+        assertEquals(4, lastAmount);
+        primary = false;
+        assertThrows(IllegalStateException.class, () -> api.hasZone(caster, "rune"));
+        primary = true;
+        service.close();
+        assertThrows(IllegalStateException.class, () -> api.endZone(caster, "rune", true));
+    }
 
     @Test void recordsOnlyCallsThatReachTheEngineAndStopsAfterClosing() {
         var metrics = new CastMetrics(engine, 8);

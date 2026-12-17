@@ -17,7 +17,7 @@ import java.util.UUID;
  */
 public interface TickstageSkillApi {
     enum Result {
-        ACCEPTED, UNKNOWN_SKILL, BUSY, CONTROLLED, CAPACITY, NOT_CHARGING, TOO_EARLY, RECOVERING, COOLDOWN, INSUFFICIENT_RESOURCE, RESOURCE_ERROR, RESOURCE_UNAVAILABLE, COMBAT_UNAVAILABLE,
+        ACCEPTED, UNKNOWN_SKILL, BUSY, CONTROLLED, CAPACITY, NO_ZONE, NOT_CHARGING, TOO_EARLY, RECOVERING, COOLDOWN, INSUFFICIENT_RESOURCE, RESOURCE_ERROR, RESOURCE_UNAVAILABLE, COMBAT_UNAVAILABLE,
         INVALID_CASTER, INVALID_TARGET, CLOSED
     }
 
@@ -51,6 +51,13 @@ public interface TickstageSkillApi {
 
     /** True if an interruptible cast was stopped. */
     boolean interrupt(UUID caster);
+
+    /** Named zones are scoped to their caster and survive a catalog reload until ended. */
+    boolean hasZone(UUID actor, String key);
+
+    /** End only this caster's zone. When expire is true, apply its expiry actions to current members.
+     * Returns false if missing or if requested recursively during combat processing. */
+    boolean endZone(UUID actor, String key, boolean expire);
 
     /** Remaining server ticks. Unknown skill IDs throw IllegalArgumentException. */
     long cooldownRemaining(UUID caster, String skillId);

@@ -69,6 +69,7 @@ type ZoneEffects = {
 }[ZoneEvent];
 
 export type Zone = ZoneShape & ZoneEffects & {
+  key?: string;
   at?: Target;
   limit?: number;
   sight?: boolean;
@@ -84,6 +85,7 @@ export type Action =
   | TimelineEffect
   | { timeline: readonly Cue[] }
   | { zone: Zone }
+  | { endZone: string | { key: string; expire?: boolean } }
   | { delay: Duration }
   | { repeat: { count: number; interval: Duration; effects: readonly RepeatEffect[] } }
   | { chain: Chain };

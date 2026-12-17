@@ -200,6 +200,164 @@ class ZoneEngineTest {
                 true, 1, 1, List.of(), List.of(), List.of(), List.of()));
     }
 
+    private static ZoneSpec named(boolean atCaster, String key) {
+        return new ZoneSpec(SHAPE, atCaster, 4, true, 6, 3, ENTER, PULSE, EXIT, EXPIRE, key);
+    }
+
+    @Test void optionalKeyUsesSkillIdRulesAndUnnamedZonesRemainIndependent() {
+        assertNull(spec(true, 6, 3).key());
+        assertEquals("pack:trap", named(true, "pack:trap").key());
+        for (String invalid : List.of("", "A", "a:b:c", "a".repeat(97)))
+            assertThrows(IllegalArgumentException.class, () -> named(true, invalid));
+        var unnamed = engine.create(CASTER, A, "plain", spec(true, 6, 3));
+        engine.create(CASTER, A, "other", spec(true, 6, 3));
+        engine.create(CASTER, A, "named", named(true, "trap"));
+        assertFalse(engine.has(CASTER, null));
+        assertFalse(engine.end(CASTER, null, true));
+        assertTrue(engine.end(CASTER, "trap", false));
+        assertTrue(engine.current(unnamed));
+        assertEquals(2, engine.pendingTasks());
+    }
+
+    @Test void replacementIsSilentAndIsolatedByCasterAndKey() {
+        var old = engine.create(CASTER, A, "old", named(true, "trap"));
+        var separate = engine.create(CASTER, A, "keep", named(true, "other"));
+        var peer = engine.create(B, CASTER, "peer", named(false, "trap"),
+                (id, caster, target, center, skillId, actions) -> {});
+        events.clear();
+        var replacement = engine.create(CASTER, B, "new", named(true, "trap"));
+        assertEquals(List.of("0/new/enter/2"), events);
+        assertEquals(3, engine.size());
+        assertEquals(3, engine.pendingTasks());
+        assertFalse(engine.current(old));
+        assertFalse(engine.cancel(old));
+        assertTrue(engine.current(replacement));
+        assertTrue(engine.has(CASTER, "trap"));
+        assertTrue(engine.has(B, "trap"));
+        assertTrue(engine.end(CASTER, "trap", false));
+        assertFalse(engine.end(CASTER, "trap", false));
+        assertEquals(List.of("0/new/enter/2"), events);
+        assertFalse(engine.has(CASTER, "trap"));
+        assertTrue(engine.current(peer));
+        assertTrue(engine.current(separate));
+        assertTrue(engine.cancel(peer));
+        assertFalse(engine.has(B, "trap"));
+        ticks(6);
+        assertFalse(engine.has(CASTER, "other"));
+        assertEquals(0, engine.pendingTasks());
+        assertEquals(0, engine.size());
+    }
+
+    @Test void failedReplacementKeepsOnlyTheStillLivePredecessor() {
+        var old = engine.create(CASTER, A, "original", named(true, "trap"));
+        callback = (id, caster, target, center, skill, actions) -> {
+            if (skill.equals("bad")) throw new IllegalStateException("enter failed");
+        };
+        assertEquals(0, engine.create(CASTER, B, "bad", named(true, "trap")));
+        assertEquals(1, errors);
+        assertTrue(engine.has(CASTER, "trap"));
+        assertTrue(engine.current(old));
+        assertEquals(1, engine.pendingTasks());
+        callback = (id, caster, target, center, skill, actions) -> engine.forget(caster);
+        assertEquals(0, engine.create(CASTER, A, "cancelled", named(true, "trap")));
+        assertFalse(engine.has(CASTER, "trap"));
+        assertFalse(engine.current(old));
+        assertEquals(0, engine.pendingTasks());
+    }
+
+    @Test void earlyExpiryOnlyAffectsFreshOccupantsWithTheOriginalCallback() {
+        anchor = A;
+        var captured = new ArrayList<UUID>();
+        var original = engine.create(CASTER, A, "original", named(false, "trap"),
+                (id, caster, target, center, skillId, actions) -> {
+                    assertTrue(engine.current(id));
+                    assertEquals(CASTER, caster);
+                    assertEquals(A, center);
+                    assertEquals("original", skillId);
+                    if (actions.equals(EXPIRE)) captured.add(target);
+                    else assertEquals(ENTER, actions);
+                });
+        ticks(2);
+        inside = List.of(B, CASTER, B);
+        assertTrue(engine.end(CASTER, "trap", true));
+        assertEquals(2, samples);
+        assertEquals(List.of(B), captured);
+        assertTrue(events.isEmpty());
+        assertFalse(engine.current(original));
+        assertFalse(engine.has(CASTER, "trap"));
+        assertFalse(engine.end(CASTER, "trap", true));
+        ticks(10);
+        assertEquals(2, samples);
+        assertEquals(0, engine.pendingTasks());
+        assertEquals(0, engine.size());
+    }
+
+    @Test void detonationRejectsRecursiveExpiryButAllowsSilentCancellation() {
+        engine.create(CASTER, A, "one", named(true, "one"));
+        engine.create(CASTER, A, "two", named(true, "two"));
+        inside = List.of(A, B);
+        events.clear();
+        callback = (id, caster, target, center, skill, actions) -> {
+            assertEquals(EXPIRE, actions);
+            assertFalse(engine.end(caster, "one", true));
+            assertFalse(engine.end(caster, "two", true));
+            assertTrue(engine.end(caster, "one", false));
+            assertFalse(engine.current(id));
+            assertTrue(engine.end(caster, "two", false));
+            assertEquals(0, engine.create(caster, target, "more", named(true, "one")));
+            engine.tick();
+        };
+        assertTrue(engine.end(CASTER, "one", true));
+        assertEquals(List.of("0/one/expire/2"), events);
+        assertEquals(0, engine.pendingTasks());
+        assertEquals(0, engine.size());
+        assertEquals(0, engine.currentTick());
+    }
+
+    @Test void earlyExpiryCleanupSurvivesErrorsAndReentrantInvalidation() {
+        var spec = named(true, "trap");
+        engine.create(CASTER, A, "broken", spec);
+        callback = (id, caster, target, center, skill, actions) -> { throw new IllegalStateException(); };
+        assertTrue(engine.end(CASTER, "trap", true));
+        assertEquals(1, errors);
+        assertFalse(engine.has(CASTER, "trap"));
+        assertEquals(0, engine.pendingTasks());
+        callback = (id, caster, target, center, skill, actions) -> {};
+        engine.create(CASTER, A, "cancelled", spec);
+        events.clear();
+        duringQuery = () -> assertTrue(engine.end(CASTER, "trap", false));
+        assertTrue(engine.end(CASTER, "trap", true));
+        assertTrue(events.isEmpty());
+        assertFalse(engine.has(CASTER, "trap"));
+        duringQuery = () -> {};
+        engine.create(CASTER, A, "closed", spec);
+        duringQuery = engine::close;
+        assertTrue(engine.end(CASTER, "trap", true));
+        assertFalse(engine.has(CASTER, "trap"));
+        assertEquals(0, engine.pendingTasks());
+        assertEquals(0, engine.size());
+    }
+
+    @Test void lostAnchorAndForgottenMembersNeverReceiveExpiry() {
+        anchor = A;
+        engine.create(CASTER, A, "trap", named(false, "trap"));
+        engine.forget(A);
+        assertFalse(engine.has(CASTER, "trap"));
+        engine.create(CASTER, A, "trap", named(false, "trap"));
+        events.clear();
+        dead.add(A);
+        assertTrue(engine.end(CASTER, "trap", true));
+        assertTrue(events.isEmpty());
+        assertFalse(engine.has(CASTER, "trap"));
+        dead.clear();
+        engine.create(CASTER, A, "trap", named(false, "trap"));
+        inside = List.of(A, B);
+        events.clear();
+        duringQuery = () -> engine.forget(B);
+        assertTrue(engine.end(CASTER, "trap", true));
+        assertEquals(List.of("0/trap/expire/2"), events);
+    }
+
     private class World implements CombatWorld {
         public boolean active(UUID actor) { return !dead.contains(actor); }
         public AreaQuery areas() {

@@ -1,6 +1,7 @@
 package dev.tickstage.skill.core.zone;
 
 import dev.tickstage.skill.core.Action;
+import dev.tickstage.skill.core.Skill;
 import dev.tickstage.skill.core.geometry.AreaShape;
 
 import java.util.List;
@@ -8,8 +9,15 @@ import java.util.List;
 /** Membership is sampled at creation, every interval, and at expiration. */
 public record ZoneSpec(AreaShape shape, boolean atCaster, int limit, boolean sight,
                        int durationTicks, int intervalTicks, List<Action> onEnter, List<Action> onPulse,
-                       List<Action> onExit, List<Action> onExpire) {
+                       List<Action> onExit, List<Action> onExpire, String key) {
+    public ZoneSpec(AreaShape shape, boolean atCaster, int limit, boolean sight,
+                    int durationTicks, int intervalTicks, List<Action> onEnter, List<Action> onPulse,
+                    List<Action> onExit, List<Action> onExpire) {
+        this(shape, atCaster, limit, sight, durationTicks, intervalTicks, onEnter, onPulse, onExit, onExpire, null);
+    }
+
     public ZoneSpec {
+        if (key != null) Skill.checkId(key);
         if (!(shape instanceof AreaShape.Sphere || shape instanceof AreaShape.Cylinder || shape instanceof AreaShape.Box))
             throw new IllegalArgumentException("Zones require a sphere, cylinder or axis-aligned box");
         if (limit < 1 || limit > 64) throw new IllegalArgumentException("Expected 1..64 targets");

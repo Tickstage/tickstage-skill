@@ -344,6 +344,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         return switch (result) {
             case ACCEPTED -> success;
             case COOLDOWN -> "技能冷却中";
+            case NO_ZONE -> "没有可结束的区域";
             case NOT_CHARGING -> "没有正在蓄力的技能";
             case TOO_EARLY -> "尚未达到最短蓄力时间";
             case RECOVERING -> "动作后摇中";

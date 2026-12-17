@@ -141,7 +141,7 @@ public final class SkillCompiler {
                         "resource", "knockback", "pull" -> true;
                 case "projectile" -> this != IMMEDIATE;
                 case "area", "dash" -> this == RELEASE || this == TIMELINE;
-                case "delay", "repeat", "chain", "zone", "timeline" -> this == RELEASE;
+                case "delay", "repeat", "chain", "zone", "endZone", "timeline" -> this == RELEASE;
                 default -> false;
             };
         }
@@ -271,6 +271,7 @@ public final class SkillCompiler {
                     case "fx" -> fx(body, Action.Fx.Anchor.TARGET);
                     case "area" -> area(body);
                     case "zone" -> zone(body);
+                    case "endZone" -> endZone(body);
                     case "projectile" -> projectile(body);
                     case "delay" -> new Action.Delay(ticks(body, 1));
                     case "repeat" -> {
@@ -304,8 +305,9 @@ public final class SkillCompiler {
         }
 
         private Action.Zone zone(YamlValue body) {
-            var fields = body.fields("shape", "at", "limit", "sight", "duration", "interval",
+            var fields = body.fields("key", "shape", "at", "limit", "sight", "duration", "interval",
                     "radius", "height", "width", "depth", "onEnter", "onPulse", "onExit", "onExpire");
+            String key = fields.get("key") == null ? null : identifier(fields.get("key"));
             var shape = fields.get("shape");
             if (shape != null && !List.of("sphere", "cylinder", "box").contains(shape.string()))
                 throw shape.error("expected sphere, cylinder or box");
@@ -322,7 +324,7 @@ public final class SkillCompiler {
             if (enter.isEmpty() && pulse.isEmpty() && exit.isEmpty() && expire.isEmpty())
                 throw body.error("expected at least one of onEnter, onPulse, onExit or onExpire");
             return new Action.Zone(new ZoneSpec(volume, atCaster, limit, sight, duration, interval,
-                    enter, pulse, exit, expire));
+                    enter, pulse, exit, expire, key));
         }
 
         private List<Action> zoneEffects(YamlValue effects) {
@@ -368,6 +370,13 @@ public final class SkillCompiler {
         };
         String id = identifier(fields.require("id"));
         return new Action.Fx(id, anchor, assets.apply(id));
+    }
+
+    private static Action.EndZone endZone(YamlValue body) {
+        if (!body.isMapping()) return new Action.EndZone(identifier(body), false);
+        var fields = body.fields("key", "expire");
+        return new Action.EndZone(identifier(fields.require("key")),
+                fields.get("expire") != null && fields.get("expire").bool());
     }
 
     private static Action.Motion motion(YamlValue body, MotionSpec.Kind kind) {

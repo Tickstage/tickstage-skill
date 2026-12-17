@@ -62,6 +62,11 @@ public sealed interface Action {
         }
     }
 
+    /** Ends the caster's named zone. As the first release action this requires an existing zone. */
+    record EndZone(String key, boolean expire) implements Action {
+        public EndZone { Skill.checkId(key); }
+    }
+
     record Zone(ZoneSpec spec) implements Action {
         public Zone { Objects.requireNonNull(spec); }
     }

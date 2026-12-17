@@ -67,6 +67,7 @@ final class PaperSkillService implements TickstageSkillApi {
 
     private Result translate(dev.tickstage.skill.core.CastResult result) {
         return switch (result) {
+            case NO_ZONE -> Result.NO_ZONE;
             case NOT_CHARGING -> Result.NOT_CHARGING;
             case TOO_EARLY -> Result.TOO_EARLY;
             case RECOVERING -> Result.RECOVERING;
@@ -89,6 +90,18 @@ final class PaperSkillService implements TickstageSkillApi {
     public boolean interrupt(UUID caster) {
         checkOpen();
         return engine.interrupt(Objects.requireNonNull(caster));
+    }
+
+    @Override
+    public boolean hasZone(UUID actor, String key) {
+        checkOpen();
+        return engine.hasZone(Objects.requireNonNull(actor), Objects.requireNonNull(key));
+    }
+
+    @Override
+    public boolean endZone(UUID actor, String key, boolean expire) {
+        checkOpen();
+        return engine.endZone(Objects.requireNonNull(actor), Objects.requireNonNull(key), expire);
     }
 
     private Skill requireSkill(String skillId) {

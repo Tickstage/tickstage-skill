@@ -104,6 +104,19 @@ public final class SkillEngine implements AutoCloseable {
 
     public int activeMotions() { return motions.size(); }
     public int activeZones() { return zones.size(); }
+
+    public boolean hasZone(UUID actor, String key) { return zones.has(actor, key); }
+
+    /** Explicit host control. Detonation callbacks cannot recursively end another zone. */
+    public boolean endZone(UUID actor, String key, boolean expire) {
+        if (closed || dispatching) return false;
+        dispatching = true;
+        try {
+            return zones.end(actor, key, expire);
+        } finally {
+            dispatching = false;
+        }
+    }
     public int activeStatuses() { return statuses.size(); }
 
     public Attributes attributes() { return attributes; }
@@ -285,6 +298,8 @@ public final class SkillEngine implements AutoCloseable {
                         || (!cast.skill.selfTarget() && !world.canTarget(cast.caster, cast.caster, cast.target, cast.skill.range()))
                         || !cast.running()) return CastResult.INVALID_TARGET;
                 if (!world.combatAvailable() || !cast.running()) return CastResult.COMBAT_UNAVAILABLE;
+                if (cast.skill.release().getFirst() instanceof Action.EndZone end
+                        && !zones.has(cast.caster, end.key())) return CastResult.NO_ZONE;
                 try {
                     if (!resources.available() || !cast.running()) return CastResult.RESOURCE_UNAVAILABLE;
                     if (!cast.skill.cost().isEmpty()) {
@@ -463,6 +478,7 @@ public final class SkillEngine implements AutoCloseable {
                         scheduleAfter(delay.ticks());
                         return;
                     }
+                    case Action.EndZone end -> zones.end(caster, end.key(), end.expire());
                     case Action.Zone zone -> {
                         claim.createZone();
                         if (power == Power.BASE) zones.create(caster, target, skill.id(), zone.spec());
