@@ -1,6 +1,7 @@
 package dev.tickstage.skill.compiler;
 
 import dev.tickstage.skill.core.Action;
+import dev.tickstage.skill.core.Charge;
 import dev.tickstage.skill.core.Condition;
 import dev.tickstage.skill.core.Formula;
 import dev.tickstage.skill.core.Skill;
@@ -35,7 +36,7 @@ public final class SkillCompiler {
 
     public Skill compile(String sourceName, String yaml) {
         var root = YamlValue.parse(sourceName, yaml).fields(
-                "id", "name", "target", "cast", "cooldown", "cost", "release", "marks", "fragments");
+                "id", "name", "target", "cast", "charge", "recovery", "cooldown", "cost", "release", "marks", "fragments");
         String id = identifier(root.require("id"));
         String name = root.get("name") == null ? id : root.get("name").string();
         if (name.length() > 128) throw root.get("name").error("name exceeds 128 characters");
@@ -59,6 +60,9 @@ public final class SkillCompiler {
             if (cast.get("duration") != null) windup = ticks(cast.get("duration"), 0);
             if (cast.get("interruptible") != null) interruptible = cast.get("interruptible").bool();
         }
+        Charge charge = root.get("charge") == null ? null : charge(root.get("charge"));
+        int recovery = root.get("recovery") == null ? 0
+                : ticks(root.get("recovery").fields("duration").require("duration"), 0);
         int cooldown = root.get("cooldown") == null ? 0 : ticks(root.get("cooldown"), 0);
         Map<String, Double> cost = new LinkedHashMap<>();
         if (root.get("cost") != null) {
@@ -69,10 +73,23 @@ public final class SkillCompiler {
         YamlValue release = root.require("release");
         List<Action> actions = new ActionCompiler(root).compile(release);
         try {
-            return new Skill(id, name, range, windup, interruptible, cooldown, actions, cost, selfTarget);
+            return new Skill(id, name, range, windup, interruptible, cooldown, actions, cost, selfTarget, charge, recovery);
         } catch (IllegalArgumentException e) {
             throw release.error(e.getMessage());
         }
+    }
+
+    private static Charge charge(YamlValue value) {
+        var fields = value.fields("min", "max", "maxScale");
+        int max = ticks(fields.require("max"), 1);
+        var minimum = fields.get("min");
+        int min = minimum == null ? 0 : ticks(minimum, 0);
+        if (min > max) throw minimum.error("charge minimum exceeds maximum");
+        var scale = fields.get("maxScale");
+        BigDecimal factor = scale == null ? BigDecimal.ONE : new BigDecimal(scale.decimal());
+        if (factor.compareTo(BigDecimal.ONE) < 0 || factor.compareTo(BigDecimal.valueOf(16)) > 0)
+            throw scale.error("expected maxScale in [1, 16]");
+        return new Charge(min, max, factor.doubleValue());
     }
 
     private enum Scope { RELEASE, TIMELINE, REPEAT, IMMEDIATE }

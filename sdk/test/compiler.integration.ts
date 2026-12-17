@@ -49,11 +49,24 @@ test("the Java compiler accepts generated skills and rejects an invalid mark", t
       onEnter: [status("ember")], onPulse: [call("pulse")], onExit: [call("close")], onExpire: [heal(2)],
     })],
   });
-  const skills = [chainLightning, swordRain(), drain, ward];
+  const shot = defineSkill({
+    id: "shot", cast: { duration: "2t" }, charge: { min: "0.1s", max: "2s", maxScale: 2 },
+    recovery: { duration: "6t" }, release: [damage(10)],
+  });
+  const skills = [chainLightning, swordRain(), drain, ward, shot];
   const valid = check(...skills.map(skill => write(skill.id + ".yml", serialize(skill))));
   assert.equal(valid.status, 0, valid.stderr);
   for (const skill of skills) assert.ok(valid.stdout.includes("OK " + skill.id + " "), valid.stdout);
   const invalid = check(write("invalid.yml", serialize({ id: "invalid", release: [timeline(at("missing", damage(1)))] })));
   assert.equal(invalid.status, 1);
   assert.match(invalid.stderr, /missing/);
+  const badTiming = check(
+    write("bad-charge.yml", serialize({ ...shot, charge: { min: "2s", max: "3t" } })),
+    write("bad-scale.yml", serialize({ ...shot, charge: { max: "1s", maxScale: 17 } })),
+    write("bad-recovery.yml", serialize({ ...shot, recovery: { duration: "0.01s" } })),
+  );
+  assert.equal(badTiming.status, 1);
+  assert.match(badTiming.stderr, /\$\.charge\.min/);
+  assert.match(badTiming.stderr, /\$\.charge\.maxScale/);
+  assert.match(badTiming.stderr, /\$\.recovery\.duration/);
 });

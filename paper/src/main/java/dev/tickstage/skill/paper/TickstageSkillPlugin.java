@@ -74,6 +74,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
             saveResource("skills/sweeping_arc.yml", false);
             saveResource("skills/thunder_echo.yml", false);
             saveResource("skills/storm_field.yml", false);
+            saveResource("skills/charged_lance.yml", false);
             if (Files.notExists(directory.resolveSibling("statuses/ember.yml")))
                 saveResource("statuses/ember.yml", false);
         }
@@ -165,6 +166,10 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
                     player.sendMessage(String.format(Locale.ROOT, "%s %.1f / %.1f", key, value, resources.get(key).max()));
                 }
             }
+            case "release" -> {
+                if (!(sender instanceof Player player)) return false;
+                player.sendMessage(feedback(engine.release(player.getUniqueId()), "已释放蓄力技能"));
+            }
             case "interrupt" -> {
                 if (!(sender instanceof Player player)) sender.sendMessage("仅玩家可打断自己的施法");
                 else sender.sendMessage(engine.interrupt(player.getUniqueId()) ? "已打断" : "没有可打断的施法");
@@ -201,9 +206,21 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         }
         UUID actor = caster.getUniqueId();
         var result = engine.cast(actor, target.getUniqueId(), skill);
-        sender.sendMessage(switch (result) {
-            case ACCEPTED -> "开始施放 " + id;
-            case COOLDOWN -> "冷却剩余 " + engine.cooldownRemaining(actor, id) + " tick";
+        if (result == CastResult.COOLDOWN) {
+            sender.sendMessage("冷却剩余 " + engine.cooldownRemaining(actor, id) + " tick");
+        } else {
+            sender.sendMessage(feedback(result, "开始施放 " + id));
+        }
+        return result == CastResult.ACCEPTED;
+    }
+
+    private static String feedback(CastResult result, String success) {
+        return switch (result) {
+            case ACCEPTED -> success;
+            case COOLDOWN -> "技能冷却中";
+            case NOT_CHARGING -> "没有正在蓄力的技能";
+            case TOO_EARLY -> "尚未达到最短蓄力时间";
+            case RECOVERING -> "动作后摇中";
             case INSUFFICIENT_RESOURCE -> "施法资源不足";
             case RESOURCE_ERROR -> "无法确认资源扣除，请联系管理员";
             case COMBAT_UNAVAILABLE -> "战斗服务未就绪，请联系管理员";
@@ -211,8 +228,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
             case INVALID_TARGET -> "目标不可攻击、被遮挡或超出范围";
             case INVALID_CASTER -> "施法者不可用";
             case CLOSED -> "技能系统已关闭";
-        });
-        return result == CastResult.ACCEPTED;
+        };
     }
 
     private LivingEntity resolve(String name) {
@@ -258,8 +274,8 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         boolean admin = sender.hasPermission(ADMIN);
         if (!sender.hasPermission(USE)) return List.of();
         var choices = switch (args.length) {
-            case 1 -> admin ? List.of("list", "cast", "interrupt", "resources", "reload", "castas")
-                            : List.of("list", "cast", "interrupt", "resources");
+            case 1 -> admin ? List.of("list", "cast", "release", "interrupt", "resources", "reload", "castas")
+                            : List.of("list", "cast", "release", "interrupt", "resources");
             case 2 -> args[0].equalsIgnoreCase("cast") ? catalog.skills().keySet() : List.<String>of();
             case 3 -> admin && args[0].equalsIgnoreCase("castas") ? catalog.skills().keySet() : List.<String>of();
             default -> List.<String>of();

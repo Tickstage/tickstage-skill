@@ -1,0 +1,17 @@
+id: charged_lance
+name: 蓄雷枪
+target: {range: 32}
+cost: {mana: 25}
+cooldown: 4s
+cast: {duration: 4t}
+# 蓄力开始后可用 /tskill release 释放，蓄满自动发射。
+charge: {min: 4t, max: 2s, maxScale: 2.5}
+recovery: {duration: 6t}
+release:
+  - projectile:
+      speed: 36
+      range: 40
+      turnRate: 6
+      radius: 0.2
+      onHit:
+        - damage: {amount: "4 + caster.attack", type: magic}

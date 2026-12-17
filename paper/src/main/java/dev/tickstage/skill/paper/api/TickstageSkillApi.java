@@ -17,7 +17,7 @@ import java.util.UUID;
  */
 public interface TickstageSkillApi {
     enum Result {
-        ACCEPTED, UNKNOWN_SKILL, BUSY, COOLDOWN, INSUFFICIENT_RESOURCE, RESOURCE_ERROR, COMBAT_UNAVAILABLE,
+        ACCEPTED, UNKNOWN_SKILL, BUSY, NOT_CHARGING, TOO_EARLY, RECOVERING, COOLDOWN, INSUFFICIENT_RESOURCE, RESOURCE_ERROR, COMBAT_UNAVAILABLE,
         INVALID_CASTER, INVALID_TARGET, CLOSED
     }
 
@@ -30,6 +30,12 @@ public interface TickstageSkillApi {
     default Result cast(UUID caster, String skillId) {
         return cast(caster, null, skillId);
     }
+
+    /** Manually release an active charge. TOO_EARLY keeps charging. */
+    Result release(UUID caster);
+
+    /** Returns elapsed charge ticks, or -1 if the actor is not charging. */
+    long chargeTicks(UUID caster);
 
     /** True if an interruptible cast was stopped. */
     boolean interrupt(UUID caster);

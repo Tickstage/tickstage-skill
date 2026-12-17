@@ -82,6 +82,8 @@ export interface Skill {
   name?: string;
   target?: "self" | { range?: number };
   cast?: { duration?: Duration; interruptible?: boolean };
+  charge?: { min?: Duration; max: Duration; maxScale?: number };
+  recovery?: { duration: Duration };
   cooldown?: Duration;
   cost?: Readonly<Record<string, number>>;
   marks?: Readonly<Record<string, Duration>>;

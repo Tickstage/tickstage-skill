@@ -76,8 +76,24 @@ test("zone accepts independent event groups and rejects empty groups", () => {
   assert.throws(() => zone({ ...spec, onExit: [] }));
 });
 
+test("charge and recovery remain separate from cast duration and cooldown", () => {
+  const skill = defineSkill({
+    id: "power_shot", cast: { duration: "2t" }, cooldown: "5s",
+    charge: { min: "0.1s", max: "2s", maxScale: 2.5 },
+    recovery: { duration: "6t" }, release: [damage(8)],
+  });
+  assert.deepEqual(JSON.parse(serialize(skill)), skill);
+  assert.throws(() => serialize({ ...skill, charge: { max: "1s", maxScale: NaN } }));
+});
+
 // Compiled by tsc only. A widening of the public action types breaks these expectations.
 function invalidTypes() {
+  // @ts-expect-error charge requires a maximum duration
+  defineSkill({ id: "bad", charge: { min: "2t" }, release: [damage(1)] });
+  // @ts-expect-error recovery requires a duration with units
+  defineSkill({ id: "bad", recovery: { duration: 2 }, release: [damage(1)] });
+  // @ts-expect-error maxScale is numeric
+  defineSkill({ id: "bad", charge: { max: "1s", maxScale: "2" }, release: [damage(1)] });
   const timing = { duration: "6s", interval: "1s" } as const;
   // @ts-expect-error a zone must declare an event
   zone({ ...timing, radius: 4 });

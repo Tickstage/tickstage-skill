@@ -7,7 +7,13 @@ import java.util.regex.Pattern;
 
 /** Immutable and shareable by casts, even across a registry reload. */
 public record Skill(String id, String name, double range, int windupTicks, boolean interruptible,
-                    int cooldownTicks, List<Action> release, Map<String, Double> cost, boolean selfTarget) {
+                    int cooldownTicks, List<Action> release, Map<String, Double> cost, boolean selfTarget,
+                    Charge charge, int recoveryTicks) {
+    public Skill(String id, String name, double range, int windupTicks, boolean interruptible,
+                 int cooldownTicks, List<Action> release, Map<String, Double> cost, boolean selfTarget) {
+        this(id, name, range, windupTicks, interruptible, cooldownTicks, release, cost, selfTarget, null, 0);
+    }
+
     public Skill(String id, String name, double range, int windupTicks, boolean interruptible,
                  int cooldownTicks, List<Action> release, Map<String, Double> cost) {
         this(id, name, range, windupTicks, interruptible, cooldownTicks, release, cost, false);
@@ -26,6 +32,7 @@ public record Skill(String id, String name, double range, int windupTicks, boole
         checkRange(range);
         checkTicks(windupTicks, 0);
         checkTicks(cooldownTicks, 0);
+        checkTicks(recoveryTicks, 0);
         cost = Map.copyOf(cost);
         if (cost.size() > 16) throw new IllegalArgumentException("At most 16 resource costs");
         cost.forEach((resource, amount) -> {

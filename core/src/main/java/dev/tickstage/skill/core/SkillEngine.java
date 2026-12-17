@@ -35,6 +35,8 @@ public final class SkillEngine implements AutoCloseable {
     private final StatusEngine statuses = new StatusEngine(new StatusEffects());
     private final Map<UUID, Cast> active = new HashMap<>();
     private final Map<Long, LinkedHashSet<Cast>> schedule = new HashMap<>();
+    // Empty id is reserved. A valid skill id is never empty.
+    private static final String RECOVERY = "";
     private final Cooldowns cooldowns = new Cooldowns();
     private long now;
     private int pending;
@@ -87,11 +89,36 @@ public final class SkillEngine implements AutoCloseable {
         }
         if (target == null) return CastResult.INVALID_TARGET;
         if (cooldownRemaining(caster, skill.id()) > 0) return CastResult.COOLDOWN;
+        if (recoveryRemaining(caster) > 0) return CastResult.RECOVERING;
         Cast cast = new Cast(caster, target, skill);
         active.put(caster, cast);
         dispatching = true;
         try {
             return advance(cast, true);
+        } finally {
+            dispatching = false;
+        }
+    }
+
+    public long recoveryRemaining(UUID actor) { return cooldowns.remaining(actor, RECOVERY, now); }
+
+    public long chargeTicks(UUID actor) {
+        var cast = active.get(actor);
+        return cast == null || cast.chargeStart < 0 || cast.released ? -1 : now - cast.chargeStart;
+    }
+
+    /** Early input leaves the scheduled automatic release intact. */
+    public CastResult release(UUID caster) {
+        if (closed) return CastResult.CLOSED;
+        if (dispatching) return CastResult.BUSY;
+        long held = chargeTicks(caster);
+        if (held < 0) return CastResult.NOT_CHARGING;
+        var cast = active.get(caster);
+        if (held < cast.skill.charge().minTicks()) return CastResult.TOO_EARLY;
+        unschedule(cast);
+        dispatching = true;
+        try {
+            return advance(cast, false);
         } finally {
             dispatching = false;
         }
@@ -169,7 +196,11 @@ public final class SkillEngine implements AutoCloseable {
     }
 
     private void finish(Cast cast) {
-        if (!active.remove(cast.caster, cast) || cast.due == 0) return;
+        if (active.remove(cast.caster, cast)) unschedule(cast);
+    }
+
+    private void unschedule(Cast cast) {
+        if (cast.due == 0) return;
         var bucket = schedule.get(cast.due);
         bucket.remove(cast);
         if (bucket.isEmpty()) schedule.remove(cast.due);
@@ -185,7 +216,9 @@ public final class SkillEngine implements AutoCloseable {
                         || (!cast.skill.selfTarget() && !world.canTarget(cast.caster, cast.caster, cast.target, cast.skill.range()))
                         || !cast.running()) return CastResult.INVALID_TARGET;
                 if (!world.combatAvailable() || !cast.running()) return CastResult.COMBAT_UNAVAILABLE;
-                boolean preparing = initial && cast.skill.windupTicks() > 0;
+                boolean windup = initial && cast.skill.windupTicks() > 0;
+                var charge = cast.skill.charge();
+                boolean preparing = windup || charge != null && cast.chargeStart < 0;
                 if (!cast.skill.cost().isEmpty()) {
                     try {
                         var cost = cast.skill.cost();
@@ -198,11 +231,20 @@ public final class SkillEngine implements AutoCloseable {
                         return CastResult.RESOURCE_ERROR;
                     }
                 }
-                if (preparing) {
+                if (windup) {
                     cast.scheduleAfter(cast.skill.windupTicks());
                     return CastResult.ACCEPTED;
                 }
+                if (charge != null) {
+                    if (cast.chargeStart < 0) {
+                        cast.chargeStart = now;
+                        cast.scheduleAfter(charge.maxTicks());
+                        return CastResult.ACCEPTED;
+                    }
+                    cast.scale = charge.scale(now - cast.chargeStart);
+                }
                 cast.released = true;
+                cooldowns.start(cast.caster, RECOVERY, now, cast.skill.recoveryTicks());
                 cooldowns.start(cast.caster, cast.skill.id(), now, cast.skill.cooldownTicks());
             }
             cast.execute();
@@ -265,6 +307,8 @@ public final class SkillEngine implements AutoCloseable {
         final Skill skill;
         long due;
         boolean released;
+        long chargeStart = -1;
+        double scale = 1;
         int index;
         int iteration;
         Set<UUID> excluded;
@@ -366,9 +410,9 @@ public final class SkillEngine implements AutoCloseable {
 
         boolean effect(Action action, UUID from, UUID current) {
             if (action instanceof Action.Projectile shot) {
-                launch(caster, current, skill.id(), shot);
+                launch(caster, current, skill.id(), shot, scale);
             } else {
-                immediate(action, caster, from, current, skill.id(), this);
+                immediate(action, caster, from, current, skill.id(), this, scale);
             }
             return alive(caster) && alive(current);
         }
@@ -377,13 +421,13 @@ public final class SkillEngine implements AutoCloseable {
     private void inZone(long zoneId, UUID caster, UUID target, UUID center, String skillId, List<Action> effects) {
         for (var effect : effects) {
             if (!zones.current(zoneId) || !world.active(caster) || !world.active(target)) break;
-            immediate(effect, caster, center, target, skillId, null);
+            immediate(effect, caster, center, target, skillId, null, 1);
         }
     }
 
     // Flights hold only their own program and origin skill id. Ending the cast
     // cannot cancel a released projectile or retain a completed cast's state.
-    private void launch(UUID owner, UUID primary, String skillId, Action.Projectile shot) {
+    private void launch(UUID owner, UUID primary, String skillId, Action.Projectile shot, double scale) {
         if (flights == null) throw new IllegalStateException("Missing projectile world");
         var start = space.position(owner);
         var end = space.position(primary);
@@ -393,23 +437,23 @@ public final class SkillEngine implements AutoCloseable {
         flights.launch(owner, primary, start.get(), direction, shot.spec(), (source, victim) -> {
             for (var effect : shot.onHit()) {
                 if (closed || !world.active(source) || !world.active(victim)) break;
-                immediate(effect, source, source, victim, skillId, null);
+                immediate(effect, source, source, victim, skillId, null, scale);
             }
         });
     }
 
-    private void immediate(Action action, UUID caster, UUID from, UUID target, String id, Cast parent) {
+    private void immediate(Action action, UUID caster, UUID from, UUID target, String id, Cast parent, double scale) {
         switch (action) {
             case Action.Branch branch -> {
                 boolean taken = branch.condition().test(readAttribute, caster, target);
                 for (Action effect : taken ? branch.thenActions() : branch.elseActions()) {
                     if (closed || !world.active(caster) || !world.active(target)) break;
                     if (parent != null && !parent.running()) break;
-                    immediate(effect, caster, from, target, id, parent);
+                    immediate(effect, caster, from, target, id, parent, scale);
                 }
             }
             case Action.Damage hit -> {
-                double amount = hit.amount().evaluateWith(readAttribute, caster, target);
+                double amount = hit.amount().evaluateWith(readAttribute, caster, target) * scale;
                 if (amount <= 0 || closed || !world.active(caster) || !world.active(target)) return;
                 if (parent != null && !parent.running()) return;
                 var result = damage.apply(new DamageRequest(caster, target, id, amount, hit.type()));
@@ -419,11 +463,11 @@ public final class SkillEngine implements AutoCloseable {
                 for (var effect : hit.onDamage()) {
                     if (closed || !world.active(caster) || !world.active(target)) break;
                     if (parent != null && !parent.running()) break;
-                    immediate(effect, caster, from, target, id, parent);
+                    immediate(effect, caster, from, target, id, parent, scale);
                 }
             }
             case Action.Heal heal -> {
-                double amount = heal.amount().evaluateWith(readAttribute, caster, target);
+                double amount = heal.amount().evaluateWith(readAttribute, caster, target) * scale;
                 if (amount > 0 && !closed && (parent == null || parent.running()))
                     world.heal(caster, heal.self() ? caster : target, amount);
             }

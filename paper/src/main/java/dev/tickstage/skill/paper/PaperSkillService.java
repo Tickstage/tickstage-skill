@@ -37,7 +37,26 @@ final class PaperSkillService implements TickstageSkillApi {
         if (engine == null) return Result.CLOSED;
         Skill skill = skillId == null ? null : catalog.get().get(skillId);
         if (skill == null) return Result.UNKNOWN_SKILL;
-        return switch (engine.cast(caster, target, skill)) {
+        return translate(engine.cast(caster, target, skill));
+    }
+
+    @Override
+    public Result release(UUID caster) {
+        checkThread();
+        return engine == null ? Result.CLOSED : translate(engine.release(caster));
+    }
+
+    @Override
+    public long chargeTicks(UUID caster) {
+        checkOpen();
+        return engine.chargeTicks(caster);
+    }
+
+    private Result translate(dev.tickstage.skill.core.CastResult result) {
+        return switch (result) {
+            case NOT_CHARGING -> Result.NOT_CHARGING;
+            case TOO_EARLY -> Result.TOO_EARLY;
+            case RECOVERING -> Result.RECOVERING;
             case ACCEPTED -> Result.ACCEPTED;
             case COMBAT_UNAVAILABLE -> Result.COMBAT_UNAVAILABLE;
             case BUSY -> Result.BUSY;
