@@ -147,4 +147,35 @@ class SkillSimulationTest {
         assertEquals(lightning.id(), failure.skillId());
         assertInstanceOf(IllegalArgumentException.class, failure.cause());
     }
+
+    @Test void simultaneousCastsKeepSeparateTargetsAndCleanupWindows() {
+        var crowd = new SkillSimulation();
+        UUID[] casters = new UUID[100];
+        UUID[] targets = new UUID[500];
+        for (int i = 0; i < targets.length; i++)
+            targets[i] = crowd.spawn("red", 2000, i % 25, 0, i / 25);
+        for (int i = 0; i < casters.length; i++) {
+            var actor = casters[i] = crowd.spawn("blue", 20, i % 25, 0, -1);
+            crowd.setAttribute(actor, "attack", 1);
+            assertEquals(ACCEPTED, crowd.engine().cast(actor, targets[i], lightning));
+        }
+        crowd.advance(6);
+        assertEquals(100, crowd.hits().size());
+        for (int i = 0; i < 20; i++) assertTrue(crowd.engine().interrupt(casters[i]));
+        crowd.advance(9);
+        assertTrue(crowd.errors().isEmpty());
+        assertEquals(20 + 80 * 4, crowd.hits().size());
+        assertEquals(crowd.hits().size(), crowd.effects().size());
+        var hits = crowd.hits();
+        for (int i = 0; i < casters.length; i++) {
+            UUID actor = casters[i];
+            assertEquals(i < 20 ? 1 : 4, hits.stream().map(Hit::request)
+                    .filter(h -> actor.equals(h.caster())).map(DamageRequest::target).distinct().count());
+        }
+        assertEquals(0, crowd.engine().activeCasts());
+        assertEquals(0, crowd.engine().pendingTasks());
+        crowd.advance(71);
+        for (UUID actor : casters) assertEquals(0, crowd.engine().cooldownRemaining(actor, lightning.id()));
+        crowd.close();
+    }
 }
