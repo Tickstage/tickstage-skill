@@ -2,6 +2,7 @@ package dev.tickstage.skill.paper;
 
 import dev.tickstage.skill.compiler.BindingCompiler.Binding;
 import dev.tickstage.skill.compiler.DefinitionFiles;
+import dev.tickstage.skill.compiler.AttributeSources;
 import dev.tickstage.skill.compiler.ResourceCompiler;
 import dev.tickstage.skill.core.CastResult;
 import dev.tickstage.skill.core.CombatLimits;
@@ -92,12 +93,23 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
                 mapping.put(key, section.getString(key));
             }
         }
-        Set<String> mapped = switch (mode) {
+        Map<String, AttributeSources.Source> sources = Map.of();
+        if (getConfig().contains("attribute-sources", true)) {
+            var file = root.resolve("config.yml");
+            try {
+                sources = AttributeSources.compile(file.toString(), DefinitionFiles.read(file));
+            } catch (IOException failure) {
+                throw new IllegalStateException("无法读取属性来源", failure);
+            }
+        }
+        Set<String> legacy = switch (mode) {
             case "mapped", "delegated", "placeholder" -> Set.copyOf(mapping.keySet());
             default -> Set.of();
         };
+        var mapped = AttributeSources.aliases(sources, legacy);
         bridge = new CombatBridge(getServer().getServicesManager(), getLogger(), mode,
-                getConfig().getString("combat-provider", ""), Map.copyOf(mapping), getServer());
+                getConfig().getString("combat-provider", ""), Map.copyOf(mapping), getServer(), sources);
+        for (var listener : bridge.routes().listeners()) getServer().getPluginManager().registerEvents(listener, this);
         if (bridge.placeholders() != null)
             getServer().getPluginManager().registerEvents(bridge.placeholders(), this);
         if (bridge.selector() != null) getServer().getPluginManager().registerEvents(bridge.selector(), this);

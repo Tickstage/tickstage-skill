@@ -1,5 +1,9 @@
 package dev.tickstage.skill.paper;
 
+import dev.tickstage.skill.compiler.AttributeSources;
+import dev.tickstage.skill.core.Action;
+import dev.tickstage.skill.core.Formula;
+import dev.tickstage.skill.core.Skill;
 import dev.tickstage.skill.core.DamageRequest;
 import dev.tickstage.skill.core.DamageResult;
 import dev.tickstage.skill.core.combat.Attributes;
@@ -48,12 +52,14 @@ class CombatBridgeTest {
         DamageOutcome outcome = DamageOutcome.unknown();
         RuntimeException failure;
         double defense = 100;
+        Runnable onRead = () -> {};
 
         Provider(String id) { this.id = id; }
         @Override public String id() { return id; }
         @Override public double attribute(UUID actor, String key) {
             if (failure != null) throw failure;
             assertEquals("stats.Defense", key);
+            onRead.run();
             return defense;
         }
         @Override public DamageOutcome damage(UUID caster, UUID target, String skillId, double amount, String type) {
@@ -89,6 +95,115 @@ class CombatBridgeTest {
             paper.add(hit);
             return DamageResult.unknown();
         });
+    }
+
+    private CombatBridge mixed(String mode, String config) {
+        Logger logger = Logger.getAnonymousLogger();
+        logger.setLevel(Level.OFF);
+        return new CombatBridge(services, logger, mode, "combat", Map.of(), null,
+                AttributeSources.compile("config", config));
+    }
+
+    private static Skill spell(String expression, String type) {
+        return new Skill("hit", "Hit", 8, 0, true, 0,
+                List.of(new Action.Damage(Formula.compileSkill(expression), type)));
+    }
+
+    private void refresh(CombatBridge bridge) {
+        for (var listener : bridge.routes().listeners())
+            ((NamedService<?>) listener).serviceChanged(SkillCombatProvider.class, false);
+    }
+
+    @Test void independentValuesAreLiveAndOnlyTheDelegatedServiceCanCommit() {
+        var damage = new Provider("combat");
+        var gear = new Provider("gear");
+        var talent = new Provider("talent");
+        register("Damage", damage);
+        register("Gear", gear);
+        register("Tree", talent);
+        var bridge = mixed("delegated", """
+                attribute-sources:
+                  gear: {service: gear, key: stats.Defense, scale: 0.01, offset: 1}
+                  talent: {service: talent, key: stats.Defense}
+                  unused: {service: missing, key: stats.Defense}
+                  physical_defense: {service: missing, key: stats.Defense}
+                """);
+        var skill = spell("caster.gear + target.talent", "physical");
+        assertTrue(bridge.available(skill));
+        assertFalse(bridge.available(spell("caster.unused", "physical")));
+        var formula = ((Action.Damage) skill.release().getFirst()).amount();
+        var attributes = new Attributes((id, key) -> bridge.attribute(id, key, (a, k) -> fail("No local fallback")));
+        var pipeline = pipeline(bridge);
+        for (int i = 0; i < 100; i++) {
+            talent.defense = i;
+            double amount = formula.evaluateWith(attributes::get, caster, target);
+            assertEquals(2 + i, amount);
+            pipeline.apply(new DamageRequest(caster, target, skill.id(), amount, "physical"));
+        }
+        assertEquals(100, damage.hits.size());
+        assertEquals(101, damage.hits.getLast().amount());
+        assertTrue(gear.hits.isEmpty());
+        assertTrue(talent.hits.isEmpty());
+        assertTrue(paper.isEmpty());
+        assertEquals(4, scans);
+        assertEquals(3, bridge.routes().listeners().size());
+        var duplicate = register("Duplicate", new Provider("talent"));
+        refresh(bridge);
+        assertFalse(bridge.available(skill));
+        assertTrue(bridge.available(spell("target.gear", "magic")));
+        registrations.remove(duplicate);
+        refresh(bridge);
+        assertTrue(bridge.available(skill));
+        bridge.close();
+        assertFalse(bridge.available(skill));
+        assertThrows(IllegalStateException.class, () -> formula.evaluateWith(attributes::get, caster, target));
+    }
+
+    @Test void builtinMitigationOnlyDependsOnTheSelectedSchoolAndScalesBeforeModifiers() {
+        var bridge = mixed("internal", """
+                attribute-sources:
+                  physical_defense: {service: gear, key: stats.Defense, scale: 2, offset: 50}
+                """);
+        var physical = spell("5", "physical");
+        assertFalse(bridge.available(physical));
+        assertTrue(bridge.available(spell("5", "magic")));
+        var provider = new Provider("gear");
+        register("Gear", provider);
+        refresh(bridge);
+        assertTrue(bridge.available(physical));
+        var attrs = new Attributes((id, key) -> bridge.attribute(id, key, (a, k) -> DamagePipeline.DEFAULTS.get(k)));
+        attrs.replace(target, "buff", List.of(new dev.tickstage.skill.core.combat.Modifier("physical_defense", 50, 1)));
+        bridge.pipeline(attrs, hit -> {
+            assertEquals(25, hit.amount());
+            return DamageResult.unknown();
+        }).apply(request);
+        assertTrue(provider.hits.isEmpty());
+        provider.defense = Double.MAX_VALUE;
+        assertThrows(ArithmeticException.class, () -> attrs.get(target, "physical_defense"));
+    }
+
+    @Test void aServiceCannotReturnAValueAcrossUnregisterEvenIfTheSameObjectIsReregistered() {
+        var gear = new Provider("gear");
+        register("Gear", gear);
+        var bridge = mixed("vanilla", "attribute-sources: {power: {service: gear, key: stats.Defense}}");
+        gear.onRead = () -> {
+            registrations.clear();
+            register("Gear", gear);
+            refresh(bridge);
+        };
+        assertThrows(IllegalStateException.class, () -> bridge.attribute(caster, "power", (id, key) -> fail()));
+        gear.onRead = () -> { throw new NoClassDefFoundError("missing dependency"); };
+        assertThrows(IllegalStateException.class, () -> bridge.attribute(caster, "power", (id, key) -> fail()));
+        gear.onRead = () -> {};
+        assertEquals(100, bridge.attribute(caster, "power", (id, key) -> fail()));
+    }
+
+    @Test void selectingTheExistingProviderReusesItsSingleRegistration() {
+        register("Stats", new Provider("combat"));
+        var bridge = mixed("mapped", "attribute-sources: {power: {service: combat, key: stats.Defense}}");
+        assertTrue(bridge.routes().listeners().isEmpty());
+        assertEquals(100, bridge.attribute(caster, "power", (id, key) -> fail()));
+        assertEquals(1, scans);
     }
 
     @Test void localModesIgnoreServicesAndOnlyInternalResolvesDefense() {

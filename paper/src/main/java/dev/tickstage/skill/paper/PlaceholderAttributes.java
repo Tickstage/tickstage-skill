@@ -65,11 +65,15 @@ final class PlaceholderAttributes implements Listener {
     }
 
     double attribute(UUID actor, String key, Attributes.Base local) {
+        return attribute(actor, key, local, null);
+    }
+
+    double attribute(UUID actor, String key, Attributes.Base local, Double nonPlayer) {
         if (closed) throw new IllegalStateException("PlaceholderAPI 属性适配器已关闭");
         String token = mapping.get(key);
         if (token == null) return local.get(actor, key);
         var player = server.getPlayer(actor);
-        if (player == null) return local.get(actor, key);
+        if (player == null) return nonPlayer == null ? local.get(actor, key) : nonPlayer;
         if (!player.isOnline() || !available()) throw new IllegalStateException("PlaceholderAPI 属性不可用 " + key);
         var handle = expand;
         String text;

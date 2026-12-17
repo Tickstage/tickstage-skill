@@ -42,17 +42,21 @@ final class NamedService<T> implements Listener {
     }
 
     T require() {
-        var provider = current();
-        if (provider == null) throw new IllegalStateException(type.getSimpleName() + " 服务不可用 " + id);
-        return provider;
+        return requireRegistration().getProvider();
     }
 
-    private T current() {
+    RegisteredServiceProvider<T> requireRegistration() {
+        var registration = current();
+        if (registration == null) throw new IllegalStateException(type.getSimpleName() + " 服务不可用 " + id);
+        return registration;
+    }
+
+    private RegisteredServiceProvider<T> current() {
         if (closed || refreshing) return null;
         if (dirty) refresh();
         var match = selected;
         if (match == null || !match.getPlugin().isEnabled() || selected != match || dirty) return null;
-        return match.getProvider();
+        return match;
     }
 
     @EventHandler
@@ -84,7 +88,7 @@ final class NamedService<T> implements Listener {
             for (var registration : services.getRegistrations(type)) {
                 try {
                     if (!id.equals(identify.apply(registration.getProvider()))) continue;
-                } catch (RuntimeException failure) {
+                } catch (RuntimeException | LinkageError failure) {
                     logger.log(Level.WARNING, "无法读取 " + type.getSimpleName() + " 服务 ID "
                             + registration.getPlugin().getName(), failure);
                     continue;

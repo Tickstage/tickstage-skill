@@ -123,6 +123,30 @@ class PlaceholderAttributesTest {
         assertEquals(0, reads);
     }
 
+    @Test void mixedPlaceholderHasItsOwnNonPlayerDefaultAndStillRejectsBadPlayerValues() throws IOException {
+        var sources = dev.tickstage.skill.compiler.AttributeSources.compile("config", """
+                attribute-sources:
+                  wisdom: {placeholder: "%stats_attack%", non-player: 10, scale: 2, offset: 1}
+                """);
+        var bridge = new CombatBridge(new org.bukkit.plugin.SimpleServicesManager(), java.util.logging.Logger.getAnonymousLogger(),
+                "vanilla", "", Map.of(), server, sources);
+        var skill = new dev.tickstage.skill.compiler.SkillCompiler().compile("spell", """
+                id: spell
+                release: [{damage: "caster.wisdom"}]
+                """);
+        assertTrue(bridge.available());
+        assertFalse(bridge.available(skill));
+        install(true);
+        assertTrue(bridge.available(skill));
+        assertEquals(26, bridge.attribute(actor, "wisdom", (id, key) -> fail()));
+        assertEquals(21, bridge.attribute(UUID.randomUUID(), "wisdom", (id, key) -> fail()));
+        value = "%stats_attack%";
+        assertThrows(ArithmeticException.class, () -> bridge.attribute(actor, "wisdom", (id, key) -> fail()));
+        assertEquals(2, reads);
+        bridge.close();
+        assertFalse(bridge.available(skill));
+    }
+
     @Test void readsLiveValuesAndRejectsNonDecimalOutputsAndExceptions() throws IOException {
         install(true);
         assertEquals(12.5, read());

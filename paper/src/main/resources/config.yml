@@ -53,6 +53,19 @@ attribute-mapping: {}
 #   attack: "%example_attack%"
 #   crit_chance: "%example_crit%"
 
+# 各伤害模式均可按属性单独指定来源。同一别名不可再写入生效中的 attribute-mapping。
+# 每项只读数值，最终伤害仍由 damage-mode 决定。服务须通过 ServicesManager 注册 SkillCombatProvider。
+# 公式写 caster.power、target.wisdom 等。每次按 原值 * scale + offset 换算，再叠加状态修饰。
+# placeholder 只查在线玩家，non-player 是非玩家换算前的原值。省略时读取同名内置属性。
+# 技能的任一分支依赖未就绪的服务时，受理及释放前均拒绝；数值本身到执行时才读取。
+# 修改后重启，启用时将空映射换成以下示例中实际可用的属性。
+attribute-sources: {}
+# attribute-sources:
+#   power: {service: "demo:gear", key: "stats.Power"}
+#   crit_chance: {service: "demo:talent", key: "critPercent", scale: 0.01}
+#   wisdom: {placeholder: "%example_wisdom%", non-player: 0}
+#   speed: {bukkit: "minecraft:movement_speed"}
+
 # 受理技能前预留整次释放所需的投射物和区域名额，超过上限会拒绝新施法。
 limits:
   casts: 1024

@@ -1,6 +1,7 @@
 package dev.tickstage.skill.paper;
 
 import dev.tickstage.skill.core.Action;
+import dev.tickstage.skill.core.Skill;
 import dev.tickstage.skill.core.CombatWorld;
 import dev.tickstage.skill.core.DamageRequest;
 import dev.tickstage.skill.core.DamageResult;
@@ -195,6 +196,8 @@ final class PaperCombatWorld implements CombatWorld {
 
     @Override
     public boolean combatAvailable() { return bridge.available(); }
+
+    @Override public boolean combatAvailable(Skill skill) { return bridge.available(skill); }
 
     @Override
     public double attribute(UUID actor, String key) {

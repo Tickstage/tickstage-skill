@@ -1,5 +1,7 @@
 package dev.tickstage.skill.paper;
 
+import dev.tickstage.skill.compiler.AttributeSources;
+import dev.tickstage.skill.core.Skill;
 import dev.tickstage.skill.core.DamageRequest;
 import dev.tickstage.skill.core.DamageResult;
 import dev.tickstage.skill.core.combat.Attributes;
@@ -19,6 +21,7 @@ final class CombatBridge {
     private enum Mode { VANILLA, INTERNAL, PLACEHOLDER, MAPPED, DELEGATED }
 
     private final Mode mode;
+    private final AttributeRoutes routes;
     private final NamedService<SkillCombatProvider> provider;
     private final PlaceholderAttributes placeholders;
     private final Map<String, String> mapping;
@@ -30,6 +33,11 @@ final class CombatBridge {
 
     CombatBridge(ServicesManager services, Logger logger, String mode, String providerId, Map<String, String> mapping,
                  Server server) {
+        this(services, logger, mode, providerId, mapping, server, Map.of());
+    }
+
+    CombatBridge(ServicesManager services, Logger logger, String mode, String providerId, Map<String, String> mapping,
+                 Server server, Map<String, AttributeSources.Source> sources) {
         Objects.requireNonNull(services);
         Objects.requireNonNull(logger);
         this.mode = switch (mode) {
@@ -57,6 +65,14 @@ final class CombatBridge {
         } else {
             provider = null;
         }
+        routes = new AttributeRoutes(services, logger, server, sources, providerId, provider);
+    }
+
+    AttributeRoutes routes() { return routes; }
+
+    boolean available(Skill skill) {
+        boolean builtin = mode == Mode.INTERNAL || mode == Mode.MAPPED || mode == Mode.PLACEHOLDER;
+        return available() && routes.available(skill.requiredAttributes(builtin));
     }
 
     PlaceholderAttributes placeholders() { return placeholders; }
@@ -74,12 +90,12 @@ final class CombatBridge {
     NamedService<?> selector() { return provider; }
 
     double attribute(UUID actor, String key, Attributes.Base local) {
+        var source = routes.source(key);
+        if (source != null) return routes.read(actor, key, source, local);
         if (placeholders != null) return placeholders.attribute(actor, key, local);
         String mapped = mapping.get(key);
         if (mapped == null) return local.get(actor, key);
-        double value = provider.require().attribute(actor, mapped);
-        if (!Double.isFinite(value)) throw new ArithmeticException("战斗服务属性不是有限值 " + mapped);
-        return value;
+        return AttributeRoutes.serviceValue(provider, actor, mapped);
     }
 
     /** The host's committer rechecks targeting before routing delegated hits to submit. */
@@ -110,6 +126,7 @@ final class CombatBridge {
 
     void close() {
         closed = true;
+        routes.close();
         if (placeholders != null) placeholders.close();
         if (provider != null) provider.close();
     }
