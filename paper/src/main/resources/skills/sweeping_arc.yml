@@ -1,0 +1,15 @@
+id: sweeping_arc
+name: 横扫
+target: {range: 6}
+cooldown: 2s
+release:
+  - area:
+      shape: sector
+      at: caster
+      radius: 6
+      height: 4
+      angle: 120
+      limit: 8
+      effects:
+        - fx: lightning_arc
+        - damage: "2 + caster.attack * 1.5"

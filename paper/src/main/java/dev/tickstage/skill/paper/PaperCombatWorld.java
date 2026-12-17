@@ -35,12 +35,17 @@ final class PaperCombatWorld implements CombatWorld {
     private final boolean builtin;
     private final Server server;
     private final Logger logger;
+    private final PaperAreas areas;
 
     PaperCombatWorld(Server server, Logger logger, boolean builtin) {
         this.builtin = builtin;
         this.server = server;
         this.logger = logger;
+        areas = new PaperAreas(server, this);
     }
+
+    @Override
+    public PaperAreas areas() { return areas; }
 
     @Override
     public PaperProjectiles projectileWorld() { return new PaperProjectiles(server, this); }

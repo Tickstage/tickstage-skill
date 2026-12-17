@@ -2,6 +2,7 @@ package dev.tickstage.skill.core;
 
 import dev.tickstage.skill.core.status.StatusDefinition;
 import dev.tickstage.skill.core.projectile.ProjectileSpec;
+import dev.tickstage.skill.core.geometry.AreaShape;
 import java.util.List;
 import java.util.Objects;
 
@@ -39,6 +40,14 @@ public sealed interface Action {
         public Resource {
             Skill.checkId(id);
             if (!Double.isFinite(delta) || delta == 0) throw new IllegalArgumentException("Invalid change");
+        }
+    }
+
+    record Area(AreaShape shape, boolean atCaster, int limit, boolean sight, List<Action> effects) implements Action {
+        public Area {
+            Objects.requireNonNull(shape);
+            if (limit < 1 || limit > 64) throw new IllegalArgumentException("Expected 1..64 targets");
+            effects = immediate(effects, false);
         }
     }
 

@@ -3,6 +3,7 @@ package dev.tickstage.skill.compiler;
 import dev.tickstage.skill.core.Action;
 import dev.tickstage.skill.core.Formula;
 import dev.tickstage.skill.core.Skill;
+import dev.tickstage.skill.core.geometry.AreaShape;
 import dev.tickstage.skill.core.projectile.ProjectileSpec;
 import dev.tickstage.skill.core.status.StatusDefinition;
 import java.math.BigDecimal;
@@ -10,6 +11,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.ToDoubleFunction;
 import java.util.regex.Pattern;
 
 public final class SkillCompiler {
@@ -70,7 +72,7 @@ public final class SkillCompiler {
         for (var entry : sequence) {
             var fields = switch (scope) {
                 case RELEASE -> entry.fields("damage", "fx", "status", "removeStatus", "resource",
-                        "projectile", "delay", "repeat", "chain");
+                        "projectile", "delay", "repeat", "chain", "area");
                 case REPEAT -> entry.fields("damage", "fx", "status", "removeStatus", "resource", "projectile");
                 case IMMEDIATE -> entry.fields("damage", "fx", "status", "removeStatus", "resource");
             };
@@ -83,6 +85,7 @@ public final class SkillCompiler {
                 case "status" -> status(body, false);
                 case "removeStatus" -> status(body, true);
                 case "fx" -> new Action.Fx(identifier(body.isString() ? body : body.fields("id").require("id")));
+                case "area" -> area(body);
                 case "projectile" -> projectile(body);
                 case "delay" -> new Action.Delay(ticks(body, 1));
                 case "repeat" -> {
@@ -100,6 +103,42 @@ public final class SkillCompiler {
             });
         }
         return List.copyOf(actions);
+    }
+
+    private Action.Area area(YamlValue body) {
+        var fields = body.fields("shape", "at", "target", "limit", "sight", "effects",
+                "radius", "height", "angle", "width", "depth", "length");
+        var shape = areaShape(fields);
+        boolean atCaster = self(fields.get("at"), false);
+        var target = fields.get("target");
+        if (target != null && !target.string().equals("enemies")) throw target.error("expected enemies");
+        int limit = fields.get("limit") == null ? 16 : fields.get("limit").integer(1, 64);
+        boolean sight = fields.get("sight") == null || fields.get("sight").bool();
+        return new Action.Area(shape, atCaster, limit, sight, actions(fields.require("effects"), Scope.IMMEDIATE));
+    }
+
+    private static AreaShape areaShape(YamlValue.Fields fields) {
+        var shape = fields.get("shape");
+        String name = shape == null ? "sphere" : shape.string();
+        var unused = new LinkedHashMap<>(fields.values());
+        unused.keySet().removeAll(List.of("shape", "at", "target", "limit", "sight", "effects"));
+        ToDoubleFunction<String> dimension = key -> {
+            unused.remove(key);
+            return bounded(fields.require(key), key.equals("angle") ? 360 : 64, false);
+        };
+        AreaShape result = switch (name) {
+            case "sphere" -> new AreaShape.Sphere(dimension.applyAsDouble("radius"));
+            case "cylinder" -> new AreaShape.Cylinder(dimension.applyAsDouble("radius"), dimension.applyAsDouble("height"));
+            case "sector" -> new AreaShape.Sector(dimension.applyAsDouble("radius"), dimension.applyAsDouble("height"),
+                    dimension.applyAsDouble("angle"));
+            case "box" -> new AreaShape.Box(dimension.applyAsDouble("width"), dimension.applyAsDouble("height"),
+                    dimension.applyAsDouble("depth"));
+            case "cone" -> new AreaShape.Cone(dimension.applyAsDouble("length"), dimension.applyAsDouble("radius"));
+            case "capsule" -> new AreaShape.Capsule(dimension.applyAsDouble("length"), dimension.applyAsDouble("radius"));
+            default -> throw shape.error("unknown area shape: " + name);
+        };
+        if (!unused.isEmpty()) throw unused.firstEntry().getValue().error("unexpected dimension for " + name);
+        return result;
     }
 
     private Action.Projectile projectile(YamlValue body) {

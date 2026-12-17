@@ -28,6 +28,14 @@ public final class SimulationProjectiles implements ProjectileWorld {
     public void clearObstacles() { obstacles.clear(); }
     public List<Trail> trails() { return List.copyOf(trails); }
 
+    boolean clearLine(Vec3 from, Vec3 to) {
+        if (from.equals(to)) return true;
+        for (Aabb obstacle : obstacles) {
+            if (obstacle.intersect(from, to).isPresent()) return false;
+        }
+        return true;
+    }
+
     @Override
     public boolean active(UUID actor) { return simulation.active(actor); }
 

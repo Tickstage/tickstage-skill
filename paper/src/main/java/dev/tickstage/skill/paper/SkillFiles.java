@@ -71,6 +71,7 @@ final class SkillFiles {
     private static void validate(String source, List<Action> actions, Map<String, ResourceDefinition> resources) {
         for (var action : actions) {
             switch (action) {
+                case Action.Area area -> validate(source, area.effects(), resources);
                 case Action.Projectile p -> validate(source, p.onHit(), resources);
                 case Action.Chain chain -> validate(source, chain.effects(), resources);
                 case Action.Repeat repeat -> validate(source, repeat.effects(), resources);

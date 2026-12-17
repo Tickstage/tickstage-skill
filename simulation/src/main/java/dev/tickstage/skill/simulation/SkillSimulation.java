@@ -20,7 +20,7 @@ import java.util.UUID;
 
 /**
  * In-memory test world for one SkillEngine. Actors are points with teams and health.
- * There are no obstacles, damage modifiers or invulnerability frames. Callers control
+ * Obstacles affect projectiles and area queries. There are no vanilla invulnerability frames. Callers control
  * movement between ticks. Event accessors return snapshots in execution order.
  */
 public final class SkillSimulation implements CombatWorld, AutoCloseable {
@@ -55,6 +55,9 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
             this.position = position;
         }
     }
+
+    private final SimulationAreas areas = new SimulationAreas(this);
+    @Override public SimulationAreas areas() { return areas; }
 
     private final SimulationProjectiles projectileWorld = new SimulationProjectiles(this);
     private final SkillEngine engine;

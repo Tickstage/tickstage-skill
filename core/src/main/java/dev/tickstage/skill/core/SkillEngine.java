@@ -286,6 +286,15 @@ public final class SkillEngine implements AutoCloseable {
                         scheduleAfter(delay.ticks());
                         return;
                     }
+                    case Action.Area area -> {
+                        UUID center = area.atCaster() ? caster : target;
+                        var targets = world.areas().enemies(caster, center, target,
+                                area.shape(), area.limit(), area.sight());
+                        for (var victim : targets) {
+                            if (!alive(caster)) return;
+                            if (alive(victim)) effects(area.effects(), center, victim);
+                        }
+                    }
                     case Action.Repeat repeat -> {
                         if (!effects(repeat.effects(), caster, target)) return;
                         if (++iteration < repeat.count()) {

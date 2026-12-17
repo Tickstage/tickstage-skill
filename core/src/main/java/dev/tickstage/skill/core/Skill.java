@@ -35,6 +35,7 @@ public record Skill(String id, String name, double range, int windupTicks, boole
         int steps = 0;
         for (Action action : release) {
             steps += switch (action) {
+                case Action.Area a -> a.limit() * a.effects().size();
                 case Action.Repeat r -> r.count() * steps(r.effects());
                 case Action.Projectile p -> 1 + (1 + p.spec().pierce()) * p.onHit().size();
                 case Action.Chain c -> c.maxTargets() * c.effects().size();
