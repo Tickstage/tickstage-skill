@@ -15,11 +15,12 @@ import java.util.regex.Pattern;
 public final class AttributeSources {
     private static final Pattern ALIAS = Pattern.compile("[a-z][a-z0-9_]*");
     private static final Pattern TOKEN = Pattern.compile("%[A-Za-z0-9][A-Za-z0-9.-]*_[\\p{L}\\p{N}_.:-]+%");
+    private static final Pattern AURA_KEY = Pattern.compile("[a-z0-9_][a-z0-9_.-]*/[a-z0-9_][a-z0-9_.-]*");
     private static final Pattern BUKKIT_KEY = Pattern.compile("[a-z0-9._-]+:[a-z0-9/._-]+");
 
     private AttributeSources() {}
 
-    public enum Kind { SERVICE, PLACEHOLDER, BUKKIT }
+    public enum Kind { SERVICE, PLACEHOLDER, BUKKIT, AURASKILLS }
 
     public record Source(Kind kind, String provider, String key, double scale, double offset, Double nonPlayer) {}
 
@@ -100,15 +101,18 @@ public final class AttributeSources {
     }
 
     private static Source parse(YamlValue value) {
-        var fields = value.fields("service", "key", "placeholder", "bukkit", "scale", "offset", "non-player");
+        var fields = value.fields("service", "key", "placeholder", "bukkit", "auraskills", "scale", "offset", "non-player");
         var service = fields.get("service");
         var placeholder = fields.get("placeholder");
         var bukkit = fields.get("bukkit");
-        int count = (service == null ? 0 : 1) + (placeholder == null ? 0 : 1) + (bukkit == null ? 0 : 1);
-        if (count != 1) throw value.error("expected exactly one of service, placeholder or bukkit");
+        var aura = fields.get("auraskills");
+        int count = (service == null ? 0 : 1) + (placeholder == null ? 0 : 1)
+                + (bukkit == null ? 0 : 1) + (aura == null ? 0 : 1);
+        if (count != 1) throw value.error("expected exactly one of service, placeholder, bukkit or auraskills");
         if (service == null && fields.get("key") != null) throw fields.get("key").error("key requires service");
         var fallback = fields.get("non-player");
-        if (placeholder == null && fallback != null) throw fallback.error("non-player requires placeholder");
+        if (placeholder == null && aura == null && fallback != null)
+            throw fallback.error("non-player requires placeholder or auraskills");
 
         double scale = fields.get("scale") == null ? 1 : number(fields.get("scale"));
         double offset = fields.get("offset") == null ? 0 : number(fields.get("offset"));
@@ -119,6 +123,11 @@ public final class AttributeSources {
         if (placeholder != null) {
             return new Source(Kind.PLACEHOLDER, null, token(placeholder), scale, offset,
                     fallback == null ? null : number(fallback));
+        }
+        if (aura != null) {
+            String id = key(aura);
+            if (!AURA_KEY.matcher(id).matches()) throw aura.error("expected AuraSkills namespace/stat");
+            return new Source(Kind.AURASKILLS, null, id, scale, offset, fallback == null ? null : number(fallback));
         }
         String id = key(bukkit);
         if (!BUKKIT_KEY.matcher(id).matches()) throw bukkit.error("expected namespaced Bukkit key");

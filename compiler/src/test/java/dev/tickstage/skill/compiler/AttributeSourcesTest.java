@@ -106,6 +106,22 @@ class AttributeSourcesTest {
         assertEquals(key, compile("attribute-sources: {a: {service: stats, key: '" + key + "'}}").get("a").key());
     }
 
+    @Test void auraSkillsUsesNamespacedStatIdsAndSharesConversionRules() {
+        String yaml = """
+                attribute-sources:
+                  attack: {auraskills: auraskills/strength, scale: 2, offset: 1, non-player: 0}
+                  power: {auraskills: custom_stats/element-power}
+                """;
+        assertEquals(Map.of(
+                "attack", new Source(AURASKILLS, null, "auraskills/strength", 2, 1, 0d),
+                "power", new Source(AURASKILLS, null, "custom_stats/element-power", 1, 0, null)), compile(yaml));
+        assertEquals(Set.of("attack", "power"), AttributeSources.configuredAliases("config.yml", yaml));
+        for (String id : List.of("strength", "x:y", "/key", "foo/", "foo//key", "x/y/z", "foo/Key", "a/b c"))
+            rejectsFields("auraskills: '" + id + "'", ".auraskills");
+        rejectsFields("auraskills: a/b, placeholder: '%test_value%'", "");
+        rejectsFields("auraskills: a/b, key: power", ".key");
+    }
+
     @Test void requiresSingleTokensAndFullyQualifiedBukkitNames() {
         for (String token : List.of("%x%", "%_a%", "%x_%", "%s_a%%s_b%", "a%s_a%", "%s_a% + 1", "%s_a b%",
                 "%s_{a}%", "%s_" + "a".repeat(125) + "%"))

@@ -200,6 +200,11 @@ final class PaperCombatWorld implements CombatWorld {
     @Override public boolean combatAvailable(Skill skill) { return bridge.available(skill); }
 
     @Override
+    public boolean combatAvailable(Skill skill, UUID caster, UUID target) {
+        return bridge.available(skill, caster, target);
+    }
+
+    @Override
     public double attribute(UUID actor, String key) {
         return bridge.attribute(actor, key, this::localAttribute);
     }

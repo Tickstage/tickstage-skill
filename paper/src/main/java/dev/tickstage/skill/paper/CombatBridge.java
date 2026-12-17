@@ -83,7 +83,11 @@ final class CombatBridge {
     }
 
     boolean available(Skill skill) {
-        return available() && routes.available(skill.requiredAttributes(builtin()));
+        return available(skill, null, null);
+    }
+
+    boolean available(Skill skill, UUID caster, UUID target) {
+        return available() && routes.available(skill.requiredAttributes(builtin()), caster, target);
     }
 
     Set<String> keys() {

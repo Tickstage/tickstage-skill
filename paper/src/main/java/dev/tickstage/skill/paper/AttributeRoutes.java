@@ -30,12 +30,14 @@ final class AttributeRoutes {
     private final List<Listener> listeners = new ArrayList<>();
     private final PlaceholderAttributes placeholders;
     private final BukkitAttributes bukkit;
+    private final NativeAttributes aura;
     private boolean closed;
 
     AttributeRoutes(ServicesManager services, Logger logger, Server server, Map<String, Source> sources,
                     String primaryId, NamedService<SkillCombatProvider> primary) {
         var tokens = new HashMap<String, String>();
         var keys = new HashSet<String>();
+        var auraKeys = new HashSet<String>();
         sources.forEach((alias, spec) -> {
             this.sources.put(alias, new Route(spec));
             switch (spec.kind()) {
@@ -46,9 +48,12 @@ final class AttributeRoutes {
                     return service;
                 });
                 case BUKKIT -> keys.add(spec.key());
+                case AURASKILLS -> auraKeys.add(spec.key());
                 case PLACEHOLDER -> tokens.put(alias, spec.key());
             }
         });
+        aura = auraKeys.isEmpty() ? null : new NativeAttributes(server, "AuraSkills", auraKeys, AuraSkillsStats::new);
+        if (aura != null) listeners.add(aura);
         bukkit = keys.isEmpty() ? null : new BukkitAttributes(server, keys);
         placeholders = tokens.isEmpty() ? null : new PlaceholderAttributes(server, tokens);
         if (placeholders != null) listeners.add(placeholders);
@@ -57,9 +62,13 @@ final class AttributeRoutes {
     List<Listener> listeners() { return List.copyOf(listeners); }
 
     boolean available(Set<String> required) {
+        return available(required, null, null);
+    }
+
+    boolean available(Set<String> required, UUID caster, UUID target) {
         if (closed) return false;
         if (sources.isEmpty()) return true;
-        boolean checkedPlaceholders = false;
+        boolean checkedPlaceholders = false, checkedAura = false;
         for (var key : required) {
             var route = sources.get(key);
             if (route == null) continue;
@@ -71,6 +80,10 @@ final class AttributeRoutes {
                 case PLACEHOLDER -> {
                     if (!checkedPlaceholders && !placeholders.available()) return false;
                     checkedPlaceholders = true;
+                }
+                case AURASKILLS -> {
+                    if (!aura.available(spec.key(), checkedAura ? null : caster, checkedAura ? null : target)) return false;
+                    checkedAura = true;
                 }
                 case BUKKIT -> { /* resolved at startup */ }
             }
@@ -91,6 +104,7 @@ final class AttributeRoutes {
             double raw = switch (spec.kind()) {
                 case SERVICE -> serviceValue(providers.get(spec.provider()), actor, spec.key());
                 case BUKKIT -> bukkit.read(actor, spec.key());
+                case AURASKILLS -> aura.read(actor, alias, spec, local);
                 case PLACEHOLDER -> placeholders.attribute(actor, alias, local, spec.nonPlayer());
             };
             double value = raw * spec.scale() + spec.offset();
@@ -114,6 +128,7 @@ final class AttributeRoutes {
             case SERVICE -> spec.provider();
             case PLACEHOLDER -> "PlaceholderAPI";
             case BUKKIT -> "Bukkit";
+            case AURASKILLS -> "AuraSkills";
         };
         return source + " " + spec.key() + "  × " + spec.scale() + " + " + spec.offset()
                 + (spec.nonPlayer() == null ? "" : "  非玩家原值 " + spec.nonPlayer());
@@ -129,6 +144,7 @@ final class AttributeRoutes {
                 case SERVICE -> providers.get(spec.provider()).status();
                 case PLACEHOLDER -> placeholders.available() ? "插件就绪" : "插件未就绪";
                 case BUKKIT -> "已注册";
+                case AURASKILLS -> aura.status(spec.key());
             };
             lines.add(key + "  " + origin(key) + "  " + status + "  " + route.statistics());
             if (!available(Set.of(key))) {
@@ -157,6 +173,7 @@ final class AttributeRoutes {
 
     void close() {
         closed = true;
+        if (aura != null) aura.close();
         if (placeholders != null) placeholders.close();
         providers.values().forEach(NamedService::close);
     }
