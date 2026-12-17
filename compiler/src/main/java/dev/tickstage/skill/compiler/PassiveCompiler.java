@@ -38,6 +38,7 @@ public final class PassiveCompiler {
             String skillId = identifier(reference);
             Skill skill = skills.get(skillId);
             if (skill == null) throw reference.error("unknown skill: " + skillId);
+            if (skill.allyTarget()) throw reference.error("passive cannot trigger an ally skill: " + skillId);
             if (skill.charge() != null) throw reference.error("passive cannot trigger a charged skill: " + skillId);
             result.add(new Passive(id, event, skillId));
         }

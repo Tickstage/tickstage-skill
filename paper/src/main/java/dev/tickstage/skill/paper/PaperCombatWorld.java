@@ -13,6 +13,7 @@ import org.bukkit.attribute.Attribute;
 import org.bukkit.damage.DamageSource;
 import org.bukkit.damage.DamageType;
 import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Player;
 import studio.fx.player.bukkit.EmbeddedFx;
 
 import java.util.Optional;
@@ -85,6 +86,25 @@ final class PaperCombatWorld implements CombatWorld {
                 FluidCollisionMode.NEVER, true, 0.15,
                 entity -> targets.test(entity) && PaperTargets.allowed(caster, (LivingEntity) entity));
         return hit != null && hit.getHitEntity() instanceof LivingEntity victim ? victim : null;
+    }
+
+    LivingEntity aimAlly(LivingEntity caster, double range) {
+        if (!PaperParty.eligible(caster)) return null;
+        var eye = caster.getEyeLocation();
+        var hit = caster.getWorld().rayTrace(eye, eye.getDirection(), range, FluidCollisionMode.NEVER, true, 0.15,
+                entity -> entity instanceof Player player && !caster.getUniqueId().equals(player.getUniqueId())
+                        && areas.allied(caster.getUniqueId(), player.getUniqueId()));
+        return hit != null && hit.getHitEntity() instanceof Player player ? player : null;
+    }
+
+    @Override
+    public boolean canAssist(UUID caster, UUID target, double range) {
+        if (caster.equals(target) || !areas.allied(caster, target)) return false;
+        var source = living(caster);
+        var recipient = living(target);
+        return source != null && recipient != null && source.getWorld() == recipient.getWorld()
+                && source.getLocation().distanceSquared(recipient.getLocation()) <= range * range
+                && source.hasLineOfSight(recipient);
     }
 
     PaperTargets automatic(LivingEntity caster) {

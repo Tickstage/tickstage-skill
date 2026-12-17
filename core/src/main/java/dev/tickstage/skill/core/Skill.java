@@ -1,13 +1,25 @@
 package dev.tickstage.skill.core;
 
 import dev.tickstage.skill.core.geometry.AreaShape;
+import dev.tickstage.skill.core.geometry.AreaTarget;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
 
 /** Immutable and shareable by casts, even across a registry reload. */
 public record Skill(String id, String name, double range, Preparation preparation, int cooldownTicks,
-                    List<Action> release, Map<String, Double> cost, boolean selfTarget, int recoveryTicks, int maxLevel) {
+                    List<Action> release, Map<String, Double> cost, Target target, int recoveryTicks, int maxLevel) {
+    public enum Target { SELF, ENEMY, ALLY }
+
+    public boolean selfTarget() { return target == Target.SELF; }
+    public boolean allyTarget() { return target == Target.ALLY; }
+
+    public Skill(String id, String name, double range, Preparation preparation, int cooldownTicks,
+                 List<Action> release, Map<String, Double> cost, boolean selfTarget, int recoveryTicks, int maxLevel) {
+        this(id, name, range, preparation, cooldownTicks, release, cost, selfTarget ? Target.SELF : Target.ENEMY,
+                recoveryTicks, maxLevel);
+    }
+
     /** The optional effect spans windup and charge, and ends before release. */
     public record Preparation(int windupTicks, boolean interruptible, Charge charge, Action.Fx fx) {
         public Preparation {
@@ -67,8 +79,24 @@ public record Skill(String id, String name, double range, Preparation preparatio
         });
         release = List.copyOf(release);
         if (release.isEmpty() || release.size() > 64) throw new IllegalArgumentException("Expected 1..64 actions");
-        if (selfTarget) checkSelf(release);
+        java.util.Objects.requireNonNull(target);
+        if (target == Target.SELF) checkSelf(release);
+        if (target == Target.ALLY) checkAlly(release);
         if (steps(release) > 1024) throw new IllegalArgumentException("Expanded action count exceeds 1024");
+    }
+
+    private static void checkAlly(List<Action> actions) {
+        for (Action action : actions) {
+            switch (action) {
+                case Action.Delay ignored -> {}
+                case Action.Repeat repeat -> AreaTarget.ALLIES.validate(repeat.effects());
+                case Action.Area area -> {
+                    if (area.target() == AreaTarget.ENEMIES)
+                        throw new IllegalArgumentException("Ally skills require a friendly area");
+                }
+                default -> AreaTarget.ALLIES.validate(List.of(action));
+            }
+        }
     }
 
     private static void checkSelf(List<Action> actions) {

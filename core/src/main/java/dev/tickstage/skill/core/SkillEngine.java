@@ -154,7 +154,7 @@ public final class SkillEngine implements AutoCloseable {
             if (target != null && !caster.equals(target)) return CastResult.INVALID_TARGET;
             target = caster;
         }
-        if (target == null) return CastResult.INVALID_TARGET;
+        if (target == null || skill.allyTarget() && caster.equals(target)) return CastResult.INVALID_TARGET;
         if (cooldownRemaining(caster, skill.id()) > 0) return CastResult.COOLDOWN;
         if (recoveryRemaining(caster) > 0) return CastResult.RECOVERING;
         var claim = reservations.acquire(skill, active.size(), activeProjectiles(), activeZones());
@@ -301,9 +301,13 @@ public final class SkillEngine implements AutoCloseable {
                 // Stop before final validation and payment. Removal callbacks can cancel the cast.
                 if (!preparing) cast.stopFx();
                 if (!cast.alive(cast.caster)) return CastResult.INVALID_CASTER;
-                if (!cast.alive(cast.target)
-                        || (!cast.skill.selfTarget() && !world.canTarget(cast.caster, cast.caster, cast.target, cast.skill.range()))
-                        || !cast.running()) return CastResult.INVALID_TARGET;
+                if (!cast.alive(cast.target)) return CastResult.INVALID_TARGET;
+                if (cast.skill.allyTarget()) {
+                    if (!world.areas().allied(cast.caster, cast.caster)) return CastResult.PARTY_UNAVAILABLE;
+                    if (!cast.canAssist()) return CastResult.INVALID_TARGET;
+                } else if (!cast.skill.selfTarget() && !world.canTarget(cast.caster, cast.caster, cast.target, cast.skill.range()))
+                    return CastResult.INVALID_TARGET;
+                if (!cast.running()) return CastResult.INVALID_TARGET;
                 if (!world.combatAvailable() || !cast.running()) return CastResult.COMBAT_UNAVAILABLE;
                 boolean needsParty = cast.claim.needsParty;
                 if (cast.skill.release().getFirst() instanceof Action.EndZone end) {
@@ -482,8 +486,13 @@ public final class SkillEngine implements AutoCloseable {
             pending++;
         }
 
+        boolean canAssist() {
+            return world.canAssist(caster, target, skill.range()) && running();
+        }
+
         void execute() {
             while (index < skill.release().size() && alive(caster) && alive(target)) {
+                if (skill.allyTarget() && !canAssist()) return;
                 switch (skill.release().get(index)) {
                     case Action.Delay delay -> {
                         index++;
@@ -572,7 +581,8 @@ public final class SkillEngine implements AutoCloseable {
                 claim.launch();
                 launch(caster, current, skill.id(), shot, power);
             } else {
-                immediate(action, caster, from, current, skill.id(), this, power, null);
+                immediate(action, caster, from, current, skill.id(), this, power,
+                        skill.allyTarget() ? AreaTarget.ALLIES : null);
             }
             return alive(caster) && alive(current);
         }
@@ -635,7 +645,8 @@ public final class SkillEngine implements AutoCloseable {
             case Action.Heal heal -> {
                 double amount = heal.amount().evaluateWith(values, caster, target, power.level) * power.scale;
                 if (amount > 0 && !closed && (parent == null || parent.running())
-                        && (!friendly || selection.permits(world.areas(), caster, target)))
+                        && (!friendly || selection.permits(world.areas(), caster, target))
+                        && (parent == null || !parent.skill.allyTarget() || parent.canAssist()))
                     world.heal(caster, heal.self() ? caster : target, amount);
             }
             case Action.Motion move -> {

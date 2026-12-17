@@ -200,6 +200,13 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
     }
 
     @Override
+    public boolean canAssist(UUID caster, UUID target, double range) {
+        return !caster.equals(target) && areas.allied(caster, target)
+                && distanceSquared(point(caster), point(target)) <= range * range
+                && projectileWorld.clearLine(point(caster), point(target));
+    }
+
+    @Override
     public boolean canTarget(UUID caster, UUID from, UUID target, double range) {
         return enemies(caster, target) && active(from) && range >= 0
                 && distanceSquared(point(from), point(target)) <= range * range;

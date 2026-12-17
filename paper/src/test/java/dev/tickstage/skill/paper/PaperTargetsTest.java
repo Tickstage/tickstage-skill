@@ -95,6 +95,24 @@ class PaperTargetsTest {
                 .map(hit -> hit.target()).orElse(null);
     }
 
+    @Test void directAllyTargetingChecksThePartyEvenForAdminsAndDoesNotChangeHostileAim() {
+        pvp = false;
+        player.admin = true;
+        var members = new java.util.HashSet<>(Set.of(next.id));
+        var host = new PaperCombatWorld(server, null, null, null, null, null, false,
+                source -> candidate -> members.contains(candidate.getUniqueId()));
+        assertSame(next.entity, host.aimAlly(player.entity, 5));
+        assertFalse(host.canAssist(player.id, player.id, 5));
+        assertTrue(host.canAssist(player.id, next.id, 1));
+        assertFalse(host.canAssist(player.id, next.id, 0.9));
+        assertFalse(host.canTarget(player.id, player.id, next.id, 5));
+        assertSame(monster.entity, PaperCombatWorld.aim(player.entity, 5));
+        members.clear();
+        assertFalse(host.canAssist(player.id, next.id, 5));
+        assertNull(host.aimAlly(player.entity, 5));
+        assertNull(host.aimAlly(ally.entity, 5));
+    }
+
     @Test void defaultAndOptInAgreeAcrossAllAutomaticQueries() {
         assertSame(ally.entity, PaperCombatWorld.aim(monster.entity, 5));
         assertSame(player.entity, PaperCombatWorld.aim(monster.entity, 5, true));

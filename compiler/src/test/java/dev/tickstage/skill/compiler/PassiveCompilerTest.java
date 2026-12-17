@@ -17,6 +17,7 @@ class PassiveCompilerTest {
     private static final Map<String, Skill> SKILLS = Map.of(
             "arc", COMPILER.compile("arc.yml", "id: arc\nrelease: [{damage: 1}]"),
             "spell:shield", COMPILER.compile("shield.yml", "id: spell:shield\ntarget: self\nrelease: [{heal: 1}]"),
+            "aid", COMPILER.compile("aid.yml", "id: aid\ntarget: {type: ally}\nrelease: [{heal: 1}]"),
             "charge", COMPILER.compile("charge.yml", "id: charge\ncharge: {max: 1s}\nrelease: [{damage: 1}]"));
 
     private List<Passive> compile(String yaml) {
@@ -60,6 +61,13 @@ class PassiveCompilerTest {
         rejects("- {id: spark, trigger: damaged}", "$[0].skill: missing field");
         rejects("- {id: spark, trigger: hit, skill: arc}", "$[0].trigger: expected melee_hit or damaged");
         rejects("- {id: Bad, trigger: damaged, skill: arc}", "$[0].id: invalid identifier");
+    }
+
+    @Test void enemyEventsCannotTriggerDirectAllySkills() {
+        for (var trigger : List.of("melee_hit", "damaged")) {
+            rejects("- {id: helper, trigger: " + trigger + ", skill: aid}",
+                    "$[0].skill: passive cannot trigger an ally skill: aid");
+        }
     }
 
     @Test void validatesSequenceTagAndSize() {

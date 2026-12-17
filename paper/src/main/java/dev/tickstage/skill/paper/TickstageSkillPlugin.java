@@ -44,6 +44,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
     private SkillCatalog catalog = SkillCatalog.EMPTY;
     private SkillCatalog.Loader loader;
     private SkillEngine engine;
+    private PaperCombatWorld combat;
     private final ComboEngine combos = new ComboEngine();
     private PaperSkillService service;
     private PaperFxService fxService;
@@ -125,9 +126,9 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
             party = externalParty;
         }
         enemyCastersTargetPlayers = getConfig().getBoolean("enemy-casters-target-players", false);
-        engine = new SkillEngine(new PaperCombatWorld(getServer(), getLogger(), bridge, effects,
-                playback, this::syncControls, enemyCastersTargetPlayers, party),
-                accounts, limits);
+        combat = new PaperCombatWorld(getServer(), getLogger(), bridge, effects,
+                playback, this::syncControls, enemyCastersTargetPlayers, party);
+        engine = new SkillEngine(combat, accounts, limits);
         casts = new CastMetrics(engine, SAMPLE_WINDOW);
         feedback = new SkillFeedback(getServer(), engine, resources.containsKey("mana"),
                 getConfig().getBoolean("feedback.action-bar", true));
@@ -328,9 +329,16 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
             sender.sendMessage("找不到施法者");
             return false;
         }
-        LivingEntity target = targetName != null ? resolve(targetName)
-                : skill.selfTarget() ? caster : PaperCombatWorld.aim(caster, skill.range(), enemyCastersTargetPlayers);
-        if (target == null || (target instanceof Player && !skill.selfTarget() && !sender.hasPermission(ADMIN))) {
+        LivingEntity target = targetName != null ? resolve(targetName) : switch (skill.target()) {
+            case SELF -> caster;
+            case ALLY -> combat.aimAlly(caster, skill.range());
+            case ENEMY -> PaperCombatWorld.aim(caster, skill.range(), enemyCastersTargetPlayers);
+        };
+        if (skill.allyTarget() && target == null) {
+            sender.sendMessage("请瞄准或指定范围内的另一名队友");
+            return false;
+        }
+        if (target == null || (target instanceof Player && skill.target() == Skill.Target.ENEMY && !sender.hasPermission(ADMIN))) {
             sender.sendMessage(enemyCastersTargetPlayers && caster instanceof org.bukkit.entity.Enemy
                     ? "没有可选的玩家目标" : "没有可选目标，请瞄准怪物");
             return false;
@@ -344,7 +352,9 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         var result = casts.cast(actor, target.getUniqueId(), skill, level);
         boolean displayed = sender == caster && caster instanceof Player && feedback.show(actor, skill, result);
         if (boundInput && displayed) return result == CastResult.ACCEPTED;
-        if (result == CastResult.COOLDOWN) {
+        if (result == CastResult.INVALID_TARGET && skill.allyTarget()) {
+            sender.sendMessage("目标不在同一队伍、被遮挡或超出范围");
+        } else if (result == CastResult.COOLDOWN) {
             sender.sendMessage("冷却剩余 " + engine.cooldownRemaining(actor, id) + " tick");
         } else {
             sender.sendMessage(feedback(result, "开始施放 " + id + (skill.maxLevel() > 1 ? " 等级 " + level : "")));

@@ -27,6 +27,50 @@ class PartyIntegrationTest {
         sim.damage(new DamageRequest(attacker, id, "hit", 15, "physical"));
     }
 
+    @Test void paymentAndDelayedHealingRequireAVisibleTeammateAtExecution() {
+        var mana = new dev.tickstage.skill.core.resource.ResourceDefinition(20, 20, 0);
+        try (var world = new SkillSimulation(Map.of("mana", mana))) {
+            var healer = world.spawn("a", 30, 0, 0, 0);
+            var ally = world.spawn("a", 30, 3, 0, 0);
+            var enemy = world.spawn("b", 30, 1, 0, 0);
+            world.damage(new DamageRequest(enemy, ally, "hit", 15, "physical"));
+            var skill = compiler.compile("aid", """
+                    id: aid
+                    target: {type: ally, range: 4}
+                    cost: {mana: 5}
+                    cast: {duration: 2t}
+                    cooldown: 10t
+                    release:
+                      - heal: {amount: 3, target: target}
+                      - delay: 3t
+                      - heal: {amount: 7, target: target}
+                    """);
+            var engine = world.engine();
+            for (var invalid : List.of(healer, enemy))
+                assertEquals(dev.tickstage.skill.core.CastResult.INVALID_TARGET, engine.cast(healer, invalid, skill));
+            assertEquals(ACCEPTED, engine.cast(healer, ally, skill));
+            world.setTeam(ally, "b");
+            world.advance(2);
+            assertEquals(20, engine.balance(healer, "mana"));
+            assertEquals(0, engine.cooldownRemaining(healer, "aid"));
+            world.setTeam(ally, "a");
+            assertEquals(ACCEPTED, engine.cast(healer, ally, skill));
+            world.projectileWorld().addObstacle(new Aabb(new Vec3(1, -1, -1), new Vec3(2, 1, 1)));
+            world.advance(2);
+            assertEquals(20, engine.balance(healer, "mana"));
+            world.projectileWorld().clearObstacles();
+            assertEquals(ACCEPTED, engine.cast(healer, ally, skill));
+            world.advance(2);
+            assertEquals(18, world.health(ally));
+            world.move(ally, 8, 0, 0);
+            world.advance(4);
+            assertEquals(18, world.health(ally));
+            assertEquals(15, engine.balance(healer, "mana"));
+            assertEquals(0, engine.activeCasts());
+            assertTrue(world.errors().isEmpty());
+        }
+    }
+
     @Test void spatialIndexAndLinearQueryAgreeOnOcclusionTiesAndSelfLimit() {
         var shape = new AreaShape.Sphere(5);
         sim.projectileWorld().addObstacle(new Aabb(new Vec3(-1.2, -1, -1), new Vec3(-1, 1, 1)));

@@ -73,15 +73,23 @@ public final class SkillCompiler {
 
         int maxLevel = root.get("maxLevel") == null ? 1 : root.get("maxLevel").integer(1, 1000);
         double range = 16;
-        boolean selfTarget = false;
+        Skill.Target target = Skill.Target.ENEMY;
         var selection = root.get("target");
         if (selection != null) {
             if (selection.isString()) {
-                if (!selection.string().equals("self")) throw selection.error("expected self or a range mapping");
-                selfTarget = true;
+                if (!selection.string().equals("self")) throw selection.error("expected self or a target mapping");
+                target = Skill.Target.SELF;
             } else {
-                var target = selection.fields("range");
-                if (target.get("range") != null) range = distance(target.get("range"));
+                var fields = selection.fields("type", "range");
+                var type = fields.get("type");
+                if (type != null) {
+                    target = switch (type.string()) {
+                        case "enemy" -> Skill.Target.ENEMY;
+                        case "ally" -> Skill.Target.ALLY;
+                        default -> throw type.error("expected enemy or ally");
+                    };
+                }
+                if (fields.get("range") != null) range = distance(fields.get("range"));
             }
         }
         int windup = 0;
@@ -110,7 +118,7 @@ public final class SkillCompiler {
         YamlValue release = root.require("release");
         List<Action> actions = new ActionCompiler(root).compile(release);
         try {
-            return new Skill(id, name, range, preparation, cooldown, actions, cost, selfTarget, recovery, maxLevel);
+            return new Skill(id, name, range, preparation, cooldown, actions, cost, target, recovery, maxLevel);
         } catch (IllegalArgumentException e) {
             throw release.error(e.getMessage());
         }
