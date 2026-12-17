@@ -52,6 +52,11 @@ public final class ZoneEngine implements AutoCloseable {
         return named.containsKey(new Key(caster, key));
     }
 
+    public boolean friendly(UUID caster, String key) {
+        var zone = named.get(new Key(caster, key));
+        return zone != null && zone.spec.target() != AreaTarget.ENEMIES;
+    }
+
     /** Silently cancel, or sample the current volume once for expiry effects only. */
     public boolean end(UUID caster, String key, boolean expire) {
         if (closed || (expire && dispatching)) return false;

@@ -305,8 +305,13 @@ public final class SkillEngine implements AutoCloseable {
                         || (!cast.skill.selfTarget() && !world.canTarget(cast.caster, cast.caster, cast.target, cast.skill.range()))
                         || !cast.running()) return CastResult.INVALID_TARGET;
                 if (!world.combatAvailable() || !cast.running()) return CastResult.COMBAT_UNAVAILABLE;
-                if (cast.skill.release().getFirst() instanceof Action.EndZone end
-                        && !zones.has(cast.caster, end.key())) return CastResult.NO_ZONE;
+                boolean needsParty = cast.claim.needsParty;
+                if (cast.skill.release().getFirst() instanceof Action.EndZone end) {
+                    if (!zones.has(cast.caster, end.key())) return CastResult.NO_ZONE;
+                    needsParty |= end.expire() && zones.friendly(cast.caster, end.key());
+                }
+                if (needsParty && (!world.areas().allied(cast.caster, cast.caster) || !cast.running()))
+                    return CastResult.PARTY_UNAVAILABLE;
                 try {
                     if (!resources.available() || !cast.running()) return CastResult.RESOURCE_UNAVAILABLE;
                     if (!cast.skill.cost().isEmpty()) {

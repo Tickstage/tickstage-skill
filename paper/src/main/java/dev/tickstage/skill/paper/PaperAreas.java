@@ -43,7 +43,7 @@ final class PaperAreas implements AreaQuery {
     @Override
     public boolean allied(UUID caster, UUID target) {
         var source = combat.living(caster);
-        if (!PaperParty.eligible(source)) return false;
+        if (!PaperParty.eligible(source) || !party.available()) return false;
         if (caster.equals(target)) return true;
         return PaperParty.allows(source, combat.living(target), party.members((Player) source), true);
     }
@@ -51,7 +51,7 @@ final class PaperAreas implements AreaQuery {
     private List<UUID> select(UUID caster, UUID center, UUID aim, AreaShape shape, int limit, boolean sight,
                               boolean friendly, boolean includeSelf) {
         var source = combat.living(caster);
-        if (friendly && !PaperParty.eligible(source)) return List.of();
+        if (friendly && (!PaperParty.eligible(source) || !party.available())) return List.of();
         var anchor = center.equals(caster) ? source : combat.living(center);
         var target = aim.equals(caster) ? source : aim.equals(center) ? anchor : combat.living(aim);
         if (source == null || anchor == null || target == null) return List.of();

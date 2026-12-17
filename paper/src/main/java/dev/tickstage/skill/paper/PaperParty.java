@@ -11,6 +11,8 @@ import java.util.function.Predicate;
 interface PaperParty {
     Predicate<Player> members(Player caster);
 
+    default boolean available() { return true; }
+
     static Predicate<Player> scoreboard(Player caster) {
         var manager = caster.getServer().getScoreboardManager();
         var team = manager == null ? null : manager.getMainScoreboard().getEntityTeam(caster);

@@ -1,6 +1,11 @@
 package dev.tickstage.skill.core;
 
 import dev.tickstage.skill.core.resource.ResourcePort;
+import dev.tickstage.skill.core.geometry.AreaShape;
+import dev.tickstage.skill.core.geometry.AreaQuery;
+import dev.tickstage.skill.core.geometry.AreaTarget;
+import dev.tickstage.skill.core.resource.ResourcePool;
+import dev.tickstage.skill.core.resource.ResourceDefinition;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -220,8 +225,8 @@ class SkillEngineTest {
     }
 
     @Test void providerLossDuringWindupDoesNotChargeOrTriggerCooldown() {
-        var account = new dev.tickstage.skill.core.resource.ResourcePool(java.util.Map.of("mana",
-                new dev.tickstage.skill.core.resource.ResourceDefinition(20, 20, 0)));
+        var account = new ResourcePool(java.util.Map.of("mana",
+                new ResourceDefinition(20, 20, 0)));
         var guarded = new SkillEngine(world, account);
         var spell = new Skill("bolt", "Bolt", 8, 1, true, 12, List.of(HIT), java.util.Map.of("mana", 10d));
         assertEquals(ACCEPTED, guarded.cast(A, B, spell));
@@ -374,7 +379,37 @@ class SkillEngineTest {
         idle();
     }
 
+    @Test void partyOutageIsRecheckedAtReleaseWithoutBlockingOtherSkills() {
+        var pools = new ResourcePool(Map.of("mana",
+                new ResourceDefinition(10, 10, 0)));
+        var area = new Action.Area(new AreaShape.Sphere(4), true,
+                5, true, List.of(FLASH), AreaTarget.PARTY);
+        var aid = new Skill("aid", "Aid", 5, 2, true, 6, List.of(area), Map.of("mana", 3d), true);
+        try (var guarded = new SkillEngine(world, pools)) {
+            assertEquals(PARTY_UNAVAILABLE, guarded.cast(A, null, aid));
+            world.partyAvailable = true;
+            assertEquals(ACCEPTED, guarded.cast(A, null, aid));
+            world.partyAvailable = false;
+            guarded.tick();
+            guarded.tick();
+            assertEquals(10, guarded.balance(A, "mana"));
+            assertEquals(0, guarded.cooldownRemaining(A, aid.id()));
+            assertEquals(0, guarded.activeCasts());
+            assertEquals(ACCEPTED, guarded.cast(A, B, skill(0, 0, HIT)));
+        }
+    }
+
     private final class World implements CombatWorld {
+        boolean partyAvailable;
+        @Override public AreaQuery areas() {
+            return new AreaQuery() {
+                public List<UUID> enemies(UUID caster, UUID center, UUID aim,
+                        AreaShape shape, int limit, boolean sight) {
+                    return List.of();
+                }
+                public boolean allied(UUID caster, UUID target) { return partyAvailable; }
+            };
+        }
         final List<UUID> preparations = new ArrayList<>(), stopped = new ArrayList<>();
         Runnable afterStart = () -> {}, afterStop = () -> {};
         @Override public UUID startPreparationFx(Action.Fx effect, UUID caster, UUID anchor) {
