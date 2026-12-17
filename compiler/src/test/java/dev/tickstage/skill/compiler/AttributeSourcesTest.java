@@ -48,6 +48,22 @@ class AttributeSourcesTest {
         assertThrows(UnsupportedOperationException.class, result::clear);
     }
 
+    @Test void emptyAndCommentOnlyFilesHaveNoAliases() {
+        for (String yaml : List.of("", "\n  \n", " # existing config\r\n\n# no mappings yet")) {
+            assertEquals(Map.of(), compile(yaml));
+            assertEquals(Set.of(), AttributeSources.configuredAliases("config.yml", yaml));
+        }
+    }
+
+    @Test void mergesActiveAliasesIntoAnImmutableSetAndRejectsAmbiguity() {
+        var sources = compile("attribute-sources: {attack: {service: gear, key: power}}");
+        var names = AttributeSources.aliases(sources, Set.of("legacy"));
+        assertEquals(Set.of("attack", "legacy"), names);
+        assertThrows(UnsupportedOperationException.class, names::clear);
+        var error = assertThrows(IllegalArgumentException.class, () -> AttributeSources.aliases(sources, Set.of("attack")));
+        assertTrue(error.getMessage().contains("attack"));
+    }
+
     @Test void attributeAliasesFollowFormulaSyntaxIncludingUncalledFunctionNames() {
         var aliases = compile("""
                 attribute-sources:

@@ -38,6 +38,10 @@ public final class SkillValidation {
         return new SkillValidation(null, key -> true, type -> true, fx, null);
     }
 
+    public SkillValidation withAttributes(Predicate<String> supported) {
+        return new SkillValidation(resources, java.util.Objects.requireNonNull(supported), damageType, fx, actions);
+    }
+
     public SkillValidation withActions(ActionCatalog catalog) {
         return new SkillValidation(resources, attribute, damageType, fx, java.util.Objects.requireNonNull(catalog));
     }

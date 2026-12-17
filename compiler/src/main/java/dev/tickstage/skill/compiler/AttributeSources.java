@@ -5,8 +5,10 @@ import org.yaml.snakeyaml.nodes.ScalarNode;
 import org.yaml.snakeyaml.nodes.Tag;
 
 import java.math.BigDecimal;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /** Parse the attribute-sources section independently of the host's other configuration options. */
@@ -22,24 +24,79 @@ public final class AttributeSources {
     public record Source(Kind kind, String provider, String key, double scale, double offset, Double nonPlayer) {}
 
     public static Map<String, Source> compile(String source, String yaml) {
-        var root = YamlValue.parse(source, yaml);
+        return sources(section(root(source, yaml), "attribute-sources"));
+    }
+
+    /** Merge only active legacy mappings. Built-in attributes can still be explicitly overridden. */
+    public static Set<String> aliases(Map<String, Source> sources, Set<String> legacy) {
+        return aliases(sources, legacy, Map.of());
+    }
+
+    private static Set<String> aliases(Map<String, Source> sources, Set<String> legacy, Map<String, YamlValue> locations) {
+        var names = new HashSet<>(legacy);
+        for (String name : sources.keySet()) {
+            if (names.add(name)) continue;
+            String message = "attribute-sources 和 attribute-mapping 重复定义属性 " + name;
+            var at = locations.get(name);
+            throw at == null ? new IllegalArgumentException(message) : at.error(message);
+        }
+        return Set.copyOf(names);
+    }
+
+    /** Read the formula-visible aliases without consulting a server or any provider. */
+    public static Set<String> configuredAliases(String source, String yaml) {
+        var root = root(source, yaml);
+        var sources = sources(section(root, "attribute-sources"));
+        var mode = section(root, "damage-mode");
+        if (mode == null || !Set.of("mapped", "delegated", "placeholder").contains(mode.string()))
+            return sources.keySet();
+        var mapping = section(root, "attribute-mapping");
+        boolean placeholder = mode.string().equals("placeholder");
+        var legacy = mapping == null ? Map.<String, YamlValue>of() : mapping.fields(AttributeSources::alias).values();
+        if (placeholder && legacy.isEmpty()) throw mode.error("placeholder 模式需要 attribute-mapping");
+        for (var value : legacy.values()) {
+            if (placeholder) token(value);
+            else if (!value.string().equals(value.string().strip())) throw value.error("unexpected surrounding whitespace");
+        }
+        return aliases(sources, legacy.keySet(), legacy);
+    }
+
+    private static YamlValue root(String source, String yaml) {
+        // Bukkit accepts existing empty and comment-only config files.
+        if (yaml != null && yaml.lines().allMatch(line -> line.isBlank() || line.stripLeading().startsWith("#")))
+            yaml = "{}";
+        return YamlValue.parse(source, yaml);
+    }
+
+    private static YamlValue section(YamlValue root, String field) {
         if (!(root.node() instanceof MappingNode mapping) || !Tag.MAP.equals(mapping.getTag()))
             throw root.error("expected mapping");
         YamlValue section = null;
         for (var entry : mapping.getValue()) {
-            if (!(entry.getKeyNode() instanceof ScalarNode key) || !key.getValue().equals("attribute-sources")) continue;
-            var name = new YamlValue(source, "$.attribute-sources", key);
+            if (!(entry.getKeyNode() instanceof ScalarNode key) || !key.getValue().equals(field)) continue;
+            var name = new YamlValue(root.source(), "$." + field, key);
             name.string();
             if (section != null) throw name.error("duplicate field");
-            section = new YamlValue(source, name.path(), entry.getValueNode());
+            section = new YamlValue(root.source(), name.path(), entry.getValueNode());
         }
+        return section;
+    }
+
+    private static void alias(YamlValue alias) {
+        if (!ALIAS.matcher(alias.string()).matches()) throw alias.error("invalid attribute alias");
+    }
+
+    private static Map<String, Source> sources(YamlValue section) {
         if (section == null) return Map.of();
-        var aliases = section.fields(alias -> {
-            if (!ALIAS.matcher(alias.string()).matches()) throw alias.error("invalid attribute alias");
-        });
         Map<String, Source> result = new LinkedHashMap<>();
-        aliases.values().forEach((alias, value) -> result.put(alias, parse(value)));
+        section.fields(AttributeSources::alias).values().forEach((alias, value) -> result.put(alias, parse(value)));
         return Map.copyOf(result);
+    }
+
+    private static String token(YamlValue value) {
+        String token = key(value);
+        if (!TOKEN.matcher(token).matches()) throw value.error("expected one %expansion_param% token");
+        return token;
     }
 
     private static Source parse(YamlValue value) {
@@ -60,9 +117,8 @@ public final class AttributeSources {
             return new Source(Kind.SERVICE, provider, key(fields.require("key")), scale, offset, null);
         }
         if (placeholder != null) {
-            String token = key(placeholder);
-            if (!TOKEN.matcher(token).matches()) throw placeholder.error("expected one %expansion_param% token");
-            return new Source(Kind.PLACEHOLDER, null, token, scale, offset, fallback == null ? null : number(fallback));
+            return new Source(Kind.PLACEHOLDER, null, token(placeholder), scale, offset,
+                    fallback == null ? null : number(fallback));
         }
         String id = key(bukkit);
         if (!BUKKIT_KEY.matcher(id).matches()) throw bukkit.error("expected namespaced Bukkit key");

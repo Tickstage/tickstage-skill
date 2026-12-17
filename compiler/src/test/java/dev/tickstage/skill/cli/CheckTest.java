@@ -178,6 +178,84 @@ class CheckTest {
         assertEquals(2, run("--effects", dir.toString(), "--pack-sha1", "a".repeat(40), "--pack-sha1", "a".repeat(40), skill));
     }
 
+    @Test void configIsOptionalAndExplicitPathsOverridePackDiscovery() throws IOException {
+        Files.createDirectory(temp.resolve("skills"));
+        String skill = write("skills/fire.yml", "id: fire\nrelease: [{damage: caster.power}]");
+        assertEquals(0, run("--pack", temp.toString()));
+        String config = write("config.yml", "# no sources yet");
+        assertEquals(0, run(skill));
+        assertEquals(1, run("--pack", temp.toString()));
+        String error = stderr.toString(StandardCharsets.UTF_8);
+        assertTrue(error.contains(skill) && error.contains("power"), error);
+        String alt = write("alternate.yml", "attribute-sources: {power: {bukkit: minecraft:attack_damage}}");
+        assertEquals(0, run("--pack", temp.toString(), "--config", alt));
+        assertEquals(0, run("--config", alt, "--pack", temp.toString()));
+        assertEquals(0, run("--config", alt, skill));
+        assertEquals(2, run("--config", config, "--config", alt, skill));
+        assertEquals(2, run(skill, "--config"));
+        assertEquals(1, run(skill, "--config", temp.resolve("missing.yml").toString()));
+    }
+
+    @Test void configKeepsUnspecifiedCatalogsOptionalAndDoesNotOverrideOtherChecks() throws IOException {
+        String config = write("config.yml", "other-setting: {ignored: [1, 2]}\n");
+        String skill = write("combo.yml", """
+                id: combo
+                cost: {mana: 5}
+                release:
+                  - fx: unverified
+                  - damage: caster.attack + caster.health + target.max_health + target.armor
+                  - damage: caster.physical_defense + caster.magic_defense + caster.crit_chance + caster.crit_multiplier
+                  - damage: caster.damage_multiplier + caster.damage_reduction + caster.magic_penetration + caster.physical_penetration
+                """);
+        assertEquals(0, run(skill, "--config", config));
+        assertEquals(1, run("--resources", write("resources.yml", "{}"), "--config", config, skill));
+        assertTrue(stderr.toString(StandardCharsets.UTF_8).contains("mana"));
+        assertEquals(1, run("--config", config, "--effects", Files.createDirectory(temp.resolve("effects")).toString(), skill));
+        assertTrue(stderr.toString(StandardCharsets.UTF_8).contains("unverified"));
+    }
+
+    @Test void legacyAliasesDependOnDamageModeAndReportSourcePaths() throws IOException {
+        String skill = write("spell.yml", "id: spell\nrelease: [{if: 'false', then: [{heal: caster.wisdom}]}]");
+        for (String mode : new String[]{"mapped", "delegated", "placeholder", "vanilla", "internal"}) {
+            String config = write("config.yml", "damage-mode: " + mode + "\nattribute-mapping: {wisdom: '%stats_wisdom%'}");
+            assertEquals(mode.equals("vanilla") || mode.equals("internal") ? 1 : 0, run("--config", config, skill), mode);
+        }
+        String config = write("config.yml", """
+                damage-mode: mapped
+                attribute-mapping: {wisdom: stats.Wisdom}
+                attribute-sources: {wisdom: {service: gear, key: Wisdom}}
+                """);
+        assertEquals(1, run("--config", config, skill));
+        assertTrue(stderr.toString(StandardCharsets.UTF_8).contains("config.yml:2:29 $.attribute-mapping.wisdom:"));
+        write("config.yml", "damage-mode: placeholder\nattribute-mapping: {wisdom: 'text %x_y%'}");
+        assertEquals(1, run("--config", config, skill));
+        assertTrue(stderr.toString(StandardCharsets.UTF_8).contains("$.attribute-mapping.wisdom:"));
+        write("config.yml", "attribute-sources:\n  wisdom: {service: gear, key: Wisdom, scale: '2'}");
+        assertEquals(1, run("--config", config, skill));
+        assertTrue(stderr.toString(StandardCharsets.UTF_8).contains("$.attribute-sources.wisdom.scale:"));
+    }
+
+    @Test void configChecksUnusedStatusesAndSharedFragmentsWithTheirFilenames() throws IOException {
+        Files.createDirectory(temp.resolve("skills"));
+        Files.createDirectory(temp.resolve("statuses"));
+        Files.createDirectory(temp.resolve("fragments"));
+        write("skills/aid.yml", "id: aid\nrelease: [{heal: 1}]");
+        write("statuses/ward.yml", "id: ward\nduration: 1s\nmodifiers: [{attribute: barrier, add: 1}]");
+        write("fragments/strike.yml", "id: strike\neffects: [{damage: target.ward_power}]");
+        assertEquals(0, run("--pack", temp.toString()));
+        write("config.yml", "{}");
+        assertEquals(1, run("--pack", temp.toString()));
+        String error = stderr.toString(StandardCharsets.UTF_8);
+        assertTrue(error.contains("ward.yml") && error.contains("barrier"), error);
+        String base = "attribute-sources:\n  barrier: {service: gear, key: defense}\n";
+        write("config.yml", base);
+        assertEquals(1, run("--pack", temp.toString()));
+        error = stderr.toString(StandardCharsets.UTF_8);
+        assertTrue(error.contains("strike.yml") && error.contains("ward_power"), error);
+        write("config.yml", base + "  ward_power: {placeholder: '%stats_power%'}");
+        assertEquals(0, run("--pack", temp.toString()));
+    }
+
     @Test void checksWholePackWithoutCreatingOptionalDirectories() throws IOException {
         var root = temp.toString();
         assertEquals(1, run("--pack", root));

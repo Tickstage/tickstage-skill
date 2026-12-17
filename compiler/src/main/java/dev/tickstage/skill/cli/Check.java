@@ -1,6 +1,7 @@
 package dev.tickstage.skill.cli;
 
 import dev.tickstage.skill.compiler.ActionCatalog;
+import dev.tickstage.skill.compiler.AttributeSources;
 import dev.tickstage.skill.compiler.BindingCompiler;
 import dev.tickstage.skill.compiler.ComboCompiler;
 import dev.tickstage.skill.compiler.DefinitionFiles;
@@ -11,6 +12,7 @@ import dev.tickstage.skill.compiler.StatusCompiler;
 import dev.tickstage.skill.compiler.SkillValidation;
 import dev.tickstage.skill.core.Skill;
 import dev.tickstage.skill.core.combo.Combo;
+import dev.tickstage.skill.core.combat.DamagePipeline;
 import dev.tickstage.skill.core.status.StatusDefinition;
 
 import java.io.IOException;
@@ -27,10 +29,11 @@ import java.util.function.Predicate;
 import static dev.tickstage.skill.compiler.DefinitionFiles.read;
 
 public final class Check {
+    private static final Set<String> BUILTIN_ATTRIBUTES = Set.of("attack", "health", "max_health", "armor");
     private static final String ITEMS = "离线仅校验材料键格式，物品是否已注册由 Paper 在加载时校验。";
-    private static final String USAGE = "java -jar skill-check.jar --pack <技能包目录> [--actions <动作清单.json>] [--pack-sha1 <SHA-1>]\n"
-            + "整包模式查找 skills/ 和配套文件，缺失的资源、特效目录按空集合处理。可显式指定配套路径。\n"
-            + "java -jar skill-check.jar [--statuses <目录>] [--resources <文件>] "
+    private static final String USAGE = "java -jar skill-check.jar --pack <技能包目录> [--config <config.yml>] [--actions <动作清单.json>] [--pack-sha1 <SHA-1>]\n"
+            + "整包模式查找 skills/、config.yml 和配套文件，缺失的资源、特效目录按空集合处理。可显式指定配套路径。\n"
+            + "java -jar skill-check.jar [--config <config.yml>] [--statuses <目录>] [--resources <文件>] "
             + "[--effects <目录> [--pack-sha1 <SHA-1>]] "
             + "[--actions <动作清单.json>] [--fragments <目录>] [--passives <文件>] [--combos <目录>] [--bindings <文件>] <技能.yml...>\n" + ITEMS;
 
@@ -58,7 +61,7 @@ public final class Check {
                             throw new IllegalArgumentException("--pack-sha1 需要 40 位十六进制值");
                         sha1 = args[i];
                     }
-                    case "--pack", "--actions", "--effects", "--statuses", "--resources", "--passives", "--fragments", "--combos", "--bindings" -> {
+                    case "--pack", "--config", "--actions", "--effects", "--statuses", "--resources", "--passives", "--fragments", "--combos", "--bindings" -> {
                         if (++i == args.length || args[i].startsWith("-") || args[i].isBlank())
                             throw new IllegalArgumentException(arg + " 缺少路径");
                         if (options.putIfAbsent(arg, Path.of(args[i])) != null)
@@ -88,9 +91,9 @@ public final class Check {
             if (pack != null) {
                 files.addAll(DefinitionFiles.yamlFiles(pack.resolve("skills")));
                 if (files.isEmpty()) throw new IllegalArgumentException(pack.resolve("skills") + " 中没有技能文件");
-                for (String key : List.of("statuses", "fragments", "combos", "effects", "resources", "bindings", "passives")) {
+                for (String key : List.of("config", "statuses", "fragments", "combos", "effects", "resources", "bindings", "passives")) {
                     var name = switch (key) {
-                        case "resources", "bindings", "passives" -> key + ".yml";
+                        case "config", "resources", "bindings", "passives" -> key + ".yml";
                         default -> key;
                     };
                     var path = pack.resolve(name);
@@ -99,10 +102,6 @@ public final class Check {
                 if (sha1 != null && !options.containsKey("--effects"))
                     throw new IllegalArgumentException("指定 --pack-sha1 时需要 effects 目录");
             }
-            var statuses = options.get("--statuses");
-            Map<String, StatusDefinition> states = statuses == null ? Map.of() : DefinitionFiles.load(
-                    statuses, "状态", new StatusCompiler()::compile, StatusDefinition::id);
-            compiler = new SkillCompiler(states);
             var resources = options.get("--resources");
             var definitions = resources == null ? null : new ResourceCompiler().compile(resources.toString(), read(resources));
             var directory = options.get("--effects");
@@ -121,6 +120,14 @@ public final class Check {
             } else {
                 checks = effects == null ? null : SkillValidation.effectsOnly(supported);
             }
+            var config = options.get("--config");
+            if (config != null) {
+                var aliases = AttributeSources.configuredAliases(config.toString(), read(config));
+                if (checks == null) checks = SkillValidation.effectsOnly(supported);
+                checks = checks.withAttributes(key -> BUILTIN_ATTRIBUTES.contains(key)
+                        || DamagePipeline.DEFAULTS.containsKey(key) || aliases.contains(key));
+                out.println("OK config " + config);
+            }
             var actions = options.get("--actions");
             if (actions != null) {
                 var catalog = ActionCatalog.parse(actions.toString(), read(actions));
@@ -128,9 +135,16 @@ public final class Check {
                 checks = checks.withActions(catalog);
                 out.println("OK actions " + catalog.size() + " " + actions);
             }
-            if (checks != null) {
-                for (var state : states.values()) checks.check(statuses + " " + state.id(), state);
-            }
+            var statuses = options.get("--statuses");
+            var statusCompiler = new StatusCompiler();
+            var validation = checks;
+            Map<String, StatusDefinition> states = statuses == null ? Map.of() : DefinitionFiles.load(
+                    statuses, "状态", (source, yaml) -> {
+                        var state = statusCompiler.compile(source, yaml);
+                        if (validation != null) validation.check(source, state);
+                        return state;
+                    }, StatusDefinition::id);
+            compiler = new SkillCompiler(states);
             var library = options.get("--fragments");
             if (library != null) {
                 compiler = compiler.withLibrary(library, checks);
