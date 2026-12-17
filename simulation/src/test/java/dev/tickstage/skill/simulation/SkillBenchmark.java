@@ -1,0 +1,158 @@
+package dev.tickstage.skill.simulation;
+
+import dev.tickstage.skill.compiler.ResourceCompiler;
+import dev.tickstage.skill.compiler.SkillCompiler;
+import dev.tickstage.skill.compiler.StatusCompiler;
+import dev.tickstage.skill.core.CastResult;
+import dev.tickstage.skill.core.Skill;
+import dev.tickstage.skill.core.SkillEngine;
+import dev.tickstage.skill.core.resource.ResourceDefinition;
+import dev.tickstage.skill.core.status.StatusDefinition;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
+
+/** Single-threaded offline workload. Each sample covers cast submissions and one simulation tick. */
+public final class SkillBenchmark {
+    static final int CASTERS = 100, TARGETS = 500, PERIOD = 200;
+    private static final List<String> MIX = List.of("chain_lightning", "storm_field", "storm_lance");
+
+    record Scenario(List<Skill> skills, Map<String, ResourceDefinition> resources) {}
+    record State(int casts, int pending, int statuses, int zones, int projectiles, int motions) {
+        static State read(SkillEngine engine) {
+            return new State(engine.activeCasts(), engine.pendingTasks(), engine.activeStatuses(),
+                    engine.activeZones(), engine.activeProjectiles(), engine.activeMotions());
+        }
+
+        boolean empty() {
+            return casts == 0 && pending == 0 && statuses == 0 && zones == 0 && projectiles == 0 && motions == 0;
+        }
+    }
+
+    record Timing(long p50, long p95, long p99, long max) {
+        static Timing measure(long[] samples) {
+            Arrays.sort(samples);
+            return new Timing(percentile(samples, 50), percentile(samples, 95), percentile(samples, 99),
+                    samples[samples.length - 1]);
+        }
+
+        private static long percentile(long[] sorted, int percent) {
+            return sorted[(int) ((sorted.length * (long) percent - 1) / 100)];
+        }
+    }
+
+    record Result(int ticks, int attempts, int accepted, int hits, int errors, Timing timing,
+                  State beforeClose, State afterClose) {
+        void print(String phase) {
+            System.out.printf(Locale.ROOT,
+                    "%s ticks=%d attempts=%d accepted=%d hits=%d errors=%d tick_ms p50=%.6f p95=%.6f p99=%.6f max=%.6f%n",
+                    phase, ticks, attempts, accepted, hits, errors, timing.p50 / 1e6, timing.p95 / 1e6,
+                    timing.p99 / 1e6, timing.max / 1e6);
+            System.out.println(phase + " beforeClose=" + beforeClose + " afterClose=" + afterClose);
+            if (errors != 0 || !afterClose.empty()) throw new IllegalStateException("Simulation error or incomplete cleanup");
+        }
+    }
+
+    public static void main(String[] args) throws IOException {
+        if (args.length < 3) throw new IllegalArgumentException(
+                "SkillBenchmark <skills> <statuses> <resources.yml> [--skill ID] [--warmup N] [--ticks N] [--burst]");
+        int warmup = 1000, ticks = 4000;
+        boolean burst = false;
+        String id = null;
+        for (int i = 3; i < args.length; i++) {
+            String arg = args[i];
+            if (arg.equals("--burst")) {
+                burst = true;
+                continue;
+            }
+            if (++i == args.length) throw new IllegalArgumentException("Missing value for " + arg);
+            switch (arg) {
+                case "--skill" -> id = args[i];
+                case "--warmup" -> warmup = Integer.parseInt(args[i]);
+                case "--ticks" -> ticks = Integer.parseInt(args[i]);
+                default -> throw new IllegalArgumentException("Unknown option " + arg);
+            }
+        }
+        var scenario = load(Path.of(args[0]), Path.of(args[1]), Path.of(args[2]), id);
+        System.out.printf("纯 Java 离线模拟，不能代表实服性能。JDK=%s casters=%d targets=%d period=%d mode=%s skills=%s%n",
+                Runtime.version(), CASTERS, TARGETS, PERIOD, burst ? "burst" : "staggered",
+                scenario.skills.stream().map(Skill::id).toList());
+        run(scenario, warmup, burst).print("warmup");
+        run(scenario, ticks, burst).print("measured");
+    }
+
+    static Scenario load(Path skills, Path statuses, Path resources, String selection) throws IOException {
+        var definitions = new HashMap<String, StatusDefinition>();
+        var statusCompiler = new StatusCompiler();
+        for (var file : files(statuses)) {
+            var status = statusCompiler.compile(file.toString(), Files.readString(file));
+            if (definitions.put(status.id(), status) != null) throw new IllegalArgumentException("Duplicate status " + status.id());
+        }
+        var compiler = new SkillCompiler(definitions);
+        var registry = new HashMap<String, Skill>();
+        for (var file : files(skills)) {
+            var skill = compiler.compile(file.toString(), Files.readString(file));
+            if (registry.put(skill.id(), skill) != null) throw new IllegalArgumentException("Duplicate skill " + skill.id());
+        }
+        var chosen = selection == null ? MIX : List.of(selection);
+        var selected = chosen.stream().map(id -> {
+            var skill = registry.get(id);
+            if (skill == null) throw new IllegalArgumentException("Unknown skill " + id);
+            return skill;
+        }).toList();
+        return new Scenario(selected, new ResourceCompiler().compile(resources.toString(), Files.readString(resources)));
+    }
+
+    private static List<Path> files(Path directory) throws IOException {
+        try (var paths = Files.list(directory)) {
+            return paths.filter(Files::isRegularFile).filter(p -> p.toString().matches(".*\\.ya?ml")).sorted().toList();
+        }
+    }
+
+    static Result run(Scenario scenario, int ticks, boolean burst) {
+        if (ticks < 1) throw new IllegalArgumentException("Expected a positive tick count");
+        var samples = new long[ticks];
+        var sim = new SkillSimulation(scenario.resources);
+        var engine = sim.engine();
+        int attempts = 0, accepted = 0;
+        State before;
+        try (sim) {
+            var targets = new UUID[TARGETS];
+            var casters = new UUID[CASTERS];
+            // A single dense grid. Each aim point is 3.75 blocks ahead along X.
+            for (int i = 0; i < TARGETS; i++) {
+                targets[i] = sim.spawn("red", 1e9, (i % 25) * .75, 0, (i / 25) * .75);
+            }
+            for (int i = 0; i < CASTERS; i++) {
+                casters[i] = sim.spawn("blue", 1e9, (i % 10) * 1.5 - 3.75, 0, (i / 10) * 1.5);
+                sim.setAttribute(casters[i], "attack", 4);
+            }
+            for (int tick = 0; tick < ticks; tick++) {
+                long start = System.nanoTime();
+                int phase = tick % PERIOD;
+                if (burst ? phase == 0 : phase % (PERIOD / CASTERS) == 0) {
+                    int first = burst ? 0 : phase / (PERIOD / CASTERS);
+                    int end = burst ? CASTERS : first + 1;
+                    for (int i = first; i < end; i++) {
+                        var skill = scenario.skills.get((i + tick / PERIOD) % scenario.skills.size());
+                        var target = skill.selfTarget() ? null : targets[(i / 10) * 50 + (i % 10) * 2];
+                        attempts++;
+                        if (engine.cast(casters[i], target, skill) == CastResult.ACCEPTED) accepted++;
+                    }
+                }
+                engine.tick();
+                samples[tick] = System.nanoTime() - start;
+            }
+            before = State.read(engine);
+        }
+        return new Result(ticks, attempts, accepted, sim.hits().size(), sim.errors().size(),
+                Timing.measure(samples), before, State.read(engine));
+    }
+}
