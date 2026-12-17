@@ -1,0 +1,188 @@
+package dev.tickstage.skill.paper;
+
+import dev.tickstage.skill.core.projectile.Vec3;
+import org.bukkit.Location;
+import org.bukkit.Particle;
+import org.bukkit.Server;
+import org.bukkit.World;
+import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Player;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
+
+/** One main-thread dispatcher per server plugin, shared by lightning and projectile trails. */
+final class PaperEffects {
+    private static final int RANGE = 48;
+    // Normal steps are at most 64 blocks. Allow room for entity heights and camera offsets.
+    private static final int MAX_LENGTH = 80;
+    private final Server server;
+    private final Budget budget;
+    private long sent;
+
+    PaperEffects(Server server, int perViewerPerTick, int totalPerTick) {
+        this.server = server;
+        this.budget = new Budget(perViewerPerTick, totalPerTick);
+    }
+
+    /** Cumulative particle deliveries submitted to Paper, counted per recipient. */
+    long sent() { return sent; }
+
+    /** Cumulative deliveries skipped by budgets, after distance-based sampling. */
+    long skipped() { return budget.skipped(); }
+
+    void lightning(UUID from, UUID target) {
+        if (!budget.enabled()) return;
+        if (!(server.getEntity(from) instanceof LivingEntity source) || !source.isValid() || source.isDead()
+                || !(server.getEntity(target) instanceof LivingEntity victim) || !victim.isValid() || victim.isDead()
+                || source.getWorld() != victim.getWorld()) return;
+        Location start = source.getEyeLocation();
+        Vec3 eye = source instanceof Player ? point(start) : null;
+        if (eye != null) {
+            double yaw = Math.toRadians(start.getYaw());
+            start.add(-Math.cos(yaw) * .36, -.42, -Math.sin(yaw) * .36);
+        }
+        Location end = victim.getLocation().add(0, victim.getHeight() * .6, 0);
+        line(source.getWorld(), point(start), point(end), eye, true);
+    }
+
+    void trail(UUID owner, Vec3 from, Vec3 to) {
+        if (!budget.enabled()) return;
+        var entity = server.getEntity(owner);
+        if (entity == null) return;
+        Vec3 eye = entity instanceof Player player ? point(player.getEyeLocation()) : null;
+        line(entity.getWorld(), from, to, eye, false);
+    }
+
+    private static Vec3 point(Location location) {
+        return new Vec3(location.getX(), location.getY(), location.getZ());
+    }
+
+    /** Clip the visible start against a one-block camera sphere before querying any viewers. */
+    static Vec3 visibleStart(Vec3 from, Vec3 to, Vec3 eye) {
+        Vec3 delta = to.subtract(from);
+        double squared = delta.dot(delta);
+        if (squared > MAX_LENGTH * MAX_LENGTH) return null;
+        if (eye == null || squared == 0) return from;
+        Vec3 offset = from.subtract(eye);
+        double radiusSquared = offset.dot(offset);
+        if (radiusSquared >= 1) return from;
+        // Positive root of |offset + t * delta|² = 1. Short lines keep their final point.
+        double projection = offset.dot(delta);
+        double t = (Math.sqrt(projection * projection + squared * (1 - radiusSquared)) - projection) / squared;
+        return t >= 1 ? to : from.add(delta.multiply(t));
+    }
+
+    private void line(World world, Vec3 from, Vec3 to, Vec3 eye, boolean lightning) {
+        from = visibleStart(from, to, eye);
+        if (from == null) return;
+        Vec3 delta = to.subtract(from);
+        double length = delta.length();
+        int steps = length == 0 ? 0 : lightning
+                ? Math.clamp((int) Math.ceil(length * 4), 2, 64)
+                : Math.clamp((int) Math.ceil(length * 3), 1, 48);
+        Vec3 center = from.add(delta.multiply(.5));
+        var nearby = world.getNearbyPlayers(new Location(world, center.x(), center.y(), center.z()),
+                RANGE + Math.abs(delta.x()) * .5, RANGE + Math.abs(delta.y()) * .5, RANGE + Math.abs(delta.z()) * .5);
+        if (nearby.isEmpty()) return;
+        int tick = server.getCurrentTick();
+        var viewers = new Audience<Player>();
+        for (Player player : nearby) {
+            int stride = stride(from, delta, point(player.getLocation()));
+            if (stride == 0) continue;
+            viewers.add(player, budget.reserve(tick, player.getUniqueId(), steps, stride));
+        }
+        if (viewers.ends.isEmpty()) return;
+
+        for (int i = 0; i <= steps; i++) {
+            var recipients = viewers.at(i, steps);
+            if (recipients.isEmpty()) continue;
+            Vec3 position = i == 0 ? from : i == steps ? to : from.add(delta.multiply((double) i / steps));
+            if (lightning && i > 0 && i < steps) {
+                var rng = ThreadLocalRandom.current();
+                position = position.add(new Vec3(rng.nextDouble(-.16, .16), rng.nextDouble(-.16, .16),
+                        rng.nextDouble(-.16, .16)));
+            }
+            // A selected viewer can be close to one endpoint but beyond vanilla range of the other.
+            world.spawnParticle(Particle.ELECTRIC_SPARK, recipients, null, position.x(), position.y(), position.z(),
+                    1, 0, 0, 0, 0, null, true);
+            sent += recipients.size();
+        }
+    }
+
+    /** Nearest point on the finite segment, not just its midpoint. */
+    static int stride(Vec3 from, Vec3 delta, Vec3 viewer) {
+        Vec3 offset = viewer.subtract(from);
+        double lengthSquared = delta.dot(delta);
+        double t = lengthSquared == 0 ? 0 : Math.clamp(offset.dot(delta) / lengthSquared, 0, 1);
+        Vec3 separation = offset.subtract(delta.multiply(t));
+        double d2 = separation.dot(separation);
+        return d2 <= 16 * 16 ? 1 : d2 <= 32 * 32 ? 2 : d2 <= RANGE * RANGE ? 4 : 0;
+    }
+
+    /** At most four recipient lists per line. Each sample uses one list and one position. */
+    static final class Audience<T> {
+        private final List<T> full = new ArrayList<>();
+        private final List<T> half = new ArrayList<>();
+        private final List<T> quarter = new ArrayList<>();
+        private final List<T> ends = new ArrayList<>();
+
+        void add(T viewer, int stride) {
+            if (stride == 0) return;
+            if (stride == 1) full.add(viewer);
+            if (stride <= 2) half.add(viewer);
+            if (stride <= 4) quarter.add(viewer);
+            ends.add(viewer);
+        }
+
+        List<T> at(int index, int steps) {
+            if (index == 0 || index == steps) return ends;
+            return index % 4 == 0 ? quarter : index % 2 == 0 ? half : full;
+        }
+    }
+
+    static final class Budget {
+        private final int perViewer, total;
+        private final Map<UUID, Integer> spent = new HashMap<>();
+        private int tick, used;
+        private long skipped;
+
+        Budget(int perViewer, int total) {
+            if (perViewer < 0 || total < 0) throw new IllegalArgumentException("粒子预算不能为负数");
+            this.perViewer = perViewer;
+            this.total = total;
+        }
+
+        boolean enabled() { return perViewer > 0 && total > 0; }
+        long skipped() { return skipped; }
+
+        // Reserve a complete line at a viable density, or drop it without drawing a partial path.
+        int reserve(int now, UUID actor, int steps, int stride) {
+            if (tick != now) {
+                spent.clear();
+                used = 0;
+                tick = now;
+            }
+            int previous = spent.getOrDefault(actor, 0);
+            int remaining = Math.min(perViewer - previous, total - used);
+            int requested = 1 + Math.ceilDiv(steps, stride);
+            int count = requested;
+            while (count > remaining && stride <= 4) {
+                stride *= 2;
+                count = stride > 4 ? Math.min(2, steps + 1) : 1 + Math.ceilDiv(steps, stride);
+            }
+            if (count > remaining) {
+                skipped += requested;
+                return 0;
+            }
+            skipped += requested - count;
+            spent.put(actor, previous + count);
+            used += count;
+            return stride;
+        }
+    }
+}

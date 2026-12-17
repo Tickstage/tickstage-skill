@@ -6,7 +6,6 @@ import dev.tickstage.skill.core.projectile.ProjectileWorld;
 import dev.tickstage.skill.core.projectile.Vec3;
 import org.bukkit.FluidCollisionMode;
 import org.bukkit.Location;
-import org.bukkit.Particle;
 import org.bukkit.Server;
 import org.bukkit.World;
 import org.bukkit.entity.Enemy;
@@ -15,7 +14,6 @@ import org.bukkit.entity.Player;
 import org.bukkit.util.BoundingBox;
 import org.bukkit.util.Vector;
 
-import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -25,8 +23,10 @@ final class PaperProjectiles implements ProjectileWorld {
     private static final double EPSILON = 1e-7;
     private final Server server;
     private final PaperCombatWorld combat;
+    private final PaperEffects effects;
 
-    PaperProjectiles(Server server, PaperCombatWorld combat) {
+    PaperProjectiles(Server server, PaperCombatWorld combat, PaperEffects effects) {
+        this.effects = effects;
         this.server = server;
         this.combat = combat;
     }
@@ -130,19 +130,6 @@ final class PaperProjectiles implements ProjectileWorld {
 
     @Override
     public void trail(UUID owner, Vec3 from, Vec3 to) {
-        var entity = server.getEntity(owner);
-        if (entity == null) return;
-        World world = entity.getWorld();
-        Vec3 delta = to.subtract(from);
-        double length = delta.length();
-        var middle = location(world, from.add(delta.multiply(.5)));
-        var viewers = List.copyOf(world.getNearbyPlayers(middle, 48 + length / 2));
-        if (viewers.isEmpty()) return;
-        int count = Math.clamp((int) Math.ceil(length * 3), 1, 48);
-        for (int i = 1; i <= count; i++) {
-            Vec3 point = from.add(delta.multiply((double) i / count));
-            world.spawnParticle(Particle.ELECTRIC_SPARK, viewers, null, point.x(), point.y(), point.z(),
-                    1, 0, 0, 0, 0, null, false);
-        }
+        effects.trail(owner, from, to);
     }
 }

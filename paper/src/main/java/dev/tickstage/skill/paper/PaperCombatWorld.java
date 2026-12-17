@@ -8,7 +8,6 @@ import dev.tickstage.skill.core.combat.DamagePipeline;
 import org.bukkit.FluidCollisionMode;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
-import org.bukkit.Particle;
 import org.bukkit.Server;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.damage.DamageSource;
@@ -18,11 +17,9 @@ import org.bukkit.entity.Entity;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 
-import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.ThreadLocalRandom;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -33,11 +30,13 @@ final class PaperCombatWorld implements CombatWorld {
     }
 
     private final CombatBridge bridge;
+    private final PaperEffects effects;
     private final Server server;
     private final Logger logger;
     private final PaperAreas areas;
 
-    PaperCombatWorld(Server server, Logger logger, CombatBridge bridge) {
+    PaperCombatWorld(Server server, Logger logger, CombatBridge bridge, PaperEffects effects) {
+        this.effects = effects;
         this.bridge = bridge;
         this.server = server;
         this.logger = logger;
@@ -51,7 +50,7 @@ final class PaperCombatWorld implements CombatWorld {
     public PaperAreas areas() { return areas; }
 
     @Override
-    public PaperProjectiles projectileWorld() { return new PaperProjectiles(server, this); }
+    public PaperProjectiles projectileWorld() { return new PaperProjectiles(server, this, effects); }
 
     static LivingEntity aim(LivingEntity caster, double range) {
         Location eye = caster.getEyeLocation();
@@ -176,33 +175,7 @@ final class PaperCombatWorld implements CombatWorld {
 
     @Override
     public void fx(String id, UUID from, UUID target) {
-        if (!id.equals("lightning_arc")) return;
-        var origin = living(from);
-        var victim = living(target);
-        if (origin == null || victim == null || origin.getWorld() != victim.getWorld()) return;
-        Location start = origin.getEyeLocation();
-        if (origin instanceof Player) {
-            // Start below and beside the camera, so close particles do not cover the crosshair.
-            double yaw = Math.toRadians(start.getYaw());
-            start.add(-Math.cos(yaw) * 0.36, -0.42, -Math.sin(yaw) * 0.36);
-        }
-        Location end = victim.getLocation().add(0, victim.getHeight() * 0.6, 0);
-        var world = origin.getWorld();
-        var viewers = List.copyOf(world.getNearbyPlayers(start, 48));
-        if (viewers.isEmpty()) return;
-        int steps = Math.clamp((int) Math.ceil(start.distance(end) * 4), 2, 64);
-        double dx = (end.getX() - start.getX()) / steps;
-        double dy = (end.getY() - start.getY()) / steps;
-        double dz = (end.getZ() - start.getZ()) / steps;
-        var rng = ThreadLocalRandom.current();
-        int first = origin instanceof Player ? Math.min(steps, 4) : 0;
-        for (int i = first; i <= steps; i++) {
-            double jitter = (i == 0 || i == steps) ? 0 : 0.32;
-            double x = start.getX() + i * dx + (rng.nextDouble() - 0.5) * jitter;
-            double y = start.getY() + i * dy + (rng.nextDouble() - 0.5) * jitter;
-            double z = start.getZ() + i * dz + (rng.nextDouble() - 0.5) * jitter;
-            world.spawnParticle(Particle.ELECTRIC_SPARK, viewers, null, x, y, z, 1, 0, 0, 0, 0, null, false);
-        }
+        if (id.equals("lightning_arc")) effects.lightning(from, target);
     }
 
     @Override

@@ -19,3 +19,6 @@ limits:
   casts: 1024
   projectiles: 10000
   zones: 2000
+  # 每刻按粒子实际接收人数计费。任一项为 0 时关闭闪电粒子和投射物拖尾。
+  particles-per-viewer: 256
+  particles-total: 8192

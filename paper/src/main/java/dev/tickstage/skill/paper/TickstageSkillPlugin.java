@@ -41,6 +41,8 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
     private SkillEngine engine;
     private PaperSkillService service;
     private CombatBridge bridge;
+    private PaperEffects effects;
+    private final TickSamples samples = new TickSamples(1200);
     private Set<String> mapped;
     private BukkitTask ticker;
     private Path directory;
@@ -112,7 +114,9 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         var limits = new CombatLimits(getConfig().getInt("limits.casts", CombatLimits.DEFAULT.casts()),
                 getConfig().getInt("limits.projectiles", CombatLimits.DEFAULT.projectiles()),
                 getConfig().getInt("limits.zones", CombatLimits.DEFAULT.zones()));
-        engine = new SkillEngine(new PaperCombatWorld(getServer(), getLogger(), bridge),
+        effects = new PaperEffects(getServer(), getConfig().getInt("limits.particles-per-viewer", 256),
+                getConfig().getInt("limits.particles-total", 8192));
+        engine = new SkillEngine(new PaperCombatWorld(getServer(), getLogger(), bridge, effects),
                 new ResourcePool(resources), limits);
         service = new PaperSkillService(engine, () -> catalog.skills(), getServer()::isPrimaryThread);
         getServer().getServicesManager().register(TickstageSkillApi.class, service, this, ServicePriority.Normal);
@@ -157,7 +161,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         if (args.length == 0) return false;
         String action = args[0].toLowerCase(Locale.ROOT);
-        boolean adminCommand = action.equals("castas") || action.equals("reload");
+        boolean adminCommand = action.equals("castas") || action.equals("reload") || action.equals("performance");
         if (!sender.hasPermission(adminCommand ? ADMIN : USE)) {
             sender.sendMessage("没有执行该命令的权限");
             return true;
@@ -165,6 +169,17 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         switch (action) {
             case "list" -> sender.sendMessage("已加载技能 " + catalog.skills().keySet());
             case "reload" -> reloadSkills(sender);
+            case "performance" -> {
+                var stats = samples.snapshot();
+                sender.sendMessage(String.format(Locale.ROOT,
+                        "引擎推进耗时（最近 %d 刻，毫秒） P50 %.3f  P95 %.3f  P99 %.3f  最大 %.3f",
+                        stats.count(), stats.p50(), stats.p95(), stats.p99(), stats.max()));
+                sender.sendMessage("施法 " + engine.activeCasts() + "  投射物 " + engine.activeProjectiles()
+                        + "  区域 " + engine.activeZones() + "  位移 " + engine.activeMotions()
+                        + "  状态 " + engine.activeStatuses() + "  待调度施法 " + engine.pendingTasks());
+                sender.sendMessage("累计容量拒绝 " + engine.capacityRejections() + "  粒子投递人次 "
+                        + effects.sent() + "  预算跳过 " + effects.skipped());
+            }
             case "resources" -> {
                 if (!(sender instanceof Player player)) return false;
                 for (String key : resources.keySet()) {
@@ -273,7 +288,9 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
                 ready.sender().sendMessage("重载失败，保留原技能。 " + ready.task().exceptionNow().getMessage());
             }
         }
+        long started = System.nanoTime();
         engine.tick();
+        samples.record(System.nanoTime() - started);
     }
 
     @Override
@@ -281,7 +298,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         boolean admin = sender.hasPermission(ADMIN);
         if (!sender.hasPermission(USE)) return List.of();
         var choices = switch (args.length) {
-            case 1 -> admin ? List.of("list", "cast", "release", "interrupt", "resources", "reload", "castas")
+            case 1 -> admin ? List.of("list", "cast", "release", "interrupt", "resources", "reload", "castas", "performance")
                             : List.of("list", "cast", "release", "interrupt", "resources");
             case 2 -> args[0].equalsIgnoreCase("cast") ? catalog.skills().keySet() : List.<String>of();
             case 3 -> admin && args[0].equalsIgnoreCase("castas") ? catalog.skills().keySet() : List.<String>of();
