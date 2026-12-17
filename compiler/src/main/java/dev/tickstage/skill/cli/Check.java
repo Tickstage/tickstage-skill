@@ -1,5 +1,6 @@
 package dev.tickstage.skill.cli;
 
+import dev.tickstage.skill.compiler.ActionCatalog;
 import dev.tickstage.skill.compiler.BindingCompiler;
 import dev.tickstage.skill.compiler.ComboCompiler;
 import dev.tickstage.skill.compiler.DefinitionFiles;
@@ -27,11 +28,11 @@ import static dev.tickstage.skill.compiler.DefinitionFiles.read;
 
 public final class Check {
     private static final String ITEMS = "离线仅校验材料键格式，物品是否已注册由 Paper 在加载时校验。";
-    private static final String USAGE = "java -jar skill-check.jar --pack <技能包目录> [--pack-sha1 <SHA-1>]\n"
+    private static final String USAGE = "java -jar skill-check.jar --pack <技能包目录> [--actions <动作清单.json>] [--pack-sha1 <SHA-1>]\n"
             + "整包模式查找 skills/ 和配套文件，缺失的资源、特效目录按空集合处理。可显式指定配套路径。\n"
             + "java -jar skill-check.jar [--statuses <目录>] [--resources <文件>] "
             + "[--effects <目录> [--pack-sha1 <SHA-1>]] "
-            + "[--fragments <目录>] [--passives <文件>] [--combos <目录>] [--bindings <文件>] <技能.yml...>\n" + ITEMS;
+            + "[--actions <动作清单.json>] [--fragments <目录>] [--passives <文件>] [--combos <目录>] [--bindings <文件>] <技能.yml...>\n" + ITEMS;
 
     private Check() {}
 
@@ -57,7 +58,7 @@ public final class Check {
                             throw new IllegalArgumentException("--pack-sha1 需要 40 位十六进制值");
                         sha1 = args[i];
                     }
-                    case "--pack", "--effects", "--statuses", "--resources", "--passives", "--fragments", "--combos", "--bindings" -> {
+                    case "--pack", "--actions", "--effects", "--statuses", "--resources", "--passives", "--fragments", "--combos", "--bindings" -> {
                         if (++i == args.length || args[i].startsWith("-") || args[i].isBlank())
                             throw new IllegalArgumentException(arg + " 缺少路径");
                         if (options.putIfAbsent(arg, Path.of(args[i])) != null)
@@ -120,6 +121,13 @@ public final class Check {
             } else {
                 checks = effects == null ? null : SkillValidation.effectsOnly(supported);
             }
+            var actions = options.get("--actions");
+            if (actions != null) {
+                var catalog = ActionCatalog.parse(actions.toString(), read(actions));
+                if (checks == null) checks = SkillValidation.effectsOnly(supported);
+                checks = checks.withActions(catalog);
+                out.println("OK actions " + catalog.size() + " " + actions);
+            }
             if (checks != null) {
                 for (var state : states.values()) checks.check(statuses + " " + state.id(), state);
             }
@@ -150,6 +158,8 @@ public final class Check {
                 result = 1;
             }
         }
+        if (!options.containsKey("--actions") && skills.values().stream().anyMatch(s -> !s.extensions().isEmpty()))
+            out.println("未核对扩展动作服务声明。可用 --actions <动作清单.json> 校验 ID 和参数名。");
         var passives = options.get("--passives");
         if (passives != null) {
             try {

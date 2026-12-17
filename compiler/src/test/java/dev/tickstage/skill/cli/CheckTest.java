@@ -28,6 +28,39 @@ class CheckTest {
         return Files.writeString(temp.resolve(file), yaml).toString();
     }
 
+    @Test void actionSnapshotLinksStandaloneSkillsPacksAndUnusedSharedEffects() throws IOException {
+        Files.createDirectory(temp.resolve("skills"));
+        String skill = write("skills/demo.yml", """
+                id: spell
+                release:
+                  - extension: {id: 'demo:mark', args: {power: -2}, options: {element: 'frost'}}
+                """);
+        String snapshot = write("actions.json", """
+                {"actions":[{"id":"demo:mark","args":["power"],"options":["element"]}],"version":1}
+                """);
+        assertEquals(0, run(skill));
+        assertTrue(stdout.toString(StandardCharsets.UTF_8).contains("--actions"));
+        assertEquals(0, run(skill, "--actions", snapshot));
+        assertTrue(stdout.toString(StandardCharsets.UTF_8).contains("OK actions 1"));
+        assertEquals(0, run("--pack", temp.toString(), "--actions", snapshot));
+        assertEquals(2, run("--actions", snapshot, "--actions", snapshot, skill));
+        Files.createDirectory(temp.resolve("fragments"));
+        write("fragments/other.yml", "id: unused\neffects: [{extension: {id: 'missing:effect'}}]");
+        assertEquals(1, run("--pack", temp.toString(), "--actions", snapshot));
+        assertTrue(stderr.toString(StandardCharsets.UTF_8).contains("missing:effect"));
+        write("actions.json", """
+                {"version":1,"actions":[{"id":"demo:mark","args":["value"],"options":["element"]}]}
+                """);
+        assertEquals(1, run("--actions", snapshot, skill));
+        String error = stderr.toString(StandardCharsets.UTF_8);
+        for (String word : java.util.List.of("demo.yml", "demo:mark", "power", "value"))
+            assertTrue(error.contains(word), error);
+        write("actions.json", """
+                {"version":1,"actions":[]}
+                """);
+        assertEquals(1, run("--actions", snapshot, skill));
+    }
+
     @Test void checksAllFilesAfterErrorsAndAllowsUndefinedResourcesByDefault() throws IOException {
         String first = write("错.yml", "id: first\nrelease: [{delay: 0t}]");
         String second = write("second.yaml", "id: second\ncost: {mana: 50}\nrelease: [{resource: {id: rage, add: 2}}]");

@@ -16,10 +16,17 @@ public final class SkillValidation {
     private final Predicate<String> attribute;
     private final Predicate<String> damageType;
     private final Predicate<String> fx;
+    private final ActionCatalog actions;
 
     public SkillValidation(Map<String, ResourceDefinition> resources, Predicate<String> attribute,
                            Predicate<String> damageType, Predicate<String> fx) {
-        this.resources = Map.copyOf(resources);
+        this(Map.copyOf(resources), attribute, damageType, fx, null);
+    }
+
+    private SkillValidation(Map<String, ResourceDefinition> resources, Predicate<String> attribute,
+                            Predicate<String> damageType, Predicate<String> fx, ActionCatalog actions) {
+        this.resources = resources;
+        this.actions = actions;
         this.attribute = attribute;
         this.damageType = damageType;
         this.fx = fx;
@@ -27,14 +34,11 @@ public final class SkillValidation {
 
     /** CLI callers can validate FX in isolation without guessing the server's resource catalog. */
     public static SkillValidation effectsOnly(Predicate<String> fx) {
-        return new SkillValidation(fx);
+        return new SkillValidation(null, key -> true, type -> true, fx, null);
     }
 
-    private SkillValidation(Predicate<String> fx) {
-        this.resources = null;
-        this.attribute = key -> true;
-        this.damageType = type -> true;
-        this.fx = fx;
+    public SkillValidation withActions(ActionCatalog catalog) {
+        return new SkillValidation(resources, attribute, damageType, fx, java.util.Objects.requireNonNull(catalog));
     }
 
     public void check(String source, Skill skill) {
@@ -97,9 +101,12 @@ public final class SkillValidation {
                 case Action.Fx effect -> {
                     if (!fx.test(effect.id())) throw new IllegalArgumentException(source + " 不支持的特效 " + effect.id());
                 }
-                case Action.Extension extension -> extension.args().forEach((key, formula) ->
-                        checkReferences(source + " extension " + extension.id() + ".args." + key,
-                                formula.attributes(), formula.resources()));
+                case Action.Extension extension -> {
+                    if (this.actions != null) this.actions.check(source, extension.signature());
+                    extension.args().forEach((key, formula) ->
+                            checkReferences(source + " extension " + extension.id() + ".args." + key,
+                                    formula.attributes(), formula.resources()));
+                }
                 case Action.Heal heal -> checkReferences(source, heal.amount().attributes(), heal.amount().resources());
                 case Action.Damage damage -> {
                     if (!damageType.test(damage.type()))

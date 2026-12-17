@@ -14,11 +14,12 @@ import java.util.function.Function;
 
 /** Read an explicit definition directory in stable order and report both sides of an ID collision. */
 public final class DefinitionFiles {
+    static final int MAX_BYTES = 4 * 65_536;
     private DefinitionFiles() {}
 
     public static String read(Path path) throws IOException {
         if (!Files.isRegularFile(path)) throw new IOException(path + " 不是可读取的普通文件");
-        if (Files.size(path) > 4L * 65_536) throw new IOException(path + " 文件过大");
+        if (Files.size(path) > MAX_BYTES) throw new IOException(path + " 文件过大");
         try {
             return Files.readString(path);
         } catch (IOException error) {
