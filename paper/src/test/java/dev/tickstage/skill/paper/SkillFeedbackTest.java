@@ -104,7 +104,7 @@ class SkillFeedbackTest {
     @Test void unregisteredManaIsNotReadAndShortCooldownRoundsUp() {
         try (var empty = new SkillEngine(world)) {
             var hud = new SkillFeedback(empty, false, true, (id, text) -> messages.add(plain(text)));
-            hud.show(actor, instant, empty.cast(actor, target, instant));
+            assertTrue(hud.show(actor, instant, empty.cast(actor, target, instant)));
             assertEquals("闪电  冷却 0.2 秒", messages.getLast());
             for (int i = 0; i < 4; i++) {
                 empty.tick();
@@ -127,11 +127,11 @@ class SkillFeedbackTest {
 
     @Test void optOutForgetAndCloseStopUpdatesWithoutClearingSomeoneElsesBar() {
         var disabled = new SkillFeedback(engine, true, false, (id, text) -> fail());
-        disabled.show(actor, charged, CastResult.ACCEPTED);
+        assertFalse(disabled.show(actor, charged, CastResult.ACCEPTED));
         assertEquals(0, disabled.size());
-        feedback.show(actor, charged, CastResult.INVALID_TARGET);
+        assertFalse(feedback.show(actor, charged, CastResult.INVALID_TARGET));
         assertTrue(messages.isEmpty());
-        feedback.show(actor, charged, CastResult.INSUFFICIENT_RESOURCE);
+        assertTrue(feedback.show(actor, charged, CastResult.INSUFFICIENT_RESOURCE));
         assertEquals(List.of("蓄雷枪  资源不足  法力 100"), messages);
         feedback.show(actor, charged, engine.cast(actor, target, charged));
         feedback.forget(actor);
@@ -146,7 +146,7 @@ class SkillFeedbackTest {
 
     @Test void boundedViewerCacheEvictsOldestAndDropsOfflineViewers() {
         var offline = new SkillFeedback(engine, true, true, (id, text) -> false);
-        offline.show(actor, instant, engine.cast(actor, target, instant));
+        assertFalse(offline.show(actor, instant, engine.cast(actor, target, instant)));
         assertEquals(0, offline.size());
         for (int i = 0; i < 520; i++) {
             var id = UUID.randomUUID();
@@ -161,7 +161,7 @@ class SkillFeedbackTest {
         var broken = new SkillFeedback(engine, true, true, (id, text) -> {
             throw new IllegalStateException("test delivery failure");
         });
-        assertDoesNotThrow(() -> broken.show(actor, charged, engine.cast(actor, target, charged)));
+        assertFalse(broken.show(actor, charged, engine.cast(actor, target, charged)));
         assertEquals(0, broken.size());
         advance(20);
         assertEquals(1, releases);

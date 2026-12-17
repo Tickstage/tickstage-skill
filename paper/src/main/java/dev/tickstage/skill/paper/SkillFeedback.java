@@ -45,13 +45,15 @@ final class SkillFeedback {
         this.send = send;
     }
 
-    void show(UUID actor, Skill skill, CastResult result) {
+    /** True when the initial message reached the HUD, including one-shot notices. */
+    boolean show(UUID actor, Skill skill, CastResult result) {
         if (!enabled || (result != CastResult.ACCEPTED && result != CastResult.COOLDOWN
-                && result != CastResult.INSUFFICIENT_RESOURCE)) return;
+                && result != CastResult.INSUFFICIENT_RESOURCE)) return false;
         var notice = new Notice(actor, skill, result);
         viewers.putLast(actor, notice);
         if (viewers.size() > MAX_VIEWERS) viewers.pollFirstEntry();
         update(notice);
+        return notice.last != null;
     }
 
     void tick() {
@@ -102,9 +104,9 @@ final class SkillFeedback {
         }
         if (mana) text = text.append(Component.text("  法力 " + balance.format(engine.balance(actor, "mana")), AQUA));
         if (!text.equals(notice.last) || now - notice.lastSent >= 20) {
+            if (!send.test(actor, text)) return false;
             notice.last = text;
             notice.lastSent = now;
-            if (!send.test(actor, text)) return false;
         }
         return keep;
     }

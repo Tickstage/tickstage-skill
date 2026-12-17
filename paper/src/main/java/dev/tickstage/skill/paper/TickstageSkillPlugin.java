@@ -253,16 +253,16 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
             }
             case "combo" -> {
                 if (!(sender instanceof Player player) || args.length != 2) return false;
-                combo(player, args[1]);
+                combo(player, args[1], false);
             }
             case "cast" -> {
                 if (args.length < 2 || args.length > 3) return false;
-                if (sender instanceof Player player) cast(sender, player, args[1], args.length == 3 ? args[2] : null);
+                if (sender instanceof Player player) cast(sender, player, args[1], args.length == 3 ? args[2] : null, false);
                 else sender.sendMessage("控制台请使用 /tskill castas <施法者> <技能ID> <目标>");
             }
             case "castas" -> {
                 if (args.length < 3 || args.length > 4) return false;
-                cast(sender, resolve(args[1]), args[2], args.length == 4 ? args[3] : null);
+                cast(sender, resolve(args[1]), args[2], args.length == 4 ? args[3] : null, false);
             }
             default -> { return false; }
         }
@@ -270,20 +270,20 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
     }
 
     private boolean activate(Player player, Binding input) {
-        if (input.combo()) return combo(player, input.skill());
-        return cast(player, player, input.skill(), null);
+        if (input.combo()) return combo(player, input.skill(), true);
+        return cast(player, player, input.skill(), null, true);
     }
 
-    private boolean combo(Player player, String id) {
+    private boolean combo(Player player, String id, boolean boundInput) {
         var combo = catalog.combos().get(id);
         if (combo == null) {
             player.sendMessage("未知连招 " + id);
             return false;
         }
-        return combos.trigger(player.getUniqueId(), combo, skill -> cast(player, player, skill, null));
+        return combos.trigger(player.getUniqueId(), combo, skill -> cast(player, player, skill, null, boundInput));
     }
 
-    private boolean cast(CommandSender sender, LivingEntity caster, String id, String targetName) {
+    private boolean cast(CommandSender sender, LivingEntity caster, String id, String targetName, boolean boundInput) {
         Skill skill = catalog.skills().get(id);
         if (skill == null) {
             sender.sendMessage("未知技能 " + id);
@@ -301,7 +301,8 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         }
         UUID actor = caster.getUniqueId();
         var result = engine.cast(actor, target.getUniqueId(), skill);
-        if (sender == caster && caster instanceof Player) feedback.show(actor, skill, result);
+        boolean displayed = sender == caster && caster instanceof Player && feedback.show(actor, skill, result);
+        if (boundInput && displayed) return result == CastResult.ACCEPTED;
         if (result == CastResult.COOLDOWN) {
             sender.sendMessage("冷却剩余 " + engine.cooldownRemaining(actor, id) + " tick");
         } else {
