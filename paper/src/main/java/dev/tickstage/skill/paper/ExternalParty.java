@@ -52,16 +52,27 @@ final class ExternalParty implements PaperParty {
             reentered = true;
             return false;
         }
-        return service.available();
+        try {
+            return service.available();
+        } catch (RuntimeException | LinkageError failure) {
+            warn("服务状态查询失败", failure);
+            return false;
+        }
     }
 
     @Override
     public Predicate<Player> members(Player caster) {
         if (!available()) return NONE;
         var source = caster.getUniqueId();
-        var provider = service.require();
-        long batch = generation;
-        return other -> allied(provider, batch, source, other.getUniqueId());
+        try {
+            // An asynchronous registration change may race the initial availability check.
+            var provider = service.require();
+            long batch = generation;
+            return other -> allied(provider, batch, source, other.getUniqueId());
+        } catch (RuntimeException | LinkageError failure) {
+            warn("获取队伍服务失败", failure);
+            return NONE;
+        }
     }
 
     private boolean allied(SkillPartyProvider provider, long batch, UUID source, UUID other) {

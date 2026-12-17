@@ -36,6 +36,7 @@ class ExternalPartyTest {
         }
     };
     private boolean enabled = true;
+    private BooleanSupplier pluginEnabled = () -> enabled;
     private long now;
     private int scans;
     private ExternalParty party;
@@ -69,7 +70,7 @@ class ExternalPartyTest {
         var plugin = (Plugin) Proxy.newProxyInstance(Plugin.class.getClassLoader(), new Class<?>[]{Plugin.class},
                 (p, method, args) -> switch (method.getName()) {
                     case "getName" -> name;
-                    case "isEnabled" -> enabled;
+                    case "isEnabled" -> pluginEnabled.getAsBoolean();
                     default -> throw new AssertionError(method);
                 });
         registrations.add(new RegisteredServiceProvider<>(SkillPartyProvider.class, provider, ServicePriority.Normal, plugin));
@@ -132,6 +133,21 @@ class ExternalPartyTest {
         assertFalse(party.members(caster).test(other));
         assertEquals(1, original.calls);
         assertEquals(0, foreign.calls);
+    }
+
+    @Test void invalidationBetweenAvailabilityAndBindingNeverEscapesToTheCaller() {
+        var provider = register("Guild", new Provider());
+        create();
+        pluginEnabled = () -> {
+            pluginEnabled = () -> false;
+            return true;
+        };
+        assertFalse(party.members(caster).test(other));
+        pluginEnabled = () -> { throw new IllegalStateException("service disabled"); };
+        assertFalse(party.available());
+        assertFalse(party.members(caster).test(other));
+        assertEquals(1, warnings.size());
+        assertEquals(0, provider.calls);
     }
 
     @Test void staleBatchCannotCallAReplacementOrReuseAnOldProvider() {
