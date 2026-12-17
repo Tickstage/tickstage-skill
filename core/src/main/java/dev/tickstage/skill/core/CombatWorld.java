@@ -2,6 +2,7 @@ package dev.tickstage.skill.core;
 
 import dev.tickstage.skill.core.combat.Attributes;
 import dev.tickstage.skill.core.combat.DamagePipeline;
+import dev.tickstage.skill.core.projectile.Aim;
 import dev.tickstage.skill.core.projectile.ProjectileWorld;
 import dev.tickstage.skill.core.geometry.AreaQuery;
 import dev.tickstage.skill.core.motion.MotionWorld;
@@ -38,6 +39,12 @@ public interface CombatWorld {
 
     /** Optional for test worlds that only implement instantaneous combat. */
     default ProjectileWorld projectileWorld() { return null; }
+
+    /** A host can support directed area attacks even without a flight simulator. */
+    default Optional<Aim> aim(UUID caster) {
+        var projectiles = projectileWorld();
+        return projectiles == null ? Optional.empty() : projectiles.aim(caster);
+    }
 
     /** Invoked only on transitions into and out of movement control. */
     default void movementControlsChanged() {}

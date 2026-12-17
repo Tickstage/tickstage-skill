@@ -71,6 +71,7 @@ interface AreaSelection {
   sight?: boolean;
 }
 
+/** In an aim skill the area must explicitly set at to "caster". */
 export type Area = Shape & AreaSelection & {
   effects: readonly Immediate[];
 };

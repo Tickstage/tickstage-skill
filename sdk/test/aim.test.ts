@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { spreadShot } from "../examples/skills.ts";
+import { spreadShot, windSlash } from "../examples/skills.ts";
 import { at, damage, defineFragment, defineSkill, projectile, repeat, serialize, timeline } from "../src/index.ts";
 
 const shot = { speed: 32, range: 24, onHit: [damage(2)] };
@@ -20,6 +20,17 @@ test("spread shot emits three independent projectiles along the caster's aim", (
   })));
   // @ts-expect-error aim is a scalar selector
   assert.throws(() => defineSkill({ ...spreadShot, target: { type: "aim" } }), /skill target/);
+});
+
+test("wind slash needs no entity lock and emits a single caster-centered sector", () => {
+  assert.deepEqual(JSON.parse(serialize(windSlash)), {
+    id: "wind_slash", name: "风刃斩", target: "aim",
+    cooldown: "2s", recovery: { duration: "5t" },
+    release: [{ area: {
+      shape: "sector", at: "caster", radius: 5, height: 4, angle: 100, limit: 6,
+      effects: [{ fx: "lightning_arc" }, { damage: "2 + caster.attack * 1.5" }],
+    } }],
+  });
 });
 
 test("projectile offsets accept signed fractional degrees and preserve omission", () => {

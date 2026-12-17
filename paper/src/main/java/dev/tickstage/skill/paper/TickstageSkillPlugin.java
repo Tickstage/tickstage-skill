@@ -330,7 +330,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
             return false;
         }
         if (skill.aimTarget() && targetName != null) {
-            sender.sendMessage("此技能按视线方向发射，无需指定目标");
+            sender.sendMessage("此技能按视线方向施放，请省略目标");
             return false;
         }
         LivingEntity target = targetName != null ? resolve(targetName) : switch (skill.target()) {

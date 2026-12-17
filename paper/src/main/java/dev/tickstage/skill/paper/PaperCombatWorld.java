@@ -41,6 +41,7 @@ final class PaperCombatWorld implements CombatWorld {
     private final Server server;
     private final Logger logger;
     private final PaperAreas areas;
+    private final PaperProjectiles projectiles;
     private final boolean enemyCastersTargetPlayers;
 
     PaperCombatWorld(Server server, Logger logger, CombatBridge bridge, PaperEffects effects,
@@ -63,6 +64,7 @@ final class PaperCombatWorld implements CombatWorld {
         this.server = server;
         this.logger = logger;
         areas = new PaperAreas(this, party);
+        projectiles = new PaperProjectiles(this, effects);
     }
 
     @Override
@@ -72,7 +74,7 @@ final class PaperCombatWorld implements CombatWorld {
     public PaperAreas areas() { return areas; }
 
     @Override
-    public PaperProjectiles projectileWorld() { return new PaperProjectiles(this, effects); }
+    public PaperProjectiles projectileWorld() { return projectiles; }
 
     static LivingEntity aim(LivingEntity caster, double range) {
         return aim(caster, range, false);

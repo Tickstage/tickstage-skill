@@ -5,13 +5,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { chainLightning, healingCircle, healingTouch, spreadShot, swordRain } from "../examples/skills.ts";
+import { chainLightning, healingCircle, healingTouch, spreadShot, swordRain, windSlash } from "../examples/skills.ts";
 import {
   area, at, balance, call, chain, comboStep, compare, damage, dash, defineBindings, defineCombo, defineFragment, definePassives,
   defineResources,
   defineSkill, defineStatus, delay, endZone, fx, heal, knockback, not, or, projectile, pull, removeStatus, repeat, resource, serialize,
   serializeBindings, serializeFragment, serializePassives, serializeResources, serializeStatus, stacks, status, timeline, use, when, zone,
-  type Skill,
+  type Shape, type Skill,
 } from "../src/index.ts";
 
 const jar = fileURLToPath(new URL("../../compiler/target/skill-check.jar", import.meta.url));
@@ -277,7 +277,7 @@ test("the Java checker links generated skills, statuses, resources, passives, co
   assert.match(badResource.stderr, /resources\.yml:.*\$\.mana\.initial/);
 });
 
-test("aim accepts free shots and checks pre-impact actions after expansion", t => {
+test("aim accepts free shots and caster-centered areas and checks actions after expansion", t => {
   const dir = mkdtempSync(join(tmpdir(), "skill-aim-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const library = join(dir, "fragments");
@@ -285,6 +285,10 @@ test("aim accepts free shots and checks pre-impact actions after expansion", t =
   const shot = { speed: 32, range: 24, onHit: [fx("impact", "target"), damage(3), knockback(1)] };
   const angled = projectile({ ...shot, yaw: -180, pitch: 90, turnRate: 0 });
   writeFileSync(join(library, "angled.yml"), serializeFragment({ id: "angled", effects: [angled] }));
+  const centered = area({ radius: 2, at: "caster", effects: [damage(1)] });
+  const locked = area({ radius: 2, at: "target", effects: [damage(1)] });
+  writeFileSync(join(library, "centered.yml"), serializeFragment({ id: "centered", effects: [centered] }));
+  writeFileSync(join(library, "locked.yml"), serializeFragment({ id: "locked", effects: [locked] }));
   const check = (...skills: Skill[]) => {
     const paths = skills.map(skill => {
       const path = join(dir, skill.id + ".yml");
@@ -295,8 +299,28 @@ test("aim accepts free shots and checks pre-impact actions after expansion", t =
     if (run.error) throw run.error;
     return run;
   };
+  const shapes: Shape[] = [
+    { shape: "sphere", radius: 5 },
+    { shape: "cylinder", radius: 5, height: 4 },
+    { shape: "box", width: 4, height: 3, depth: 6 },
+    { shape: "sector", radius: 5, height: 4, angle: 100 },
+    { shape: "cone", length: 6, radius: 3 },
+    { shape: "capsule", length: 6, radius: 2 },
+  ];
+  const aimedAreas = shapes.flatMap(shape =>
+    (["enemies", "allies", "party"] as const).map((target): Skill => ({
+      id: "aim_" + shape.shape + "_" + target, target: "aim",
+      release: [area({
+        ...shape, at: "caster", target,
+        effects: target === "enemies"
+          ? [fx("impact", "target"), damage(3, { onDamage: [knockback(1)] })]
+          : [fx("glow", "target"), heal(3, "target")],
+      })],
+    })));
   const valid = check(
-    spreadShot,
+    spreadShot, windSlash, ...aimedAreas,
+    { id: "aim_timeline", target: "aim", release: [timeline(at("1t", use("centered")))] },
+    { id: "aim_mixed", target: "aim", release: [centered, angled] },
     { id: "volley", target: "aim", cast: { duration: "4t", fx: { id: "warmup", at: "caster" } },
       release: [fx("charge", "origin"), delay("2t"), repeat(2, "1t", [use("angled")]),
         timeline(at("1t", fx("launch", "caster"), projectile({ ...shot, yaw: 180, pitch: -90 })))] },
@@ -304,7 +328,8 @@ test("aim accepts free shots and checks pre-impact actions after expansion", t =
     { id: "tracked", release: [projectile({ ...shot, yaw: 0, pitch: 0, turnRate: 4 })] },
   );
   assert.equal(valid.status, 0, valid.stderr);
-  for (const name of ["spread_shot", "volley", "repeated", "tracked"])
+  for (const name of ["spread_shot", "wind_slash", "aim_timeline", "aim_mixed", "volley", "repeated", "tracked",
+    ...aimedAreas.map(skill => skill.id)])
     assert.ok(valid.stdout.includes("OK " + name + " "), valid.stdout);
 
   const invalid: Skill[] = [
@@ -319,7 +344,11 @@ test("aim accepts free shots and checks pre-impact actions after expansion", t =
     { id: "cast_target", target: "aim", cast: { duration: "1t", fx: { id: "spark", at: "target" } }, release: [angled] },
     { id: "direct_damage", target: "aim", release: [damage(1), angled] },
     { id: "repeat_heal", target: "aim", release: [repeat(2, "1t", [heal(1), angled])] },
-    { id: "area", target: "aim", release: [timeline(at("1t", area({ radius: 1, effects: [damage(1)] }), angled))] },
+    { id: "implicit_center", target: "aim", release: [area({ radius: 1, effects: [damage(1)] })] },
+    { id: "target_center", target: "aim", release: [locked] },
+    { id: "mixed_center", target: "aim", release: [timeline(at("1t", area({ radius: 1, effects: [damage(1)] }), angled))] },
+    { id: "shared_center", target: "aim", release: [centered, use("locked")] },
+    { id: "unsafe_party", target: "aim", release: [area({ at: "caster", radius: 2, target: "party", effects: [damage(1)] })] },
   ];
   const rejected = check(...invalid);
   assert.equal(rejected.status, 1);

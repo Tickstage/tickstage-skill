@@ -84,7 +84,7 @@ public record Skill(String id, String name, double range, Preparation preparatio
         if (target == Target.AIM) {
             if (preparation.fx() != null && preparation.fx().at() == Action.Fx.Anchor.TARGET)
                 throw new IllegalArgumentException("Aimed preparation FX requires caster or origin");
-            if (!checkAim(release)) throw new IllegalArgumentException("An aimed skill must launch a projectile");
+            if (!checkAim(release)) throw new IllegalArgumentException("An aimed skill must launch a projectile or select an area");
         }
         if (target == Target.ENEMY) checkOffsets(release);
         if (target == Target.SELF) checkSelf(release);
@@ -116,11 +116,15 @@ public record Skill(String id, String name, double range, Preparation preparatio
                 }
                 case Action.Delay ignored -> {}
                 case Action.Repeat repeat -> fired |= checkAim(repeat.effects());
+                case Action.Area area -> {
+                    if (!area.atCaster()) throw new IllegalArgumentException("Aimed areas require at: caster");
+                    fired = true;
+                }
                 case Action.Fx fx -> {
                     if (fx.at() == Action.Fx.Anchor.TARGET)
                         throw new IllegalArgumentException("Aimed FX requires caster or origin before impact");
                 }
-                default -> throw new IllegalArgumentException("Aimed skills only support projectile, delay, repeat and caster FX before impact");
+                default -> throw new IllegalArgumentException("Aimed skills only support projectile, area, delay, repeat and caster FX before impact");
             }
         }
         return fired;

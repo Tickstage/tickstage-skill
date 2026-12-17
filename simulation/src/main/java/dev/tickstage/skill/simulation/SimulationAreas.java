@@ -2,6 +2,8 @@ package dev.tickstage.skill.simulation;
 
 import dev.tickstage.skill.core.geometry.AreaQuery;
 import dev.tickstage.skill.core.geometry.AreaShape;
+import dev.tickstage.skill.core.geometry.AreaTarget;
+import dev.tickstage.skill.core.projectile.Aim;
 import dev.tickstage.skill.core.projectile.Vec3;
 
 import java.util.List;
@@ -34,7 +36,18 @@ public final class SimulationAreas implements AreaQuery {
                               boolean sight, boolean allies, boolean includeSelf) {
         if (!simulation.active(caster) || !simulation.active(center) || !simulation.active(aim)) return List.of();
         Vec3 direction = simulation.point(aim).subtract(simulation.point(caster));
-        Vec3 origin = simulation.point(center);
+        return select(caster, simulation.point(center), direction, shape, limit, sight, allies, includeSelf);
+    }
+
+    @Override
+    public List<UUID> aimed(UUID caster, Aim aim, AreaShape shape, int limit, boolean sight, AreaTarget target) {
+        if (!simulation.active(caster)) return List.of();
+        return select(caster, aim.origin(), aim.direction(), shape, limit, sight,
+                target != AreaTarget.ENEMIES, target == AreaTarget.PARTY);
+    }
+
+    private List<UUID> select(UUID caster, Vec3 origin, Vec3 direction, AreaShape shape, int limit,
+                              boolean sight, boolean allies, boolean includeSelf) {
         var nearest = new Nearest(origin, direction, shape, limit,
                 sight && simulation.projectileWorld().hasObstacles() ? simulation.projectileWorld()::clearLine : null);
         var bounds = shape.bounds(origin, direction);

@@ -2,7 +2,9 @@ package dev.tickstage.skill.paper;
 
 import dev.tickstage.skill.core.geometry.AreaQuery;
 import dev.tickstage.skill.core.geometry.AreaShape;
+import dev.tickstage.skill.core.geometry.AreaTarget;
 import dev.tickstage.skill.core.projectile.Aabb;
+import dev.tickstage.skill.core.projectile.Aim;
 import dev.tickstage.skill.core.projectile.Vec3;
 import org.bukkit.FluidCollisionMode;
 import org.bukkit.Location;
@@ -31,13 +33,20 @@ final class PaperAreas implements AreaQuery {
 
     @Override
     public List<UUID> enemies(UUID caster, UUID center, UUID aim, AreaShape shape, int limit, boolean sight) {
-        return select(caster, center, aim, shape, limit, sight, false, false);
+        return select(caster, center, aim, shape, limit, sight, AreaTarget.ENEMIES);
     }
 
     @Override
     public List<UUID> allies(UUID caster, UUID center, UUID aim, AreaShape shape, int limit, boolean sight,
                              boolean includeSelf) {
-        return select(caster, center, aim, shape, limit, sight, true, includeSelf);
+        return select(caster, center, aim, shape, limit, sight, includeSelf ? AreaTarget.PARTY : AreaTarget.ALLIES);
+    }
+
+    @Override
+    public List<UUID> aimed(UUID caster, Aim aim, AreaShape shape, int limit, boolean sight, AreaTarget target) {
+        var source = combat.living(caster);
+        if (source == null) return List.of();
+        return select(source, aim.origin(), aim.direction(), shape, limit, sight, target);
     }
 
     @Override
@@ -49,16 +58,21 @@ final class PaperAreas implements AreaQuery {
     }
 
     private List<UUID> select(UUID caster, UUID center, UUID aim, AreaShape shape, int limit, boolean sight,
-                              boolean friendly, boolean includeSelf) {
+                              AreaTarget recipients) {
         var source = combat.living(caster);
-        if (friendly && (!PaperParty.eligible(source) || !party.available())) return List.of();
         var anchor = center.equals(caster) ? source : combat.living(center);
         var target = aim.equals(caster) ? source : aim.equals(center) ? anchor : combat.living(aim);
         if (source == null || anchor == null || target == null) return List.of();
         World world = source.getWorld();
         if (world != anchor.getWorld() || world != target.getWorld()) return List.of();
-        Vec3 origin = point(anchor);
-        Vec3 direction = point(target).subtract(point(source));
+        return select(source, point(anchor), point(target).subtract(point(source)), shape, limit, sight, recipients);
+    }
+
+    private List<UUID> select(LivingEntity source, Vec3 origin, Vec3 direction, AreaShape shape, int limit,
+                              boolean sight, AreaTarget recipients) {
+        boolean friendly = recipients != AreaTarget.ENEMIES;
+        if (friendly && (!PaperParty.eligible(source) || !party.available())) return List.of();
+        World world = source.getWorld();
         var nearest = new Nearest(origin, direction, shape, limit,
                 sight ? (from, to) -> clearLine(world, from, to) : null);
         Aabb box = shape.bounds(origin, direction);
@@ -70,7 +84,7 @@ final class PaperAreas implements AreaQuery {
         var members = friendly ? party.members((Player) source) : null;
         for (var entity : world.getNearbyEntities(bounds, filter)) {
             var candidate = (LivingEntity) entity;
-            boolean allowed = friendly ? PaperParty.allows(source, candidate, members, includeSelf)
+            boolean allowed = friendly ? PaperParty.allows(source, candidate, members, recipients == AreaTarget.PARTY)
                     : PaperTargets.allowed(source, candidate);
             if (allowed) nearest.offer(candidate.getUniqueId(), point(candidate));
         }

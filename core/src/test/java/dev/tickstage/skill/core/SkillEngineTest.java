@@ -6,6 +6,8 @@ import dev.tickstage.skill.core.geometry.AreaQuery;
 import dev.tickstage.skill.core.geometry.AreaTarget;
 import dev.tickstage.skill.core.resource.ResourcePool;
 import dev.tickstage.skill.core.resource.ResourceDefinition;
+import dev.tickstage.skill.core.projectile.Aim;
+import dev.tickstage.skill.core.projectile.Vec3;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -399,13 +401,43 @@ class SkillEngineTest {
         }
     }
 
+    @Test void anAreaOnlyHostCanFireAnAimedSweepWithoutAPhysicsBackend() {
+        var sweep = new Action.Area(new AreaShape.Sector(4, 3, 90), true, 4, true, List.of(HIT));
+        var skill = new Skill("sweep", "Sweep", 4, new Skill.Preparation(1, true, null, null),
+                5, List.of(sweep, sweep), Map.of(), Skill.Target.AIM, 1, 1);
+        assertEquals(INVALID_TARGET, engine.cast(A, null, skill));
+        world.canAim = true;
+        assertEquals(ACCEPTED, engine.cast(A, null, skill));
+        world.canAim = false;
+        engine.tick();
+        assertEquals(0, engine.cooldownRemaining(A, "sweep"));
+        assertEquals(0, world.hits.size());
+        world.canAim = true;
+        int before = world.aimReads;
+        assertEquals(ACCEPTED, engine.cast(A, null, skill));
+        engine.tick();
+        assertEquals(2, world.aimReads - before);
+        assertEquals(2, world.hits.size());
+        idle();
+    }
+
     private final class World implements CombatWorld {
+        int aimReads;
+        boolean canAim;
+        @Override public Optional<Aim> aim(UUID actor) {
+            aimReads++;
+            return canAim ? Optional.of(new Aim(new Vec3(0, 0, 0), new Vec3(1, 0, 0))) : Optional.empty();
+        }
+
         boolean partyAvailable;
         @Override public AreaQuery areas() {
             return new AreaQuery() {
                 public List<UUID> enemies(UUID caster, UUID center, UUID aim,
                         AreaShape shape, int limit, boolean sight) {
                     return List.of();
+                }
+                public List<UUID> aimed(UUID caster, Aim aim, AreaShape shape, int limit, boolean sight, AreaTarget target) {
+                    return List.of(B);
                 }
                 public boolean allied(UUID caster, UUID target) { return partyAvailable; }
             };

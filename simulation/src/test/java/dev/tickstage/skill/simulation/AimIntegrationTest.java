@@ -61,6 +61,62 @@ class AimIntegrationTest {
         assertEquals(1, sim.hits().size());
     }
 
+    @Test void twoDirectedSweepsSampleNewFacingAndIgnoreBlockedEnemies() {
+        var sweep = compiler.compile("arc", """
+                id: arc
+                target: aim
+                fragments:
+                  slash:
+                    - area:
+                        at: caster
+                        shape: sector
+                        radius: 5
+                        height: 3
+                        angle: 90
+                        effects: [{damage: 3}]
+                release: [{call: slash}, {delay: 2t}, {call: slash}]
+                """);
+        var blocked = sim.spawn("red", 20, 3, 0, 0);
+        var front = sim.spawn("red", 20, 3, 0, 2);
+        var rear = sim.spawn("red", 20, -2, 0, 0);
+        var ally = sim.spawn("a", 20, 2, 0, 1);
+        sim.projectileWorld().addObstacle(new Aabb(new Vec3(1, -1, -.1), new Vec3(1.1, 1, .1)));
+        assertEquals(ACCEPTED, sim.engine().cast(caster, null, sweep));
+        assertEquals(17, sim.health(front));
+        assertEquals(20, sim.health(rear));
+        sim.face(caster, -1, 0, 0);
+        sim.advance(2);
+        assertEquals(17, sim.health(rear));
+        assertEquals(20, sim.health(ally));
+        assertEquals(20, sim.health(blocked));
+        assertEquals(0, sim.engine().activeProjectiles());
+        assertTrue(sim.errors().isEmpty());
+    }
+
+    @Test void verticalConeCanHealTeammatesWithoutSelectingOpponents() {
+        var skill = compiler.compile("beam", """
+                id: beam
+                target: aim
+                release:
+                  - area:
+                      shape: cone
+                      length: 6
+                      radius: 2
+                      at: caster
+                      target: allies
+                      effects: [{heal: {target: target, amount: 5}}]
+                """);
+        var above = sim.spawn("a", 20, 5, 0, 4, 0);
+        var below = sim.spawn("a", 20, 5, 0, -4, 0);
+        var opponent = sim.spawn("red", 20, 5, 0, 3, 0);
+        sim.face(caster, 0, 1, 0);
+        assertEquals(ACCEPTED, sim.engine().cast(caster, null, skill));
+        assertEquals(10, sim.health(above));
+        assertEquals(5, sim.health(below));
+        assertEquals(5, sim.health(opponent));
+        assertTrue(sim.errors().isEmpty());
+    }
+
     @Test void chargeUsesReleasePoseAndEachLaterBurstTakesAFreshSnapshot() {
         var skill = compiler.compile("volley", """
                 id: volley

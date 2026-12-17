@@ -66,3 +66,15 @@ export const spreadShot = defineSkill({
     onHit: [damage("3 + caster.attack * 0.5", "physical")],
   })),
 });
+
+/** Sweep from the caster along the current view without locking on to an entity. */
+export const windSlash = defineSkill({
+  id: "wind_slash", name: "风刃斩", target: "aim",
+  cooldown: "2s", recovery: { duration: "5t" },
+  release: [
+    area({
+      shape: "sector", at: "caster", radius: 5, height: 4, angle: 100, limit: 6,
+      effects: [fx("lightning_arc"), damage("2 + caster.attack * 1.5")],
+    }),
+  ],
+});

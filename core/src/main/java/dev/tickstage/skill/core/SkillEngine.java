@@ -157,12 +157,16 @@ public final class SkillEngine implements AutoCloseable {
             target = caster;
         }
         if (skill.aimTarget()) {
-            if (target != null || space == null) return CastResult.INVALID_TARGET;
+            if (target != null) return CastResult.INVALID_TARGET;
         } else if (target == null || skill.allyTarget() && caster.equals(target)) return CastResult.INVALID_TARGET;
         if (cooldownRemaining(caster, skill.id()) > 0) return CastResult.COOLDOWN;
         if (recoveryRemaining(caster) > 0) return CastResult.RECOVERING;
         var claim = reservations.acquire(skill, active.size(), activeProjectiles(), activeZones());
         if (claim == null) return CastResult.CAPACITY;
+        if (claim.needsFlights() && flights == null) {
+            claim.release();
+            return CastResult.COMBAT_UNAVAILABLE;
+        }
         Cast cast = new Cast(caster, target, skill, claim, level);
         active.put(caster, cast);
         dispatching = true;
@@ -497,7 +501,7 @@ public final class SkillEngine implements AutoCloseable {
         }
 
         boolean captureAim() {
-            aim = space.aim(caster).orElse(null);
+            aim = world.aim(caster).orElse(null);
             return aim != null && running();
         }
 
@@ -524,8 +528,10 @@ public final class SkillEngine implements AutoCloseable {
                     }
                     case Action.Area area -> {
                         UUID center = area.atCaster() ? caster : target;
-                        var targets = area.target().select(world.areas(), caster, center, target,
-                                area.shape(), area.limit(), area.sight());
+                        var targets = aim == null
+                                ? area.target().select(world.areas(), caster, center, target,
+                                        area.shape(), area.limit(), area.sight())
+                                : world.areas().aimed(caster, aim, area.shape(), area.limit(), area.sight(), area.target());
                         for (var victim : targets) {
                             if (!alive(caster)) return;
                             if (!alive(victim)) continue;

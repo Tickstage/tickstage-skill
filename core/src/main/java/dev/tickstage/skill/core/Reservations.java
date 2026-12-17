@@ -50,6 +50,8 @@ final class Reservations {
             this.areas = areas;
         }
 
+        boolean needsFlights() { return shots > 0; }
+
         void launch() {
             if (shots == 0) throw new IllegalStateException("Unreserved projectile");
             shots--;

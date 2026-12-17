@@ -6,6 +6,7 @@
 # - {trigger: right_click, material: TRIDENT, skill: charged_lance, cancel: true}
 # - {trigger: left_click, material: TRIDENT, action: release, cancel: true}
 # - {trigger: swap_hand, material: TRIDENT, action: interrupt, cancel: true}
+# - {trigger: right_click, material: IRON_SWORD, skill: wind_slash, cancel: true}
 # - {trigger: right_click, material: BOW, skill: spread_shot, cancel: true}
 # - {trigger: swap_hand, material: SHIELD, skill: mirror_guard, cancel: true}
 # - {trigger: right_click, material: BLAZE_ROD, skill: chain_lightning, cancel: false}

@@ -1,5 +1,6 @@
 package dev.tickstage.skill.core.geometry;
 
+import dev.tickstage.skill.core.projectile.Aim;
 import dev.tickstage.skill.core.projectile.Vec3;
 
 import java.util.Comparator;
@@ -13,6 +14,11 @@ import java.util.function.BiPredicate;
 public interface AreaQuery {
     /** Direction is caster to aim, even if the volume and line of sight start at aim. */
     List<UUID> enemies(UUID caster, UUID center, UUID aim, AreaShape shape, int limit, boolean sight);
+
+    /** Use the same sampled pose for the volume and its sight rays. No entity is required at the aim point. */
+    default List<UUID> aimed(UUID caster, Aim aim, AreaShape shape, int limit, boolean sight, AreaTarget target) {
+        throw new UnsupportedOperationException("Missing directed area queries");
+    }
 
     /** Existing hosts have no implicit allies. A host supporting parties must also implement allied(). */
     default List<UUID> allies(UUID caster, UUID center, UUID aim, AreaShape shape, int limit, boolean sight,
