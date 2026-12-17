@@ -1,25 +1,32 @@
 package dev.tickstage.skill.cli;
 
+import dev.tickstage.skill.compiler.BindingCompiler;
+import dev.tickstage.skill.compiler.ComboCompiler;
+import dev.tickstage.skill.compiler.DefinitionFiles;
 import dev.tickstage.skill.compiler.PassiveCompiler;
 import dev.tickstage.skill.compiler.ResourceCompiler;
 import dev.tickstage.skill.compiler.SkillCompiler;
 import dev.tickstage.skill.compiler.StatusCompiler;
 import dev.tickstage.skill.compiler.SkillValidation;
 import dev.tickstage.skill.core.Skill;
+import dev.tickstage.skill.core.combo.Combo;
 import dev.tickstage.skill.core.resource.ResourceDefinition;
 import dev.tickstage.skill.core.status.StatusDefinition;
 
 import java.io.IOException;
 import java.io.PrintStream;
-import java.io.UncheckedIOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
+
+import static dev.tickstage.skill.compiler.DefinitionFiles.read;
 
 public final class Check {
-    private static final String USAGE = "java -jar skill-check.jar [--statuses <目录>] [--resources <文件>] [--passives <文件>] <技能.yml...>";
+    private static final String ITEMS = "离线仅校验材料键格式，物品是否已注册由 Paper 在加载时校验。";
+    private static final String USAGE = "java -jar skill-check.jar [--statuses <目录>] [--resources <文件>] "
+            + "[--passives <文件>] [--combos <目录>] [--bindings <文件>] <技能.yml...>\n" + ITEMS;
 
     private Check() {}
 
@@ -38,7 +45,7 @@ public final class Check {
                         out.println(USAGE);
                         return 0;
                     }
-                    case "--statuses", "--resources", "--passives" -> {
+                    case "--statuses", "--resources", "--passives", "--combos", "--bindings" -> {
                         if (++i == args.length || args[i].startsWith("-") || args[i].isBlank())
                             throw new IllegalArgumentException(arg + " 缺少路径");
                         if (options.putIfAbsent(arg, Path.of(args[i])) != null)
@@ -60,10 +67,12 @@ public final class Check {
         SkillCompiler compiler;
         Map<String, ResourceDefinition> definitions;
         try {
-            compiler = new SkillCompiler(loadStatuses(options.get("--statuses")));
+            var statuses = options.get("--statuses");
+            compiler = statuses == null ? new SkillCompiler() : new SkillCompiler(DefinitionFiles.load(
+                    statuses, "状态", new StatusCompiler()::compile, StatusDefinition::id));
             var resources = options.get("--resources");
             definitions = resources == null ? null : new ResourceCompiler().compile(resources.toString(), read(resources));
-        } catch (IllegalArgumentException | IOException | UncheckedIOException error) {
+        } catch (IllegalArgumentException | IOException error) {
             err.println(error.getMessage());
             return 1;
         }
@@ -96,32 +105,26 @@ public final class Check {
                 result = 1;
             }
         }
-        return result;
-    }
-
-    private static String read(Path path) throws IOException {
-        if (!Files.isRegularFile(path)) throw new IOException(path + " 不是可读取的普通文件");
-        if (Files.size(path) > 4L * 65_536) throw new IOException(path + " 文件过大");
+        var combos = options.get("--combos");
+        var bindings = options.get("--bindings");
         try {
-            return Files.readString(path);
-        } catch (IOException error) {
-            throw new IOException(path + " 读取失败 " + error.getMessage(), error);
-        }
-    }
-
-    private static Map<String, StatusDefinition> loadStatuses(Path directory) throws IOException {
-        if (directory == null) return Map.of();
-        var statuses = new HashMap<String, StatusDefinition>();
-        var compiler = new StatusCompiler();
-        try (var entries = Files.list(directory)) {
-            for (var file : entries.filter(Files::isRegularFile).sorted().toList()) {
-                String name = file.getFileName().toString();
-                if (!name.endsWith(".yml") && !name.endsWith(".yaml")) continue;
-                var status = compiler.compile(file.toString(), read(file));
-                if (statuses.putIfAbsent(status.id(), status) != null)
-                    throw new IllegalArgumentException(file + " 重复的状态 ID " + status.id());
+            Set<String> comboIds = Set.of();
+            if (combos != null) {
+                var comboCompiler = new ComboCompiler();
+                comboIds = DefinitionFiles.load(combos, "连招",
+                        (source, yaml) -> comboCompiler.compile(source, yaml, skills.keySet()), Combo::id).keySet();
+                out.println("OK combos " + comboIds.size() + " " + combos);
             }
+            if (bindings != null) {
+                var inputs = new BindingCompiler().compileOffline(bindings.toString(), read(bindings),
+                        skills.keySet(), comboIds);
+                out.println("OK bindings " + inputs.size() + " " + bindings);
+                out.println(ITEMS);
+            }
+        } catch (IllegalArgumentException | IOException error) {
+            err.println(error.getMessage());
+            result = 1;
         }
-        return statuses;
+        return result;
     }
 }

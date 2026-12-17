@@ -7,9 +7,13 @@ import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
+import java.util.regex.Pattern;
 
 /** Compiles controls independently from skill definitions and the server API. */
 public final class BindingCompiler {
+    private static final Pattern MATERIAL = Pattern.compile("[A-Za-z][A-Za-z0-9_]*");
+
     public enum Trigger { RIGHT_CLICK, LEFT_CLICK, SNEAK_RIGHT_CLICK, SNEAK_LEFT_CLICK, SWAP_HAND }
     public record Input(Trigger trigger, String material) {}
     /** The skill accessor holds the referenced id for both skill and combo bindings. */
@@ -23,6 +27,16 @@ public final class BindingCompiler {
 
     public Map<Input, Binding> compile(String source, String yaml, Set<String> skills, Set<String> materials,
                                        Set<String> combos) {
+        return compile(source, yaml, skills, materials::contains, combos);
+    }
+
+    /** Offline checks validate material names syntactically. Paper supplies the actual item registry. */
+    public Map<Input, Binding> compileOffline(String source, String yaml, Set<String> skills, Set<String> combos) {
+        return compile(source, yaml, skills, ignored -> true, combos);
+    }
+
+    private Map<Input, Binding> compile(String source, String yaml, Set<String> skills, Predicate<String> materialExists,
+                                        Set<String> combos) {
         var root = YamlValue.parse(source, yaml);
         if (root.node() instanceof SequenceNode list && Tag.SEQ.equals(list.getTag()) && list.getValue().isEmpty())
             return Map.of();
@@ -40,8 +54,11 @@ public final class BindingCompiler {
                 default -> throw trigger.error("unknown input trigger");
             };
             var item = fields.require("material");
-            String material = item.string().toUpperCase(Locale.ROOT);
-            if (!materials.contains(material)) throw item.error("unknown item material: " + material);
+            String raw = item.string();
+            if (!MATERIAL.matcher(raw).matches() || raw.endsWith("_") || raw.contains("__"))
+                throw item.error("invalid item material name: " + raw);
+            String material = raw.toUpperCase(Locale.ROOT);
+            if (!materialExists.test(material)) throw item.error("unknown item material: " + material);
             boolean combo = fields.get("combo") != null;
             if (combo == (fields.get("skill") != null))
                 throw entry.error("expected exactly one of skill or combo");

@@ -85,4 +85,20 @@ class BindingCompilerTest {
                     assertTrue(error.getMessage().contains(reason), error.getMessage());
                 });
     }
+
+    @Test void offlineChecksSyntaxButPaperStillRejectsMissingItems() {
+        var compiler = new BindingCompiler();
+        String template = "- {trigger: right_click, material: '%s', skill: arc}";
+        String future = template.formatted("future_item_2");
+        var result = compiler.compileOffline("bindings.yml", future, Set.of("arc"), Set.of());
+        assertTrue(result.containsKey(new Input(Trigger.RIGHT_CLICK, "FUTURE_ITEM_2")));
+        assertThrows(IllegalArgumentException.class, () -> compile(future));
+        for (var item : new String[]{"bad-key", "bad key", "minecraft:stick", "_prefix", "0x", "bad__key", "tail_", "ß"}) {
+            var error = assertThrows(IllegalArgumentException.class, () -> compiler.compileOffline(
+                    "bindings.yml", template.formatted(item), Set.of("arc"), Set.of()));
+            assertTrue(error.getMessage().contains("$[0].material"), error.getMessage());
+        }
+        assertThrows(IllegalArgumentException.class, () -> compiler.compileOffline("bindings.yml",
+                future + "\n" + template.formatted("FUTURE_ITEM_2"), Set.of("arc"), Set.of()));
+    }
 }

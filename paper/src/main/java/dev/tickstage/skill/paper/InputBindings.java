@@ -4,10 +4,10 @@ import dev.tickstage.skill.compiler.BindingCompiler;
 import dev.tickstage.skill.compiler.BindingCompiler.Binding;
 import dev.tickstage.skill.compiler.BindingCompiler.Input;
 import dev.tickstage.skill.compiler.BindingCompiler.Trigger;
+import dev.tickstage.skill.compiler.DefinitionFiles;
 import org.bukkit.Material;
 
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashSet;
 import java.util.Map;
@@ -35,8 +35,7 @@ final class InputBindings {
     }
 
     static InputBindings load(Path file, Set<String> skillIds, Set<String> items, Set<String> combos) throws IOException {
-        if (Files.size(file) > 4L * 65_536) throw new IllegalArgumentException(file + " 文件过大");
-        return new InputBindings(new BindingCompiler().compile(file.toString(), Files.readString(file), skillIds, items, combos));
+        return new InputBindings(new BindingCompiler().compile(file.toString(), DefinitionFiles.read(file), skillIds, items, combos));
     }
 
     int size() { return bindings.size(); }

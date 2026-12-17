@@ -117,4 +117,66 @@ class CheckTest {
         assertEquals(2, run("--resources", "--statuses", "dir", "file.yml"));
         assertEquals(2, run("--resources", "a", "--resources", "b", "file.yml"));
     }
+
+    @Test void checksCombosAndBindingsInDependencyOrderAndExplainsRegistryLimit() throws IOException {
+        var skill = write("slash.yml", "id: slash\nrelease: [{damage: 2}]");
+        var directory = Files.createDirectory(temp.resolve("combos")).toString();
+        write("combos/ignored.txt", "garbage");
+        write("combos/arc.yaml", "id: blade:arc\nsteps: [{skill: slash}, {skill: slash, window: 0.5s}]");
+        var bindings = write("bindings.yml", """
+                - {trigger: right_click, material: stick, skill: slash}
+                - {trigger: swap_hand, material: FUTURE_ITEM_2, combo: blade:arc}
+                """);
+        assertEquals(0, run("--bindings", bindings, skill, "--combos", directory));
+        String output = stdout.toString(StandardCharsets.UTF_8);
+        assertTrue(output.contains("OK combos 1 " + directory));
+        assertTrue(output.contains("OK bindings 2 " + bindings));
+        assertTrue(output.contains("材料键格式"));
+        assertTrue(output.contains("Paper"));
+        assertEquals(1, run(skill, "--bindings", bindings));
+        assertTrue(stderr.toString(StandardCharsets.UTF_8).contains("$[1].combo: unknown combo: blade:arc"));
+        write("bindings.yml", "[{trigger: swap_hand, material: STICK, skill: absent}]");
+        assertEquals(1, run(skill, "--bindings", bindings));
+        assertTrue(stderr.toString(StandardCharsets.UTF_8).contains("$[0].skill: unknown skill: absent"));
+        write("bindings.yml", "[]");
+        assertEquals(0, run(skill, "--bindings", bindings));
+    }
+
+    @Test void duplicateComboReportsBothFilesAndBrokenStepsRetainSourceLocation() throws IOException {
+        var skill = write("slash.yml", "id: slash\nrelease: [{damage: 2}]");
+        var directory = Files.createDirectory(temp.resolve("combos")).toString();
+        String body = "id: combo\nsteps: [{skill: slash}, {skill: slash}]";
+        String first = write("combos/a.yml", body);
+        String second = write("combos/b.yaml", body);
+        assertEquals(1, run("--combos", directory, skill));
+        String error = stderr.toString(StandardCharsets.UTF_8);
+        assertTrue(error.contains(first) && error.contains(second) && error.contains("重复的连招 ID combo"));
+        write("combos/b.yaml", "id: other\nsteps: [{skill: slash}, {skill: missing}]");
+        assertEquals(1, run("--combos", directory, skill));
+        error = stderr.toString(StandardCharsets.UTF_8);
+        assertTrue(error.contains(second + ":2:") && error.contains("$.steps[1].skill"));
+        write("combos/b.yaml", "id: [");
+        assertEquals(1, run("--combos", directory, skill));
+        assertTrue(stderr.toString(StandardCharsets.UTF_8).contains(second));
+    }
+
+    @Test void rejectsMissingFilesWrongPathTypesRepeatedFlagsAndMalformedBindings() throws IOException {
+        String skill = write("slash.yml", "id: slash\nrelease: [{damage: 2}]");
+        for (String option : new String[]{"--bindings", "--combos"}) {
+            assertEquals(1, run(skill, option, temp.resolve("missing").toString()));
+            assertEquals(2, run(skill, option, "one", option, "two"));
+            assertEquals(2, run(skill, option));
+        }
+        assertEquals(1, run(skill, "--combos", skill));
+        assertEquals(1, run(skill, "--bindings", temp.toString()));
+        var broken = write("bad.yml", "- {trigger: right_click, material: 'minecraft:stick', skill: slash}");
+        assertEquals(1, run(skill, "--bindings", broken));
+        assertTrue(stderr.toString(StandardCharsets.UTF_8).contains("$[0].material"));
+        write("bad.yml", "[");
+        assertEquals(1, run(skill, "--bindings", broken));
+        assertTrue(stderr.toString(StandardCharsets.UTF_8).contains(broken));
+        assertEquals(0, run("--help"));
+        String help = stdout.toString(StandardCharsets.UTF_8);
+        assertTrue(help.contains("--combos") && help.contains("--bindings") && help.contains("Paper"));
+    }
 }

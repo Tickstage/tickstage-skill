@@ -1,5 +1,6 @@
 package dev.tickstage.skill.paper;
 
+import dev.tickstage.skill.compiler.DefinitionFiles;
 import dev.tickstage.skill.compiler.PassiveCompiler;
 import dev.tickstage.skill.core.passive.Passive;
 import dev.tickstage.skill.compiler.ResourceCompiler;
@@ -83,11 +84,8 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
             var combos = SkillFiles.combos(folder.resolveSibling("combos"), skills.keySet());
             var bindings = InputBindings.load(folder.resolveSibling("bindings.yml"), skills.keySet(), items, combos.keySet());
             Path file = folder.resolveSibling("passives.yml");
-            List<Passive> rules = List.of();
-            if (!Files.notExists(file)) {
-                if (Files.size(file) > 4L * 65_536) throw new IllegalArgumentException(file + " 文件过大");
-                rules = new PassiveCompiler().compile(file.toString(), Files.readString(file), skills);
-            }
+            List<Passive> rules = Files.notExists(file) ? List.of()
+                    : new PassiveCompiler().compile(file.toString(), DefinitionFiles.read(file), skills);
             return new Catalog(skills, bindings, effects, combos, rules);
         }
     }
@@ -112,7 +110,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         Path resourceFile = directory.resolveSibling("resources.yml");
         if (Files.notExists(resourceFile)) saveResource("resources.yml", false);
         try {
-            resources = new ResourceCompiler().compile("resources.yml", Files.readString(resourceFile));
+            resources = new ResourceCompiler().compile("resources.yml", DefinitionFiles.read(resourceFile));
         } catch (IOException error) {
             throw new IllegalStateException("无法读取资源定义", error);
         }

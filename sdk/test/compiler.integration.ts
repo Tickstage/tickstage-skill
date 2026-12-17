@@ -7,14 +7,14 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { chainLightning, swordRain } from "../examples/skills.ts";
 import {
-  area, at, call, compare, damage, dash, definePassives, defineResources, defineSkill, defineStatus, delay, fx, heal,
-  knockback, not, or, pull, removeStatus,
-  resource, serialize, serializePassives, serializeResources, serializeStatus, status, timeline, when, zone,
+  area, at, call, comboStep, compare, damage, dash, defineBindings, defineCombo, definePassives, defineResources,
+  defineSkill, defineStatus, delay, fx, heal, knockback, not, or, pull, removeStatus, resource, serialize,
+  serializeBindings, serializePassives, serializeResources, serializeStatus, status, timeline, when, zone,
 } from "../src/index.ts";
 
 const jar = fileURLToPath(new URL("../../compiler/target/skill-check.jar", import.meta.url));
 
-test("the Java checker validates generated skills, statuses, resources and passives", t => {
+test("the Java checker links generated skills, statuses, resources, passives, combos and bindings", t => {
   assert.ok(existsSync(jar), "Build checker first with mvn -o -pl compiler -am package from the repository root");
   const dir = mkdtempSync(join(tmpdir(), "skill-sdk-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -74,9 +74,21 @@ test("the Java checker validates generated skills, statuses, resources and passi
     { id: "siphon", trigger: "melee_hit", skill: "drain" },
   ]);
   const passiveFile = write("passives.yml", serializePassives(passives));
-  const valid = check("--passives", passiveFile, ...files);
+  const combos = join(dir, "combos");
+  mkdirSync(combos);
+  const combo = defineCombo({ id: "blade:pair", steps: [comboStep("move", "1.5s"), comboStep("drain")] });
+  write("combos/pair.yml", serialize(combo));
+  const bindings = defineBindings([
+    { trigger: "right_click", material: "stick", combo: combo.id, cancel: true },
+    { trigger: "swap_hand", material: "BLAZE_ROD", skill: "ward" },
+  ]);
+  const bindingFile = write("bindings.yml", serializeBindings(bindings));
+  const valid = check("--passives", passiveFile, "--combos", combos, "--bindings", bindingFile, ...files);
   assert.equal(valid.status, 0, valid.stderr);
   assert.match(valid.stdout, /OK passives 2 /);
+  assert.match(valid.stdout, /OK combos 1 /);
+  assert.match(valid.stdout, /OK bindings 2 /);
+  assert.match(valid.stdout, /Paper/);
   for (const skill of skills) assert.ok(valid.stdout.includes("OK " + skill.id + " "), valid.stdout);
   for (const [skill, reason] of [["missing", /unknown skill/], ["shot", /charged skill/]] as const) {
     write("passives.yml", serializePassives([{ id: "counter", trigger: "damaged", skill }]));
@@ -85,6 +97,14 @@ test("the Java checker validates generated skills, statuses, resources and passi
     assert.match(rejected.stderr, /passives\.yml:.*\$\[0\]\.skill/);
     assert.match(rejected.stderr, reason);
   }
+  const missingCombo = check("--bindings", bindingFile, ...files);
+  assert.equal(missingCombo.status, 1);
+  assert.match(missingCombo.stderr, /bindings\.yml:.*\$\[0\]\.combo: unknown combo: blade:pair/);
+  write("combos/pair.yml", serialize({ ...combo, steps: [comboStep("move"), comboStep("missing")] }));
+  const missingStep = check("--combos", combos, ...files);
+  assert.equal(missingStep.status, 1);
+  assert.match(missingStep.stderr, /pair\.yml:.*\$\.steps\[1\]\.skill: unknown skill: missing/);
+
   const invalid = check(write("invalid.yml", serialize({ id: "invalid", release: [timeline(at("missing", damage(1)))] })));
   assert.equal(invalid.status, 1);
   assert.match(invalid.stderr, /missing/);
