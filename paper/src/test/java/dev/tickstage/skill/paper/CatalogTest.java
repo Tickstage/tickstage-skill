@@ -11,6 +11,32 @@ import org.junit.jupiter.api.io.TempDir;
 import static org.junit.jupiter.api.Assertions.*;
 
 class CatalogTest {
+    private SkillCatalog load(Path skills, Set<String> items) throws IOException {
+        return new SkillCatalog.Loader(skills, Map.of(), items, Set.of(), null).load();
+    }
+
+    @Test void freshDefaultsFormACompletePackAndNeverOverwriteAnExistingServer(@TempDir Path root) throws IOException {
+        for (String name : SkillCatalog.missingDefaults(root)) {
+            var file = root.resolve(name);
+            Files.createDirectories(file.getParent());
+            try (var stream = getClass().getResourceAsStream("/" + name)) {
+                assertNotNull(stream, name);
+                Files.copy(stream, file);
+            }
+        }
+        var resources = new dev.tickstage.skill.compiler.ResourceCompiler()
+                .compile("resources.yml", Files.readString(root.resolve("resources.yml")));
+        var catalog = new SkillCatalog.Loader(root.resolve("skills"), resources, Set.of(), Set.of(), null).load();
+        assertEquals(11, catalog.skills().size());
+        assertEquals(Set.of("thunder_style"), catalog.combos().keySet());
+        assertTrue(catalog.passives().isEmpty());
+        assertEquals(0, catalog.bindings().size());
+        Files.delete(root.resolve("skills/ember_bolt.yml"));
+        assertTrue(SkillCatalog.missingDefaults(root).isEmpty());
+        Files.delete(root.resolve("bindings.yml"));
+        assertEquals(java.util.List.of("bindings.yml"), SkillCatalog.missingDefaults(root));
+    }
+
     @Test void sharedActionsAreReplacedTogetherWithTheirCallers(@TempDir Path root) throws IOException {
         var skills = Files.createDirectory(root.resolve("skills"));
         var fragments = Files.createDirectory(root.resolve("fragments"));
@@ -18,12 +44,12 @@ class CatalogTest {
         Files.writeString(skills.resolve("arc.yml"), "id: arc\nrelease: [{use: hit}]");
         var hit = fragments.resolve("hit.yml");
         Files.writeString(hit, "id: hit\neffects: [{fx: lightning_arc}]");
-        var old = TickstageSkillPlugin.Catalog.load(skills, Map.of(), Set.of());
+        var old = load(skills, Set.of());
         Files.writeString(hit, "id: hit\neffects: [{fx: missing}]");
         assertThrows(IllegalArgumentException.class,
-                () -> TickstageSkillPlugin.Catalog.load(skills, Map.of(), Set.of()));
+                () -> load(skills, Set.of()));
         Files.writeString(hit, "id: hit\neffects: [{fx: lightning_arc}, {damage: 1}]");
-        var current = TickstageSkillPlugin.Catalog.load(skills, Map.of(), Set.of());
+        var current = load(skills, Set.of());
         assertEquals(1, old.skills().get("arc").release().size());
         assertEquals(2, current.skills().get("arc").release().size());
     }
@@ -34,13 +60,13 @@ class CatalogTest {
         Files.writeString(root.resolve("bindings.yml"), "[]");
         var file = root.resolve("passives.yml");
         Files.writeString(file, "- {id: shock, trigger: damaged, skill: bolt}");
-        var old = TickstageSkillPlugin.Catalog.load(skills, Map.of(), Set.of());
+        var old = load(skills, Set.of());
         Files.writeString(file, "- {id: shock, trigger: damaged, skill: missing}");
         assertThrows(IllegalArgumentException.class,
-                () -> TickstageSkillPlugin.Catalog.load(skills, Map.of(), Set.of()));
+                () -> load(skills, Set.of()));
         assertEquals("bolt", old.passives().getFirst().skillId());
         Files.writeString(file, "[]");
-        assertTrue(TickstageSkillPlugin.Catalog.load(skills, Map.of(), Set.of()).passives().isEmpty());
+        assertTrue(load(skills, Set.of()).passives().isEmpty());
     }
 
     @Test void failedBindingPreventsPublishingEvenValidSkillEdits(@TempDir Path root) throws IOException {
@@ -50,14 +76,14 @@ class CatalogTest {
         var binding = root.resolve("bindings.yml");
         Files.writeString(binding, "- {trigger: right_click, material: STICK, skill: bolt}");
         var items = Set.of("STICK");
-        var old = TickstageSkillPlugin.Catalog.load(skills, Map.of(), items);
+        var old = load(skills, items);
         assertEquals(1, old.bindings().size());
         Files.writeString(skill, "id: renamed\nrelease: [{damage: 10}]");
         assertThrows(IllegalArgumentException.class,
-                () -> TickstageSkillPlugin.Catalog.load(skills, Map.of(), items));
+                () -> load(skills, items));
         assertEquals(Set.of("bolt"), old.skills().keySet());
         Files.writeString(binding, "[]");
-        var updated = TickstageSkillPlugin.Catalog.load(skills, Map.of(), items);
+        var updated = load(skills, items);
         assertEquals(0, updated.bindings().size());
         assertEquals(Set.of("renamed"), updated.skills().keySet());
     }

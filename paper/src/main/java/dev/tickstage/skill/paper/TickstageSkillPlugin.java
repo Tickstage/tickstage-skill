@@ -2,15 +2,12 @@ package dev.tickstage.skill.paper;
 
 import dev.tickstage.skill.compiler.BindingCompiler.Binding;
 import dev.tickstage.skill.compiler.DefinitionFiles;
-import dev.tickstage.skill.compiler.PassiveCompiler;
 import dev.tickstage.skill.compiler.ResourceCompiler;
 import dev.tickstage.skill.core.CastResult;
 import dev.tickstage.skill.core.CombatLimits;
 import dev.tickstage.skill.core.Skill;
 import dev.tickstage.skill.core.SkillEngine;
-import dev.tickstage.skill.core.combo.Combo;
 import dev.tickstage.skill.core.combo.ComboEngine;
-import dev.tickstage.skill.core.passive.Passive;
 import dev.tickstage.skill.core.resource.ResourceDefinition;
 import dev.tickstage.skill.core.resource.ResourcePool;
 import dev.tickstage.skill.core.resource.ResourcePort;
@@ -32,11 +29,8 @@ import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
 import studio.fx.player.bukkit.EmbeddedFx;
 import studio.fx.player.bukkit.PlaybackLibrary;
-import studio.fx.player.format.Playback;
 
 import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -47,8 +41,8 @@ import java.util.concurrent.FutureTask;
 public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
     static final String ADMIN = "tickstage.skill.admin";
     private static final String USE = "tickstage.skill.use";
-    private Catalog catalog = Catalog.EMPTY;
-    private Set<String> items;
+    private SkillCatalog catalog = SkillCatalog.EMPTY;
+    private SkillCatalog.Loader loader;
     private SkillEngine engine;
     private final ComboEngine combos = new ComboEngine();
     private PaperSkillService service;
@@ -60,75 +54,25 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
     private CombatBridge bridge;
     private boolean enemyCastersTargetPlayers;
     private PaperEffects effects;
-    private PlaybackLibrary library;
     private EmbeddedFx playback;
     private static final int SAMPLE_WINDOW = 1200;
     private final TickSamples samples = new TickSamples(SAMPLE_WINDOW);
     private CastMetrics casts;
-    private Set<String> mapped;
     private BukkitTask ticker;
-    private Path directory;
     private Map<String, ResourceDefinition> resources;
     private PendingReload reload;
 
-    private record PendingReload(CommandSender sender, FutureTask<Catalog> task) {}
-
-    // Publish skills and the inputs referring to them in a single main-thread swap.
-    record Catalog(Map<String, Skill> skills, InputBindings bindings, Map<String, Playback> effects,
-                   Map<String, Combo> combos, List<Passive> passives) {
-        static final Catalog EMPTY = new Catalog(Map.of(), InputBindings.EMPTY, Map.of(), Map.of(), List.of());
-
-        static Catalog load(Path folder, Map<String, ResourceDefinition> resources, Set<String> items) throws IOException {
-            return load(folder, resources, items, Set.of(), null);
-        }
-
-        static Catalog load(Path folder, Map<String, ResourceDefinition> resources, Set<String> items,
-                            Set<String> mapped, PlaybackLibrary library) throws IOException {
-            Map<String, Playback> effects = library == null ? Map.of() : library.load(folder.resolveSibling("effects"));
-            var skills = SkillFiles.load(folder, folder.resolveSibling("statuses"), resources, mapped, effects);
-            var combos = SkillFiles.combos(folder.resolveSibling("combos"), skills.keySet());
-            var bindings = InputBindings.load(folder.resolveSibling("bindings.yml"), skills.keySet(), items, combos.keySet());
-            Path file = folder.resolveSibling("passives.yml");
-            List<Passive> rules = Files.notExists(file) ? List.of()
-                    : new PassiveCompiler().compile(file.toString(), DefinitionFiles.read(file), skills);
-            return new Catalog(skills, bindings, effects, combos, rules);
-        }
-    }
+    private record PendingReload(CommandSender sender, FutureTask<SkillCatalog> task) {}
 
     @Override
     public void onEnable() {
-        directory = getDataFolder().toPath().resolve("skills");
-        if (Files.notExists(directory)) {
-            saveResource("skills/chain_lightning.yml", false);
-            saveResource("skills/ember_mark.yml", false);
-            saveResource("skills/ember_bolt.yml", false);
-            saveResource("skills/ember_wave.yml", false);
-            if (Files.notExists(directory.resolveSibling("fragments/ember_hit.yml")))
-                saveResource("fragments/ember_hit.yml", false);
-            saveResource("skills/storm_lance.yml", false);
-            saveResource("skills/sweeping_arc.yml", false);
-            saveResource("skills/thunder_echo.yml", false);
-            saveResource("skills/storm_field.yml", false);
-            saveResource("skills/charged_lance.yml", false);
-            saveResource("skills/flash_cut.yml", false);
-            saveResource("skills/mirror_guard.yml", false);
-            if (Files.notExists(directory.resolveSibling("statuses/mirror_guard.yml")))
-                saveResource("statuses/mirror_guard.yml", false);
-            if (Files.notExists(directory.resolveSibling("combos/thunder_style.yml")))
-                saveResource("combos/thunder_style.yml", false);
-            if (Files.notExists(directory.resolveSibling("statuses/ember.yml")))
-                saveResource("statuses/ember.yml", false);
-        }
-        Path resourceFile = directory.resolveSibling("resources.yml");
-        if (Files.notExists(resourceFile)) saveResource("resources.yml", false);
+        var root = getDataFolder().toPath();
+        for (var file : SkillCatalog.missingDefaults(root)) saveResource(file, false);
         try {
-            resources = new ResourceCompiler().compile("resources.yml", DefinitionFiles.read(resourceFile));
+            resources = new ResourceCompiler().compile("resources.yml", DefinitionFiles.read(root.resolve("resources.yml")));
         } catch (IOException error) {
             throw new IllegalStateException("无法读取资源定义", error);
         }
-        if (Files.notExists(directory.resolveSibling("bindings.yml"))) saveResource("bindings.yml", false);
-        if (Files.notExists(directory.resolveSibling("passives.yml"))) saveResource("passives.yml", false);
-        items = InputBindings.items();
         saveDefaultConfig();
         String mode = getConfig().getString("damage-mode", "vanilla");
         var mapping = new java.util.LinkedHashMap<String, String>();
@@ -139,7 +83,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
                 mapping.put(key, section.getString(key));
             }
         }
-        mapped = switch (mode) {
+        Set<String> mapped = switch (mode) {
             case "mapped", "delegated", "placeholder" -> Set.copyOf(mapping.keySet());
             default -> Set.of();
         };
@@ -148,12 +92,13 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         if (bridge.placeholders() != null)
             getServer().getPluginManager().registerEvents(bridge.placeholders(), this);
         if (bridge.selector() != null) getServer().getPluginManager().registerEvents(bridge.selector(), this);
-        library = PlaybackLibrary.capture(getServer().getMinecraftVersion(),
+        var library = PlaybackLibrary.capture(getServer().getMinecraftVersion(),
                 getConfig().getString("resource-pack.sha1", "").trim());
         playback = new EmbeddedFx(this, getConfig().getInt("limits.fx-instances", 128),
                 getConfig().getInt("limits.fx-per-anchor", 8), getConfig().getInt("limits.fx-displays", 512));
+        loader = new SkillCatalog.Loader(root.resolve("skills"), resources, InputBindings.items(), mapped, library);
         try {
-            catalog = Catalog.load(directory, resources, items, mapped, library);
+            catalog = loader.load();
             getLogger().info("已加载技能 " + catalog.skills().keySet());
         } catch (IOException | RuntimeException error) {
             getLogger().severe("技能加载失败，修复后可执行 /tskill reload。 " + error.getMessage());
@@ -220,7 +165,8 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         if (playback != null) playback.close();
         if (bridge != null) bridge.close();
         combos.clear();
-        catalog = Catalog.EMPTY;
+        catalog = SkillCatalog.EMPTY;
+        loader = null;
         if (reload != null) reload.task().cancel(false);
         reload = null;
     }
@@ -429,12 +375,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
             sender.sendMessage("技能正在重载");
             return;
         }
-        Path path = directory;
-        var definitions = resources;
-        var materials = items;
-        var attributes = mapped;
-        var loader = library;
-        var read = new FutureTask<>(() -> Catalog.load(path, definitions, materials, attributes, loader));
+        var read = new FutureTask<>(loader::load);
         reload = new PendingReload(sender, read);
         getServer().getScheduler().runTaskAsynchronously(this, read);
     }
