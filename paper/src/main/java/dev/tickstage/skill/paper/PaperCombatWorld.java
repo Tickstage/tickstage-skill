@@ -3,6 +3,8 @@ package dev.tickstage.skill.paper;
 import dev.tickstage.skill.core.CombatWorld;
 import dev.tickstage.skill.core.DamageRequest;
 import dev.tickstage.skill.core.DamageResult;
+import dev.tickstage.skill.core.combat.Attributes;
+import dev.tickstage.skill.core.combat.DamagePipeline;
 import org.bukkit.FluidCollisionMode;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
@@ -26,10 +28,16 @@ import java.util.logging.Logger;
 
 final class PaperCombatWorld implements CombatWorld {
     static final Set<String> ATTRIBUTES = Set.of("attack", "max_health", "armor", "health");
+    static boolean supports(String name) {
+        return ATTRIBUTES.contains(name) || DamagePipeline.DEFAULTS.containsKey(name);
+    }
+
+    private final boolean builtin;
     private final Server server;
     private final Logger logger;
 
-    PaperCombatWorld(Server server, Logger logger) {
+    PaperCombatWorld(Server server, Logger logger, boolean builtin) {
+        this.builtin = builtin;
         this.server = server;
         this.logger = logger;
     }
@@ -98,8 +106,10 @@ final class PaperCombatWorld implements CombatWorld {
 
     @Override
     public double attribute(UUID actor, String key) {
+        Double base = DamagePipeline.DEFAULTS.get(key);
+        if (base != null) return base;
         var entity = living(actor);
-        if (entity == null) return 0;
+        if (entity == null) throw new IllegalArgumentException("角色已失效");
         if (key.equals("health")) return entity.getHealth();
         Attribute attribute = switch (key) {
             case "attack" -> Attribute.ATTACK_DAMAGE;
@@ -109,6 +119,13 @@ final class PaperCombatWorld implements CombatWorld {
         };
         var instance = entity.getAttribute(attribute);
         return instance == null ? 0 : instance.getValue();
+    }
+
+    @Override
+    public DamagePipeline damagePipeline(Attributes attributes) {
+        if (!builtin) return CombatWorld.super.damagePipeline(attributes);
+        return new DamagePipeline(DamagePipeline.builtin(attributes,
+                () -> ThreadLocalRandom.current().nextDouble()), this::damage);
     }
 
     @Override

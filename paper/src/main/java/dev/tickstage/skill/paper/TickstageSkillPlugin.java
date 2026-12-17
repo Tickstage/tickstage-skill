@@ -45,7 +45,13 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         } catch (IOException | RuntimeException error) {
             getLogger().severe("技能加载失败，修复后可执行 /tskill reload。 " + error.getMessage());
         }
-        engine = new SkillEngine(new PaperCombatWorld(getServer(), getLogger()));
+        saveDefaultConfig();
+        boolean builtin = switch (getConfig().getString("damage-mode", "vanilla")) {
+            case "vanilla" -> false;
+            case "internal" -> true;
+            default -> throw new IllegalArgumentException("damage-mode 应为 vanilla 或 internal");
+        };
+        engine = new SkillEngine(new PaperCombatWorld(getServer(), getLogger(), builtin));
         getServer().getPluginManager().registerEvents(this, this);
         ticker = getServer().getScheduler().runTaskTimer(this, this::tick, 1, 1);
     }

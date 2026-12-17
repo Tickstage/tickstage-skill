@@ -50,7 +50,7 @@ final class SkillFiles {
                         throw new IllegalArgumentException(source + " 不支持的伤害类型 " + damage.type());
                     }
                     for (String key : damage.amount().attributes()) {
-                        if (!PaperCombatWorld.ATTRIBUTES.contains(key)) {
+                        if (!PaperCombatWorld.supports(key)) {
                             throw new IllegalArgumentException(source + " 不支持的属性 " + key);
                         }
                     }

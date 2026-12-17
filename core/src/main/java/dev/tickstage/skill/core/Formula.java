@@ -1,5 +1,6 @@
 package dev.tickstage.skill.core;
 
+import dev.tickstage.skill.core.combat.Attributes;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
@@ -8,7 +9,7 @@ import java.util.UUID;
 public final class Formula {
     @FunctionalInterface
     private interface Value {
-        double read(CombatWorld world, UUID caster, UUID target);
+        double read(Attributes.Base world, UUID caster, UUID target);
     }
 
     private final Value root;
@@ -33,7 +34,11 @@ public final class Formula {
     }
 
     public double evaluate(CombatWorld world, UUID caster, UUID target) {
-        return Math.max(0, finite(root.read(world, caster, target)));
+        return evaluateWith((actor, key) -> world.attribute(actor, key), caster, target);
+    }
+
+    public double evaluateWith(Attributes.Base attributes, UUID caster, UUID target) {
+        return Math.max(0, finite(root.read(attributes, caster, target)));
     }
 
     private static double finite(double value) {
@@ -113,7 +118,7 @@ public final class Formula {
                 boolean caster = token.startsWith("caster.");
                 String key = token.substring(7);
                 attributes.add(key);
-                return (w,c,t) -> finite(w.attribute(caster ? c : t, key));
+                return (w,c,t) -> finite(w.get(caster ? c : t, key));
             }
             if (!token.matches("[0-9]+(\\.[0-9]+)?")) throw error("Expected number or attribute");
             double number = Double.parseDouble(token);

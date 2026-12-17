@@ -1,5 +1,7 @@
 package dev.tickstage.skill.core;
 
+import dev.tickstage.skill.core.combat.Attributes;
+import dev.tickstage.skill.core.combat.DamagePipeline;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -19,6 +21,11 @@ public interface CombatWorld {
 
     /** Commit once. A result without confirmation must never cause an automatic retry. */
     DamageResult damage(DamageRequest request);
+
+    /** Choose one resolver and one committing backend for this engine. */
+    default DamagePipeline damagePipeline(Attributes attributes) {
+        return new DamagePipeline(this::damage);
+    }
 
     void fx(String id, UUID from, UUID target);
 

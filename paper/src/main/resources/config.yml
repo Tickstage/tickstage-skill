@@ -1,0 +1,4 @@
+# vanilla 直接向游戏提交公式结果。internal 先计算技能属性的暴击、穿透、防御与减伤。
+# 两种模式均保留游戏的伤害事件及其后续处理。外部插件已处理这些属性时应选 vanilla。
+# 更改此项后重启服务器。/tskill reload 仅重载技能内容。
+damage-mode: vanilla

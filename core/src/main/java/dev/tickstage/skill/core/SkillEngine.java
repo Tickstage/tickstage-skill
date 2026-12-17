@@ -1,5 +1,7 @@
 package dev.tickstage.skill.core;
 
+import dev.tickstage.skill.core.combat.Attributes;
+import dev.tickstage.skill.core.combat.DamagePipeline;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -15,6 +17,9 @@ import java.util.UUID;
  */
 public final class SkillEngine implements AutoCloseable {
     private final CombatWorld world;
+    private final Attributes attributes;
+    private final Attributes.Base readAttribute;
+    private final DamagePipeline damage;
     private final Map<UUID, Cast> active = new HashMap<>();
     private final Map<Long, LinkedHashSet<Cast>> schedule = new HashMap<>();
     private final Cooldowns cooldowns = new Cooldowns();
@@ -25,8 +30,12 @@ public final class SkillEngine implements AutoCloseable {
 
     public SkillEngine(CombatWorld world) {
         this.world = Objects.requireNonNull(world);
+        attributes = new Attributes(world::attribute);
+        readAttribute = attributes::get;
+        damage = Objects.requireNonNull(world.damagePipeline(attributes));
     }
 
+    public Attributes attributes() { return attributes; }
     public long currentTick() { return now; }
     public int activeCasts() { return active.size(); }
     public int pendingTasks() { return pending; }
@@ -89,6 +98,7 @@ public final class SkillEngine implements AutoCloseable {
     public void forget(UUID actor) {
         cancel(actor);
         cooldowns.forget(actor);
+        attributes.clearActor(actor);
     }
 
     @Override
@@ -97,6 +107,7 @@ public final class SkillEngine implements AutoCloseable {
         active.clear();
         schedule.clear();
         cooldowns.clear();
+        attributes.clear();
         pending = 0;
     }
 
@@ -239,10 +250,10 @@ public final class SkillEngine implements AutoCloseable {
         boolean effect(Action action, UUID from, UUID current) {
             switch (action) {
                 case Action.Damage damage -> {
-                    double amount = damage.amount().evaluate(world, caster, current);
+                    double amount = damage.amount().evaluateWith(readAttribute, caster, current);
                     if (!alive(caster) || !alive(current)) return false;
                     if (amount > 0) {
-                        world.damage(new DamageRequest(caster, current, skill.id(), amount, damage.type()));
+                        SkillEngine.this.damage.apply(new DamageRequest(caster, current, skill.id(), amount, damage.type()));
                     }
                 }
                 case Action.Fx fx -> {

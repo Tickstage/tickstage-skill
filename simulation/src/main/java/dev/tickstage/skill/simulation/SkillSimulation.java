@@ -5,6 +5,8 @@ import dev.tickstage.skill.core.DamageRequest;
 import dev.tickstage.skill.core.DamageResult;
 import dev.tickstage.skill.core.SkillEngine;
 
+import dev.tickstage.skill.core.combat.Attributes;
+import dev.tickstage.skill.core.combat.DamagePipeline;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -51,7 +53,29 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
         }
     }
 
-    private final SkillEngine engine = new SkillEngine(this);
+    private final SkillEngine engine;
+    private final java.util.Random rolls;
+
+    public SkillSimulation() {
+        this(null);
+    }
+
+    /** Use the built-in mitigation and critical hit rules with repeatable rolls. */
+    public static SkillSimulation builtin(long seed) {
+        return new SkillSimulation(new java.util.Random(seed));
+    }
+
+    private SkillSimulation(java.util.Random rolls) {
+        this.rolls = rolls;
+        this.engine = new SkillEngine(this);
+    }
+
+    @Override
+    public DamagePipeline damagePipeline(Attributes attributes) {
+        if (rolls == null) return CombatWorld.super.damagePipeline(attributes);
+        return new DamagePipeline(DamagePipeline.builtin(attributes, rolls::nextDouble), this::damage);
+    }
+
     private final Map<UUID, Actor> actors = new HashMap<>();
     private final List<Hit> hits = new ArrayList<>();
     private final List<Fx> effects = new ArrayList<>();
@@ -108,7 +132,7 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
             case "health" -> actor.health;
             case "max_health" -> actor.maxHealth;
             default -> {
-                Double value = actor.attributes.get(key);
+                Double value = actor.attributes.getOrDefault(key, DamagePipeline.DEFAULTS.get(key));
                 if (value == null) throw new IllegalArgumentException("Unset attribute " + key);
                 yield value;
             }
