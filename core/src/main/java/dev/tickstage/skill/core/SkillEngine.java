@@ -275,17 +275,18 @@ public final class SkillEngine implements AutoCloseable {
                 boolean windup = initial && cast.skill.windupTicks() > 0;
                 var charge = cast.skill.charge();
                 boolean preparing = windup || charge != null && cast.chargeStart < 0;
-                if (!cast.skill.cost().isEmpty()) {
-                    try {
+                try {
+                    if (!resources.available() || !cast.running()) return CastResult.RESOURCE_UNAVAILABLE;
+                    if (!cast.skill.cost().isEmpty()) {
                         var cost = cast.skill.cost();
                         boolean paid = preparing ? resources.canPay(cast.caster, cost, now)
                                 : resources.pay(cast.caster, cost, now);
                         if (!paid) return CastResult.INSUFFICIENT_RESOURCE;
                         if (!cast.running()) return CastResult.INVALID_CASTER;
-                    } catch (RuntimeException error) {
-                        report(cast.caster, cast.skill.id(), error);
-                        return CastResult.RESOURCE_ERROR;
                     }
+                } catch (RuntimeException error) {
+                    report(cast.caster, cast.skill.id(), error);
+                    return CastResult.RESOURCE_ERROR;
                 }
                 if (windup) {
                     cast.scheduleAfter(cast.skill.windupTicks());

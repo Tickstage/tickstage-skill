@@ -1,10 +1,12 @@
 package dev.tickstage.skill.core;
 
+import dev.tickstage.skill.core.resource.ResourcePort;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -26,6 +28,33 @@ class SkillEngineTest {
     private void idle() {
         assertEquals(0, engine.activeCasts());
         assertEquals(0, engine.pendingTasks());
+    }
+
+    @Test void resourceOutageCannotLeavePartialRewardsOrChargeAfterWindup() {
+        class Account implements ResourcePort {
+            boolean available;
+            int calls;
+            public boolean available() { return available; }
+            public double amount(UUID actor, String key, long tick) { return fail(); }
+            public boolean canPay(UUID actor, Map<String, Double> cost, long tick) { calls++; return true; }
+            public boolean pay(UUID actor, Map<String, Double> cost, long tick) { return fail(); }
+            public double add(UUID actor, String key, double delta, long tick) { return fail(); }
+        }
+        var account = new Account();
+        try (var guarded = new SkillEngine(world, account)) {
+            var reward = skill(0, 5, HIT, new Action.Resource("rage", 1, true));
+            assertEquals(RESOURCE_UNAVAILABLE, guarded.cast(A, B, reward));
+            assertEquals(0, guarded.cooldownRemaining(A, reward.id()));
+            account.available = true;
+            var paid = new Skill("paid", "Paid", 5, 1, true, 10, List.of(HIT), Map.of("mana", 5d));
+            assertEquals(ACCEPTED, guarded.cast(A, B, paid));
+            account.available = false;
+            guarded.tick();
+            assertEquals(1, account.calls);
+            assertEquals(0, guarded.cooldownRemaining(A, "paid"));
+            assertEquals(0, guarded.activeCasts());
+            assertTrue(world.hits.isEmpty());
+        }
     }
 
     @Test void validatesBothBeforeWindupAndAtRelease() {

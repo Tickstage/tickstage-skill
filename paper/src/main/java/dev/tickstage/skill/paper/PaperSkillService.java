@@ -69,6 +69,7 @@ final class PaperSkillService implements TickstageSkillApi {
             case BUSY -> Result.BUSY;
             case COOLDOWN -> Result.COOLDOWN;
             case INSUFFICIENT_RESOURCE -> Result.INSUFFICIENT_RESOURCE;
+            case RESOURCE_UNAVAILABLE -> Result.RESOURCE_UNAVAILABLE;
             case RESOURCE_ERROR -> Result.RESOURCE_ERROR;
             case INVALID_CASTER -> Result.INVALID_CASTER;
             case INVALID_TARGET -> Result.INVALID_TARGET;

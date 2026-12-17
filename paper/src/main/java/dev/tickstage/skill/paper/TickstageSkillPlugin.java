@@ -340,6 +340,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
             case TOO_EARLY -> "尚未达到最短蓄力时间";
             case RECOVERING -> "动作后摇中";
             case INSUFFICIENT_RESOURCE -> "施法资源不足";
+            case RESOURCE_UNAVAILABLE -> "资源服务未就绪，请联系管理员";
             case RESOURCE_ERROR -> "无法确认资源扣除，请联系管理员";
             case COMBAT_UNAVAILABLE -> "战斗服务未就绪，请联系管理员";
             case CAPACITY -> "战斗实例已达上限，本次没有消耗资源";

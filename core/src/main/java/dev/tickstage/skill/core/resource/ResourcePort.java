@@ -5,6 +5,9 @@ import java.util.UUID;
 
 /** Engine-thread resource backend. All times are absolute, nondecreasing server ticks. */
 public interface ResourcePort {
+    /** Checked before preparation and before release, even for skills that only grant resources. */
+    default boolean available() { return true; }
+
     double amount(UUID actor, String resource, long now);
 
     /** Checks the entire cost without reserving or charging it. */
