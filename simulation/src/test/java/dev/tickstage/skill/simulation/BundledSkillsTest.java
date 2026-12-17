@@ -59,7 +59,7 @@ class BundledSkillsTest {
                 var seal = skills().filter(s -> s.id().equals("frost_seal")).findFirst().orElseThrow();
                 assertEquals(CastResult.ACCEPTED, sim.engine().cast(actor, null, seal));
             }
-            assertEquals(CastResult.ACCEPTED, sim.engine().cast(actor, skill.selfTarget() ? null : target, skill));
+            assertEquals(CastResult.ACCEPTED, sim.engine().cast(actor, skill.selfTarget() || skill.aimTarget() ? null : target, skill));
             sim.advance(300);
             assertTrue(sim.errors().isEmpty(), () -> skill.id() + ": " + sim.errors());
             assertEquals(0, sim.engine().activeMotions());
@@ -174,7 +174,7 @@ class BundledSkillsTest {
             sim.setAttribute(player, "attack", 2);
             Predicate<String> cast = id -> {
                 Skill skill = registry.get(id);
-                return sim.engine().cast(player, skill.selfTarget() ? null : target, skill) == CastResult.ACCEPTED;
+                return sim.engine().cast(player, skill.selfTarget() || skill.aimTarget() ? null : target, skill) == CastResult.ACCEPTED;
             };
             assertTrue(combos.trigger(player, combo, cast));
             assertEquals("flash_cut", combos.next(player, combo));

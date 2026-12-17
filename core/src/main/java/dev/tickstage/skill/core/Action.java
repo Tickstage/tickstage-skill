@@ -49,9 +49,13 @@ public sealed interface Action {
         public RemoveStatus { Skill.checkId(id); }
     }
 
-    record Projectile(ProjectileSpec spec, List<Action> onHit) implements Action {
+    record Projectile(ProjectileSpec spec, List<Action> onHit, double yaw, double pitch) implements Action {
+        public Projectile(ProjectileSpec spec, List<Action> onHit) { this(spec, onHit, 0, 0); }
+
         public Projectile {
             Objects.requireNonNull(spec);
+            if (!(yaw >= -180 && yaw <= 180 && pitch >= -90 && pitch <= 90))
+                throw new IllegalArgumentException("Expected projectile yaw in [-180,180] and pitch in [-90,90]");
             onHit = immediate(onHit, false);
         }
     }

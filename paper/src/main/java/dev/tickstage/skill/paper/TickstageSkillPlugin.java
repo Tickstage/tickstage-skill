@@ -329,7 +329,12 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
             sender.sendMessage("找不到施法者");
             return false;
         }
+        if (skill.aimTarget() && targetName != null) {
+            sender.sendMessage("此技能按视线方向发射，无需指定目标");
+            return false;
+        }
         LivingEntity target = targetName != null ? resolve(targetName) : switch (skill.target()) {
+            case AIM -> null;
             case SELF -> caster;
             case ALLY -> combat.aimAlly(caster, skill.range());
             case ENEMY -> PaperCombatWorld.aim(caster, skill.range(), enemyCastersTargetPlayers);
@@ -338,7 +343,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
             sender.sendMessage("请瞄准或指定范围内的另一名队友");
             return false;
         }
-        if (target == null || (target instanceof Player && skill.target() == Skill.Target.ENEMY && !sender.hasPermission(ADMIN))) {
+        if ((!skill.aimTarget() && target == null) || (target instanceof Player && skill.target() == Skill.Target.ENEMY && !sender.hasPermission(ADMIN))) {
             sender.sendMessage(enemyCastersTargetPlayers && caster instanceof org.bukkit.entity.Enemy
                     ? "没有可选的玩家目标" : "没有可选目标，请瞄准怪物");
             return false;
@@ -349,7 +354,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
             sender.sendMessage(level == 0 ? "尚未解锁 " + skill.name() : "暂时无法确认技能等级");
             return false;
         }
-        var result = casts.cast(actor, target.getUniqueId(), skill, level);
+        var result = casts.cast(actor, target == null ? null : target.getUniqueId(), skill, level);
         boolean displayed = sender == caster && caster instanceof Player && feedback.show(actor, skill, result);
         if (boundInput && displayed) return result == CastResult.ACCEPTED;
         if (result == CastResult.INVALID_TARGET && skill.allyTarget()) {

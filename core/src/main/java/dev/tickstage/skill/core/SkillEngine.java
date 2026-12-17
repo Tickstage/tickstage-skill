@@ -5,8 +5,10 @@ import dev.tickstage.skill.core.combat.DamagePipeline;
 import dev.tickstage.skill.core.combat.Modifier;
 import dev.tickstage.skill.core.status.StatusEngine;
 import dev.tickstage.skill.core.status.StatusInstance;
+import dev.tickstage.skill.core.projectile.Aim;
 import dev.tickstage.skill.core.projectile.ProjectileEngine;
 import dev.tickstage.skill.core.projectile.ProjectileWorld;
+import dev.tickstage.skill.core.projectile.Vec3;
 import dev.tickstage.skill.core.resource.ResourcePool;
 import dev.tickstage.skill.core.resource.ResourcePort;
 import dev.tickstage.skill.core.zone.ZoneEngine;
@@ -154,7 +156,9 @@ public final class SkillEngine implements AutoCloseable {
             if (target != null && !caster.equals(target)) return CastResult.INVALID_TARGET;
             target = caster;
         }
-        if (target == null || skill.allyTarget() && caster.equals(target)) return CastResult.INVALID_TARGET;
+        if (skill.aimTarget()) {
+            if (target != null || space == null) return CastResult.INVALID_TARGET;
+        } else if (target == null || skill.allyTarget() && caster.equals(target)) return CastResult.INVALID_TARGET;
         if (cooldownRemaining(caster, skill.id()) > 0) return CastResult.COOLDOWN;
         if (recoveryRemaining(caster) > 0) return CastResult.RECOVERING;
         var claim = reservations.acquire(skill, active.size(), activeProjectiles(), activeZones());
@@ -301,11 +305,13 @@ public final class SkillEngine implements AutoCloseable {
                 // Stop before final validation and payment. Removal callbacks can cancel the cast.
                 if (!preparing) cast.stopFx();
                 if (!cast.alive(cast.caster)) return CastResult.INVALID_CASTER;
-                if (!cast.alive(cast.target)) return CastResult.INVALID_TARGET;
+                if (cast.skill.aimTarget()) {
+                    if (!cast.captureAim()) return CastResult.INVALID_TARGET;
+                } else if (!cast.alive(cast.target)) return CastResult.INVALID_TARGET;
                 if (cast.skill.allyTarget()) {
                     if (!world.areas().allied(cast.caster, cast.caster)) return CastResult.PARTY_UNAVAILABLE;
                     if (!cast.canAssist()) return CastResult.INVALID_TARGET;
-                } else if (!cast.skill.selfTarget() && !world.canTarget(cast.caster, cast.caster, cast.target, cast.skill.range()))
+                } else if (cast.skill.target() == Skill.Target.ENEMY && !world.canTarget(cast.caster, cast.caster, cast.target, cast.skill.range()))
                     return CastResult.INVALID_TARGET;
                 if (!cast.running()) return CastResult.INVALID_TARGET;
                 if (!world.combatAvailable() || !cast.running()) return CastResult.COMBAT_UNAVAILABLE;
@@ -348,6 +354,9 @@ public final class SkillEngine implements AutoCloseable {
                 cast.released = true;
                 cooldowns.start(cast.caster, RECOVERY, now, cast.skill.recoveryTicks());
                 cooldowns.start(cast.caster, cast.skill.id(), now, cast.skill.cooldownTicks());
+            } else if (cast.skill.aimTarget() && !cast.captureAim()) {
+                // A released volley never reuses a stale pose if the actor becomes unavailable.
+                return CastResult.ACCEPTED;
             }
             cast.execute();
             return CastResult.ACCEPTED;
@@ -432,6 +441,7 @@ public final class SkillEngine implements AutoCloseable {
         long chargeStart = -1;
         UUID preparationFx;
         Power power;
+        Aim aim;
         int index;
         int iteration;
         Set<UUID> excluded;
@@ -486,12 +496,17 @@ public final class SkillEngine implements AutoCloseable {
             pending++;
         }
 
+        boolean captureAim() {
+            aim = space.aim(caster).orElse(null);
+            return aim != null && running();
+        }
+
         boolean canAssist() {
             return world.canAssist(caster, target, skill.range()) && running();
         }
 
         void execute() {
-            while (index < skill.release().size() && alive(caster) && alive(target)) {
+            while (index < skill.release().size() && alive(caster) && (skill.aimTarget() || alive(target))) {
                 if (skill.allyTarget() && !canAssist()) return;
                 switch (skill.release().get(index)) {
                     case Action.Delay delay -> {
@@ -579,12 +594,12 @@ public final class SkillEngine implements AutoCloseable {
         boolean effect(Action action, UUID from, UUID current) {
             if (action instanceof Action.Projectile shot) {
                 claim.launch();
-                launch(caster, current, skill.id(), shot, power);
+                launch(caster, current, skill.id(), shot, power, aim);
             } else {
                 immediate(action, caster, from, current, skill.id(), this, power,
                         skill.allyTarget() ? AreaTarget.ALLIES : null);
             }
-            return alive(caster) && alive(current);
+            return alive(caster) && (skill.aimTarget() || alive(current));
         }
     }
 
@@ -600,14 +615,21 @@ public final class SkillEngine implements AutoCloseable {
 
     // Flights hold only their own program and origin skill id. Ending the cast
     // cannot cancel a released projectile or retain a completed cast's state.
-    private void launch(UUID owner, UUID primary, String skillId, Action.Projectile shot, Power power) {
+    private void launch(UUID owner, UUID primary, String skillId, Action.Projectile shot, Power power, Aim aim) {
         if (flights == null) throw new IllegalStateException("Missing projectile world");
-        var start = space.position(owner);
-        var end = space.position(primary);
-        if (start.isEmpty() || end.isEmpty()) return;
-        var direction = end.get().subtract(start.get());
-        if (direction.length() == 0) return;
-        flights.launch(owner, primary, start.get(), direction, shot.spec(), (source, victim) -> {
+        Vec3 origin, direction;
+        if (aim != null) {
+            origin = aim.origin();
+            direction = aim.offset(shot.yaw(), shot.pitch());
+        } else {
+            var start = space.position(owner);
+            var end = space.position(primary);
+            if (start.isEmpty() || end.isEmpty()) return;
+            origin = start.get();
+            direction = end.get().subtract(origin);
+            if (direction.length() == 0) return;
+        }
+        flights.launch(owner, primary, origin, direction, shot.spec(), (source, victim) -> {
             for (var effect : shot.onHit()) {
                 if (closed || !world.active(source) || !world.active(victim)) break;
                 immediate(effect, source, source, victim, skillId, null, power, null);

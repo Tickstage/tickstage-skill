@@ -9,8 +9,9 @@ import java.util.regex.Pattern;
 /** Immutable and shareable by casts, even across a registry reload. */
 public record Skill(String id, String name, double range, Preparation preparation, int cooldownTicks,
                     List<Action> release, Map<String, Double> cost, Target target, int recoveryTicks, int maxLevel) {
-    public enum Target { SELF, ENEMY, ALLY }
+    public enum Target { SELF, ENEMY, ALLY, AIM }
 
+    public boolean aimTarget() { return target == Target.AIM; }
     public boolean selfTarget() { return target == Target.SELF; }
     public boolean allyTarget() { return target == Target.ALLY; }
 
@@ -78,11 +79,51 @@ public record Skill(String id, String name, double range, Preparation preparatio
             if (!Double.isFinite(amount) || amount < 0) throw new IllegalArgumentException("Invalid cost");
         });
         release = List.copyOf(release);
-        if (release.isEmpty() || release.size() > 64) throw new IllegalArgumentException("Expected 1..64 actions");
+        checkRelease(release);
         java.util.Objects.requireNonNull(target);
+        if (target == Target.AIM) {
+            if (preparation.fx() != null && preparation.fx().at() == Action.Fx.Anchor.TARGET)
+                throw new IllegalArgumentException("Aimed preparation FX requires caster or origin");
+            if (!checkAim(release)) throw new IllegalArgumentException("An aimed skill must launch a projectile");
+        }
+        if (target == Target.ENEMY) checkOffsets(release);
         if (target == Target.SELF) checkSelf(release);
         if (target == Target.ALLY) checkAlly(release);
+    }
+
+    /** Target-independent bounds, also applied to shared fragments before they are linked. */
+    public static void checkRelease(List<Action> release) {
+        if (release.isEmpty() || release.size() > 64) throw new IllegalArgumentException("Expected 1..64 actions");
         if (steps(release) > 1024) throw new IllegalArgumentException("Expanded action count exceeds 1024");
+    }
+
+    private static void checkOffsets(List<Action> actions) {
+        for (var action : actions) {
+            if (action instanceof Action.Projectile p && (p.yaw() != 0 || p.pitch() != 0))
+                throw new IllegalArgumentException("Projectile offsets require target: aim");
+            if (action instanceof Action.Repeat repeat) checkOffsets(repeat.effects());
+        }
+    }
+
+    private static boolean checkAim(List<Action> actions) {
+        boolean fired = false;
+        for (var action : actions) {
+            switch (action) {
+                case Action.Projectile shot -> {
+                    if (shot.spec().turnDegreesPerTick() != 0)
+                        throw new IllegalArgumentException("Aimed projectiles cannot use turnRate");
+                    fired = true;
+                }
+                case Action.Delay ignored -> {}
+                case Action.Repeat repeat -> fired |= checkAim(repeat.effects());
+                case Action.Fx fx -> {
+                    if (fx.at() == Action.Fx.Anchor.TARGET)
+                        throw new IllegalArgumentException("Aimed FX requires caster or origin before impact");
+                }
+                default -> throw new IllegalArgumentException("Aimed skills only support projectile, delay, repeat and caster FX before impact");
+            }
+        }
+        return fired;
     }
 
     private static void checkAlly(List<Action> actions) {

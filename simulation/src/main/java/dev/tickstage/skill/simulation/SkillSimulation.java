@@ -43,6 +43,7 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
         final Map<String, Double> attributes = new HashMap<>();
         double health;
         Vec3 position;
+        Vec3 facing = new Vec3(1, 0, 0);
 
         Actor(UUID id, String team, double health, Vec3 position) {
             if (team.isBlank() || !Double.isFinite(health) || health <= 0)
@@ -149,6 +150,13 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
         if (team.isBlank()) throw new IllegalArgumentException("Expected team");
         actor(id).team = team;
     }
+
+    /** Simulated eyes coincide with the actor point. Actors face +X until explicitly turned. */
+    public void face(UUID id, double x, double y, double z) {
+        actor(id).facing = new Vec3(x, y, z).normalize();
+    }
+
+    Vec3 facing(UUID id) { return actor(id).facing; }
 
     public void move(UUID id, double x, double y, double z) {
         Actor actor = actor(id);

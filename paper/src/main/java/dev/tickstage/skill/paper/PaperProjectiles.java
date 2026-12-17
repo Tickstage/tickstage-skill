@@ -1,6 +1,7 @@
 package dev.tickstage.skill.paper;
 
 import dev.tickstage.skill.core.projectile.Aabb;
+import dev.tickstage.skill.core.projectile.Aim;
 import dev.tickstage.skill.core.projectile.Collision;
 import dev.tickstage.skill.core.projectile.ProjectileWorld;
 import dev.tickstage.skill.core.projectile.Vec3;
@@ -37,6 +38,27 @@ final class PaperProjectiles implements ProjectileWorld {
         if (entity == null) return Optional.empty();
         var center = entity.getBoundingBox().getCenter();
         return Optional.of(new Vec3(center.getX(), center.getY(), center.getZ()));
+    }
+
+    @Override
+    public Optional<Aim> aim(UUID actor) {
+        var caster = actor == null ? null : combat.living(actor);
+        if (caster == null) return Optional.empty();
+        try {
+            Location eye = caster.getEyeLocation();
+            if (eye == null) return Optional.empty();
+            World world = eye.getWorld();
+            if (world == null || world != caster.getWorld()) return Optional.empty();
+            eye.checkFinite();
+            if (!world.isChunkLoaded(eye.getBlockX() >> 4, eye.getBlockZ() >> 4)) return Optional.empty();
+            Vector direction = eye.getDirection();
+            if (direction == null) return Optional.empty();
+            // Start the first swept segment at the eye so a nearby wall cannot be skipped.
+            return Optional.of(new Aim(new Vec3(eye.getX(), eye.getY(), eye.getZ()),
+                    new Vec3(direction.getX(), direction.getY(), direction.getZ())));
+        } catch (IllegalArgumentException invalidAim) {
+            return Optional.empty();
+        }
     }
 
     @Override

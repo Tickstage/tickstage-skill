@@ -43,14 +43,14 @@ public final class SkillValidation {
             if (resource == null) throw new IllegalArgumentException(source + " 未定义的资源 " + id);
             if (price > resource.max()) throw new IllegalArgumentException(source + " 消耗超过资源上限 " + id);
         });
-        if (skill.preparation().fx() != null) check(source, List.of(skill.preparation().fx()));
-        check(source, skill.release());
+        if (skill.preparation().fx() != null) checkActions(source, List.of(skill.preparation().fx()));
+        checkActions(source, skill.release());
     }
 
     public void check(String source, StatusDefinition status) {
         for (var modifier : status.modifiers()) checkAttribute(source, modifier.key());
-        if (status.periodic() != null) check(source, List.of(status.periodic()));
-        if (status.onFull() != null) check(source, List.of(status.onFull()));
+        if (status.periodic() != null) checkActions(source, List.of(status.periodic()));
+        if (status.onFull() != null) checkActions(source, List.of(status.onFull()));
     }
 
     private void checkReferences(String source, Set<String> attributes, Set<String> balances) {
@@ -65,25 +65,25 @@ public final class SkillValidation {
         if (!attribute.test(key)) throw new IllegalArgumentException(source + " 不支持的属性 " + key);
     }
 
-    private void check(String source, List<Action> actions) {
+    void checkActions(String source, List<Action> actions) {
         for (var action : actions) {
             switch (action) {
                 case Action.Branch branch -> {
                     checkReferences(source, branch.condition().attributes(), branch.condition().resources());
-                    check(source, branch.thenActions());
-                    check(source, branch.elseActions());
+                    checkActions(source, branch.thenActions());
+                    checkActions(source, branch.elseActions());
                 }
                 case Action.Zone zone -> {
                     var spec = zone.spec();
-                    check(source, spec.onEnter());
-                    check(source, spec.onExit());
-                    check(source, spec.onPulse());
-                    check(source, spec.onExpire());
+                    checkActions(source, spec.onEnter());
+                    checkActions(source, spec.onExit());
+                    checkActions(source, spec.onPulse());
+                    checkActions(source, spec.onExpire());
                 }
-                case Action.Area area -> check(source, area.effects());
-                case Action.Projectile p -> check(source, p.onHit());
-                case Action.Chain chain -> check(source, chain.effects());
-                case Action.Repeat repeat -> check(source, repeat.effects());
+                case Action.Area area -> checkActions(source, area.effects());
+                case Action.Projectile p -> checkActions(source, p.onHit());
+                case Action.Chain chain -> checkActions(source, chain.effects());
+                case Action.Repeat repeat -> checkActions(source, repeat.effects());
                 case Action.Resource change -> {
                     if (resources != null && !resources.containsKey(change.id()))
                         throw new IllegalArgumentException(source + " 未定义的资源 " + change.id());
@@ -102,7 +102,7 @@ public final class SkillValidation {
                     if (!damageType.test(damage.type()))
                         throw new IllegalArgumentException(source + " 不支持的伤害类型 " + damage.type());
                     checkReferences(source, damage.amount().attributes(), damage.amount().resources());
-                    check(source, damage.onDamage());
+                    checkActions(source, damage.onDamage());
                 }
             }
         }

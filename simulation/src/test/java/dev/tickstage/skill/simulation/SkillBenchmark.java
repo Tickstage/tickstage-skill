@@ -156,7 +156,7 @@ public final class SkillBenchmark {
                     for (int i = first; i < end; i++) {
                         var skill = scenario.skills.get((i + tick / PERIOD) % scenario.skills.size());
                         var target = switch (skill.target()) {
-                            case SELF -> null;
+                            case SELF, AIM -> null;
                             case ALLY -> casters[i ^ 1]; // Pair adjacent teammates in each row.
                             case ENEMY -> targets[(i / 10) * 50 + (i % 10) * 2];
                         };

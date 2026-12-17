@@ -77,8 +77,11 @@ public final class SkillCompiler {
         var selection = root.get("target");
         if (selection != null) {
             if (selection.isString()) {
-                if (!selection.string().equals("self")) throw selection.error("expected self or a target mapping");
-                target = Skill.Target.SELF;
+                target = switch (selection.string()) {
+                    case "self" -> Skill.Target.SELF;
+                    case "aim" -> Skill.Target.AIM;
+                    default -> throw selection.error("expected self, aim or a target mapping");
+                };
             } else {
                 var fields = selection.fields("type", "range");
                 var type = fields.get("type");
@@ -104,8 +107,10 @@ public final class SkillCompiler {
         Charge charge = root.get("charge") == null ? null : charge(root.get("charge"));
         if (visual != null && windup == 0 && charge == null)
             throw visual.error("cast.fx requires a positive duration or charge");
-        var preparation = new Skill.Preparation(windup, interruptible, charge,
-                visual == null ? null : fx(visual, Action.Fx.Anchor.CASTER));
+        var castFx = visual == null ? null : fx(visual, Action.Fx.Anchor.CASTER);
+        if (target == Skill.Target.AIM && castFx != null && castFx.at() == Action.Fx.Anchor.TARGET)
+            throw visual.error("Aimed preparation FX requires caster or origin");
+        var preparation = new Skill.Preparation(windup, interruptible, charge, castFx);
         int recovery = root.get("recovery") == null ? 0
                 : ticks(root.get("recovery").fields("duration").require("duration"), 0);
         int cooldown = root.get("cooldown") == null ? 0 : ticks(root.get("cooldown"), 0);
@@ -360,7 +365,7 @@ public final class SkillCompiler {
         }
 
         private Action.Projectile projectile(YamlValue body) {
-            var fields = body.fields("speed", "range", "lifetime", "turnRate", "radius", "pierce", "onHit");
+            var fields = body.fields("speed", "range", "lifetime", "turnRate", "radius", "pierce", "yaw", "pitch", "onHit");
             var spec = new ProjectileSpec(
                     bounded(fields.require("speed"), 1280, false),
                     distance(fields.require("range")),
@@ -368,7 +373,9 @@ public final class SkillCompiler {
                     fields.get("turnRate") == null ? 0 : bounded(fields.get("turnRate"), 180, true),
                     fields.get("radius") == null ? 0.2 : bounded(fields.get("radius"), 4, true),
                     fields.get("pierce") == null ? 0 : fields.get("pierce").integer(0, 16));
-            return new Action.Projectile(spec, actions(fields.require("onHit"), Scope.IMMEDIATE));
+            double yaw = offset(fields.get("yaw"), 180);
+            double pitch = offset(fields.get("pitch"), 90);
+            return new Action.Projectile(spec, actions(fields.require("onHit"), Scope.IMMEDIATE), yaw, pitch);
         }
 
         private Action.Damage hit(YamlValue body) {
@@ -541,6 +548,15 @@ public final class SkillCompiler {
         } catch (IllegalArgumentException e) {
             throw value.error("invalid identifier");
         }
+    }
+
+    private static double offset(YamlValue value, int max) {
+        if (value == null) return 0;
+        BigDecimal degrees = new BigDecimal(value.decimal());
+        double number = degrees.doubleValue();
+        if (degrees.abs().compareTo(BigDecimal.valueOf(max)) > 0 || (number == 0 && degrees.signum() != 0))
+            throw value.error("expected angle in [-" + max + ", " + max + "] degrees");
+        return number;
     }
 
     private static double distance(YamlValue value) {

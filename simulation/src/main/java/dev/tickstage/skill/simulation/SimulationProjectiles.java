@@ -1,6 +1,7 @@
 package dev.tickstage.skill.simulation;
 
 import dev.tickstage.skill.core.projectile.Aabb;
+import dev.tickstage.skill.core.projectile.Aim;
 import dev.tickstage.skill.core.projectile.Collision;
 import dev.tickstage.skill.core.projectile.ProjectileWorld;
 import dev.tickstage.skill.core.projectile.Vec3;
@@ -40,6 +41,11 @@ public final class SimulationProjectiles implements ProjectileWorld {
 
     @Override
     public boolean active(UUID actor) { return simulation.active(actor); }
+
+    @Override
+    public Optional<Aim> aim(UUID actor) {
+        return active(actor) ? Optional.of(new Aim(simulation.point(actor), simulation.facing(actor))) : Optional.empty();
+    }
 
     @Override
     public Optional<Vec3> position(UUID actor) {

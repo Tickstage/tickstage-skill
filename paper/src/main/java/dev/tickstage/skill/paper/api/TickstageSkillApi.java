@@ -22,7 +22,7 @@ public interface TickstageSkillApi {
     }
 
     /**
-     * Cast at level 1. A null target is allowed for self-targeted skills. ACCEPTED may begin a windup
+     * Cast at level 1. Use a null target for self-targeted or aimed skills. ACCEPTED may begin a windup
      * and does not guarantee a hit. Never retry an uncertain resource transaction.
      */
     default Result cast(UUID caster, UUID target, String skillId) {
@@ -30,7 +30,7 @@ public interface TickstageSkillApi {
     }
 
     /**
-     * Cast at the level authorized by the calling plugin. A null target is allowed for self skills.
+     * Cast at the level authorized by the calling plugin. For aimed shots pass null. The server reads the caster’s current eye pose on each firing tick.
      * CLOSED and UNKNOWN_SKILL take precedence over level validation.
      * @throws IllegalArgumentException if level is outside 1 through {@link #maxLevel(String)}
      */

@@ -7,6 +7,9 @@ import java.util.UUID;
 public interface ProjectileWorld {
     boolean active(UUID actor);
 
+    /** Snapshot of the firing pose. Empty when directional casts are unavailable. */
+    default Optional<Aim> aim(UUID actor) { return Optional.empty(); }
+
     /** Empty if the tracking target is no longer available. */
     Optional<Vec3> position(UUID actor);
 

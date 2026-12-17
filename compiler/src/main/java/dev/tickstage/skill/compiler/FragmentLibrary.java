@@ -52,9 +52,9 @@ final class FragmentLibrary {
             var effects = definition.effects();
             var fragment = compiler.compileShared(effects, this);
             try {
-                // Apply the same weighted action and nesting limits even to unused definitions.
-                var skill = new Skill(id, id, 1, 0, true, 0, fragment.actions());
-                if (validation != null) validation.check("共享片段 " + id, skill);
+                // Validate every definition. Target-specific restrictions belong to the receiving skill.
+                Skill.checkRelease(fragment.actions());
+                if (validation != null) validation.checkActions("共享片段 " + id, fragment.actions());
             } catch (IllegalArgumentException error) {
                 throw effects.error(error.getMessage());
             }
