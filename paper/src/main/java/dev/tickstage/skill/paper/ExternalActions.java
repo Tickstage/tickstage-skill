@@ -1,5 +1,6 @@
 package dev.tickstage.skill.paper;
 
+import dev.tickstage.skill.compiler.ActionCatalog;
 import dev.tickstage.skill.core.ExtensionCall;
 import dev.tickstage.skill.core.ExtensionSignature;
 import dev.tickstage.skill.core.Skill;
@@ -107,6 +108,18 @@ final class ExternalActions implements Listener {
         } finally {
             executing = false;
         }
+    }
+
+    ActionCatalog snapshot() {
+        refresh();
+        var entries = active;
+        var available = new ArrayList<ExtensionSignature>();
+        for (var entry : entries.values()) {
+            if (available(entry.signature)) available.add(entry.signature);
+        }
+        if (dirty || refreshing || executing || closed || entries != active)
+            throw new IllegalStateException("扩展服务正在变更，请重试");
+        return new ActionCatalog(available);
     }
 
     List<String> describe(Collection<Skill> skills) {

@@ -68,6 +68,8 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
     private BukkitTask ticker;
     private Map<String, ResourceDefinition> resources;
     private PendingReload reload;
+    private PendingExport export;
+    private record PendingExport(CommandSender sender, FutureTask<String> task) {}
 
     private record PendingReload(CommandSender sender, FutureTask<SkillCatalog> task) {}
 
@@ -190,6 +192,8 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         buffered.clear();
         catalog = SkillCatalog.EMPTY;
         loader = null;
+        if (export != null) export.task().cancel(false);
+        export = null;
         if (reload != null) reload.task().cancel(false);
         reload = null;
     }
@@ -247,7 +251,11 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
             case "list" -> sender.sendMessage("已加载技能 " + catalog.skills().keySet());
             case "reload" -> reloadSkills(sender);
             case "effects" -> sender.sendMessage("已加载 Studio 特效 " + catalog.effects().keySet());
-            case "actions" -> actions.describe(catalog.skills().values()).forEach(sender::sendMessage);
+            case "actions" -> {
+                if (args.length == 1) actions.describe(catalog.skills().values()).forEach(sender::sendMessage);
+                else if (args.length == 2 && args[1].equalsIgnoreCase("export")) exportActions(sender);
+                else return false;
+            }
             case "performance" -> {
                 sender.sendMessage("Studio 特效 " + playback.size() + "  已预留展示实体 " + playback.reservedDisplays()
                         + "  累计跳过 " + playback.skipped());
@@ -456,6 +464,23 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         }
     }
 
+    private void exportActions(CommandSender sender) {
+        if (export != null) {
+            sender.sendMessage("正在导出扩展动作清单");
+            return;
+        }
+        try {
+            var snapshot = actions.snapshot();
+            var root = getDataFolder().toPath();
+            var task = new FutureTask<>(() -> "已导出 " + snapshot.size() + " 个可用扩展动作至 "
+                    + ActionExport.write(root, snapshot));
+            getServer().getScheduler().runTaskAsynchronously(this, task);
+            export = new PendingExport(sender, task);
+        } catch (IllegalStateException failure) {
+            sender.sendMessage(failure.getMessage());
+        }
+    }
+
     private void reloadSkills(CommandSender sender) {
         if (reload != null) {
             sender.sendMessage("技能正在重载");
@@ -471,6 +496,12 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
     }
 
     private void tick() {
+        if (export != null && export.task().isDone()) {
+            var ready = export;
+            export = null;
+            ready.sender().sendMessage(ready.task().state() == FutureTask.State.SUCCESS
+                    ? ready.task().resultNow() : "扩展动作清单导出失败 " + ready.task().exceptionNow().getMessage());
+        }
         if (reload != null && reload.task().isDone()) {
             var ready = reload;
             reload = null;
@@ -504,6 +535,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
             case 1 -> admin ? List.of("list", "effects", "combo", "cast", "release", "interrupt", "resources", "reload", "castas", "performance", "actions")
                             : List.of("list", "effects", "combo", "cast", "release", "interrupt", "resources");
             case 2 -> switch (args[0].toLowerCase(Locale.ROOT)) {
+                case "actions" -> admin ? List.of("export") : List.<String>of();
                 case "combo" -> catalog.combos().keySet();
                 case "cast" -> catalog.skills().keySet();
                 default -> List.<String>of();

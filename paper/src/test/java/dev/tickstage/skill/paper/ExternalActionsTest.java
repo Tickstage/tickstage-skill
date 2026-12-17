@@ -97,6 +97,21 @@ class ExternalActionsTest {
         assertEquals(2, scans);
     }
 
+    @Test void snapshotsAreDetachedAndOnlyIncludeUniqueEnabledServices() throws Exception {
+        add("Demo", mark);
+        var original = actions.snapshot();
+        assertEquals(1, original.size());
+        enabled = false;
+        assertEquals(0, actions.snapshot().size());
+        enabled = true;
+        add("Demo", mark);
+        actions.changed(SkillActionProvider.class, false);
+        assertEquals(0, actions.snapshot().size());
+        assertTrue(original.json().contains("demo:mark"));
+        actions.close();
+        assertThrows(IllegalStateException.class, actions::snapshot);
+    }
+
     @Test void duplicateIdsBlockOnlyThatActionAndDifferentPluginCannotTakeOver() {
         var independent = new ExtensionSignature("demo:independent", Set.of(), Set.of());
         add("Demo", mark);
