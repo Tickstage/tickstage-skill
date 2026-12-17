@@ -12,8 +12,8 @@ export function defineStatus(definition: StatusDefinition): StatusDefinition {
     throw new RangeError("Expected reset, extend or keep");
   }
   if (controls && (!controls.length || new Set(controls).size !== controls.length ||
-      controls.some(control => !["root", "stun", "silence"].includes(control)))) {
-    throw new RangeError("Expected distinct controls from root, stun and silence");
+      controls.some(control => !["root", "stun", "silence", "block_projectiles", "reflect_projectiles"].includes(control)))) {
+    throw new RangeError("Expected distinct supported control names");
   }
   if (modifiers && (!modifiers.length || modifiers.length > 64)) {
     throw new RangeError("Expected 1..64 modifiers");

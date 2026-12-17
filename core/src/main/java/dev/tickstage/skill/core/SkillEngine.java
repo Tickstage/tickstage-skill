@@ -73,7 +73,14 @@ public final class SkillEngine implements AutoCloseable {
         motions = new MotionEngine(world.motionWorld());
         zones = new ZoneEngine(world, zoneEffects(Power.BASE));
         space = world.projectileWorld();
-        flights = space == null ? null : new ProjectileEngine(space);
+        flights = space == null ? null : new ProjectileEngine(space, this::projectileContact);
+    }
+
+    private ProjectileEngine.Contact projectileContact(UUID victim) {
+        if (controls.size() == 0) return ProjectileEngine.Contact.HIT;
+        if (controlled(victim, Control.REFLECT_PROJECTILES)) return ProjectileEngine.Contact.REFLECT;
+        if (controlled(victim, Control.BLOCK_PROJECTILES)) return ProjectileEngine.Contact.BLOCK;
+        return ProjectileEngine.Contact.HIT;
     }
 
     public int stacks(UUID source, UUID target, String statusId) {

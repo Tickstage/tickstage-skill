@@ -122,7 +122,7 @@ export type InputBinding = {
   | { combo: string; skill?: never }
 );
 
-export type Control = "root" | "stun" | "silence";
+export type Control = "root" | "stun" | "silence" | "block_projectiles" | "reflect_projectiles";
 export type StatusModifier = { attribute: string } & (
   | { add: number; multiplier?: number }
   | { add?: number; multiplier: number }

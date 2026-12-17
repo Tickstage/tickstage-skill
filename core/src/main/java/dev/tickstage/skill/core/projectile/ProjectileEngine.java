@@ -8,17 +8,27 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.BiConsumer;
+import java.util.function.Function;
 
 /** Single-threaded, driven by the host at 20 ticks per second. */
 public final class ProjectileEngine implements AutoCloseable {
+    public enum Contact { HIT, BLOCK, REFLECT }
+
     private final ProjectileWorld world;
+    private final Function<UUID, Contact> defense;
     private final Map<Long, Flight> flights = new LinkedHashMap<>();
     private long lastId;
     private boolean closed;
     private boolean ticking;
 
     public ProjectileEngine(ProjectileWorld world) {
+        this(world, actor -> Contact.HIT);
+    }
+
+    /** Resolve entity defenses before counting a hit. Terrain always stops the flight. */
+    public ProjectileEngine(ProjectileWorld world, Function<UUID, Contact> defense) {
         this.world = Objects.requireNonNull(world);
+        this.defense = Objects.requireNonNull(defense);
     }
 
     /** Target may be null. Each hit receives the current owner and the actor contacted. */
@@ -93,6 +103,7 @@ public final class ProjectileEngine implements AutoCloseable {
         UUID owner, target;
         Vec3 position, direction;
         int age, revision;
+        boolean reflectedByDefense;
         double distance, roundingError;
 
         Flight(long id, UUID owner, UUID target, Vec3 origin, Vec3 direction, ProjectileSpec spec,
@@ -123,6 +134,29 @@ public final class ProjectileEngine implements AutoCloseable {
             } catch (RuntimeException ignored) {
                 // Diagnostics must not interrupt unrelated flights.
             }
+        }
+
+        // Defensive reflections are limited to one. Explicit redirects keep their original semantics.
+        void returnToOwner(UUID defender, int version) {
+            if (reflectedByDefense) {
+                cancel(id);
+                return;
+            }
+            boolean valid = world.active(owner);
+            if (!current(version)) return;
+            if (!valid) {
+                cancel(id);
+                return;
+            }
+            Vec3 destination = world.position(owner).orElse(null);
+            if (!current(version)) return;
+            Vec3 offset = destination == null ? null : destination.subtract(position);
+            if (offset == null || offset.length() == 0) {
+                cancel(id);
+                return;
+            }
+            reflectedByDefense = true;
+            reflect(id, defender, offset);
         }
 
         void advance(int version) {
@@ -166,6 +200,19 @@ public final class ProjectileEngine implements AutoCloseable {
                 if (actor == null || excluded.contains(actor)) {
                     cancel(id);
                     return;
+                }
+                Contact decision = defense.apply(actor);
+                if (!current(version)) return;
+                switch (decision) {
+                    case BLOCK -> {
+                        cancel(id);
+                        return;
+                    }
+                    case REFLECT -> {
+                        returnToOwner(actor, version);
+                        return;
+                    }
+                    case HIT -> {}
                 }
                 hits.add(actor);
                 onHit.accept(owner, actor);

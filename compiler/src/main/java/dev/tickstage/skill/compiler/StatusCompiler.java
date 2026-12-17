@@ -47,11 +47,13 @@ public final class StatusCompiler {
         }
         var controls = EnumSet.noneOf(Control.class);
         if (root.get("controls") != null) {
-            for (var item : root.get("controls").sequence(3)) {
+            for (var item : root.get("controls").sequence(Control.values().length)) {
                 var control = switch (item.string()) {
                     case "stun" -> Control.STUN;
                     case "silence" -> Control.SILENCE;
                     case "root" -> Control.ROOT;
+                    case "block_projectiles" -> Control.BLOCK_PROJECTILES;
+                    case "reflect_projectiles" -> Control.REFLECT_PROJECTILES;
                     default -> throw item.error("expected stun, silence or root");
                 };
                 if (!controls.add(control)) throw item.error("duplicate control");

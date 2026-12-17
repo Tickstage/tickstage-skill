@@ -1,5 +1,5 @@
 package dev.tickstage.skill.core.control;
 
 public enum Control {
-    STUN, SILENCE, ROOT
+    STUN, SILENCE, ROOT, BLOCK_PROJECTILES, REFLECT_PROJECTILES
 }

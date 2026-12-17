@@ -27,7 +27,7 @@ test("the Java checker links generated skills, statuses, resources, passives, co
   mkdirSync(statuses);
   const ember = defineStatus({
     id: "ember", duration: "4s", maxStacks: 3, refresh: "extend",
-    controls: ["root", "stun", "silence"],
+    controls: ["root", "stun", "silence", "block_projectiles", "reflect_projectiles"],
     modifiers: [{ attribute: "attack", add: -1, multiplier: 0.9 }],
     pulse: { interval: "0.25s", damage: { amount: "caster.attack * 0.2", type: "magic" } },
     onFull: { damage: 4 },

@@ -8,6 +8,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import static dev.tickstage.skill.core.projectile.ProjectileEngine.Contact.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ProjectileEngineTest {
@@ -182,5 +183,156 @@ class ProjectileEngineTest {
         assertThrows(IllegalArgumentException.class, () -> new ProjectileSpec(20, 32, 1, Double.NaN, 0, 0));
         assertThrows(IllegalArgumentException.class, () -> engine.launch(OWNER, A, START, START, FAST, (o, a) -> fail()));
         assertEquals(0, engine.size());
+    }
+
+    @Test
+    void blockStopsBeforeHitEvenWithPierceAndTerrainNeverQueriesDefense() {
+        var block = new ProjectileEngine(new ContactWorld(), actor -> {
+            assertEquals(A, actor);
+            return BLOCK;
+        });
+        block.launch(OWNER, A, START, EAST, FAST, (owner, actor) -> fail());
+        block.tick();
+        assertEquals(List.of(EAST.multiply(5)), trail);
+        assertEquals(0, block.size());
+
+        var wall = new ProjectileEngine(new World() {
+            public Optional<Collision> trace(UUID owner, Vec3 from, Vec3 to, double radius, Set<UUID> excluded) {
+                return Optional.of(Collision.block(0.2));
+            }
+        }, actor -> fail("Terrain is not a defender"));
+        wall.launch(OWNER, A, START, EAST, FAST, (owner, actor) -> fail());
+        wall.tick();
+        assertEquals(EAST.multiply(2), trail.getLast());
+        assertEquals(0, wall.size());
+    }
+
+    @Test
+    void reflectionRedirectsAtContactAndPreservesPiercingHistoryAndRemainingHits() {
+        var world = new World() {
+            public Optional<Collision> trace(UUID owner, Vec3 from, Vec3 to, double radius, Set<UUID> excluded) {
+                if (owner.equals(OWNER)) {
+                    if (!excluded.contains(A)) return Optional.of(Collision.hit(0.2, A));
+                    return Optional.of(Collision.hit(0.5, B));
+                }
+                assertEquals(B, owner);
+                assertEquals(Set.of(B, A), excluded);
+                return Optional.of(Collision.hit(0.5, OWNER));
+            }
+            public Optional<Vec3> position(UUID actor) {
+                assertEquals(OWNER, actor);
+                return Optional.of(new Vec3(3, 4, 0));
+            }
+        };
+        var engine = new ProjectileEngine(world, actor -> actor.equals(B) ? REFLECT : HIT);
+        long id = engine.launch(OWNER, A, START, EAST, new ProjectileSpec(200, 32, 20, 0, 0, 1),
+                (owner, actor) -> {
+                    hits.add(actor);
+                    assertEquals(actor.equals(A) ? OWNER : B, owner);
+                });
+        engine.tick();
+        assertEquals(List.of(A), hits);
+        var reflected = engine.state(id).orElseThrow();
+        assertEquals(B, reflected.owner());
+        assertEquals(OWNER, reflected.target());
+        assertEquals(new Vec3(-0.6, 0.8, 0), reflected.direction());
+        assertEquals(EAST.multiply(6), reflected.position());
+        assertEquals(6, reflected.distance());
+        assertEquals(1, reflected.ageTicks());
+        engine.forget(OWNER);
+        engine.tick();
+        assertEquals(List.of(A, OWNER), hits);
+        assertEquals(new Vec3(3, 4, 0), trail.getLast());
+        assertEquals(0, engine.size());
+    }
+
+    @Test
+    void secondDefensiveReflectionStopsWithoutAnotherBounce() {
+        aim = START;
+        var guards = new ArrayList<UUID>();
+        var engine = new ProjectileEngine(new ContactWorld(), actor -> {
+            guards.add(actor);
+            return REFLECT;
+        });
+        engine.launch(OWNER, A, START, EAST, FAST, (owner, actor) -> fail());
+        engine.tick();
+        assertEquals(1, engine.size());
+        engine.tick();
+        engine.tick();
+        assertEquals(List.of(A, OWNER), guards);
+        assertEquals(List.of(EAST.multiply(5), START), trail);
+        assertEquals(0, engine.size());
+    }
+
+    @Test
+    void reflectionDoesNotResetRangeOrLifetime() {
+        aim = START;
+        for (var spec : List.of(new ProjectileSpec(200, 8, 8, 0, 0, 0),
+                new ProjectileSpec(200, 32, 1, 0, 0, 0))) {
+            trail.clear();
+            var engine = new ProjectileEngine(new World() {
+                public Optional<Collision> trace(UUID owner, Vec3 from, Vec3 to, double radius, Set<UUID> excluded) {
+                    return owner.equals(OWNER) ? Optional.of(Collision.hit(0.75, A)) : Optional.empty();
+                }
+            }, actor -> REFLECT);
+            engine.launch(OWNER, A, START, EAST, spec, (owner, actor) -> fail());
+            engine.tick();
+            engine.tick();
+            assertEquals(0, engine.size());
+            if (spec.lifetimeTicks() == 1) assertEquals(List.of(EAST.multiply(7.5)), trail);
+            else assertEquals(List.of(EAST.multiply(6), EAST.multiply(4)), trail);
+        }
+    }
+
+    @Test
+    void missingInactiveOrCoincidentOwnerCannotReceiveAReflection() {
+        for (Vec3 point : new Vec3[]{null, EAST.multiply(5), START}) {
+            aim = point;
+            active = true;
+            var engine = new ProjectileEngine(new ContactWorld(), actor -> {
+                if (point == START) active = false;
+                return REFLECT;
+            });
+            engine.launch(OWNER, A, START, EAST, FAST, (owner, actor) -> fail());
+            engine.tick();
+            assertEquals(0, engine.size());
+        }
+        assertTrue(errors.isEmpty());
+    }
+
+    @Test
+    void aDefenseCallbackCannotReviveCancelledFlightsOrOverrideAnExplicitRedirect() {
+        ProjectileEngine[] ref = new ProjectileEngine[1];
+        long[] id = new long[1];
+        var engine = ref[0] = new ProjectileEngine(new ContactWorld(), actor -> {
+            ref[0].tick();
+            if (actor.equals(A)) assertTrue(ref[0].reflect(id[0], B, new Vec3(0, 1, 0)));
+            else ref[0].cancel(id[0]);
+            return actor.equals(A) ? BLOCK : HIT;
+        });
+        id[0] = engine.launch(OWNER, A, START, EAST, FAST, (owner, actor) -> fail());
+        engine.tick();
+        var redirected = engine.state(id[0]).orElseThrow();
+        assertEquals(B, redirected.owner());
+        assertEquals(new Vec3(0, 1, 0), redirected.direction());
+        assertEquals(1, redirected.ageTicks());
+        engine.tick();
+        assertEquals(0, engine.size());
+    }
+
+    @Test
+    void shutdownDuringOwnerLookupStopsReflectionAndOtherFlights() {
+        ProjectileEngine[] ref = new ProjectileEngine[1];
+        var engine = ref[0] = new ProjectileEngine(new ContactWorld() {
+            public Optional<Vec3> position(UUID actor) {
+                ref[0].close();
+                return Optional.of(START);
+            }
+        }, actor -> REFLECT);
+        for (int n = 0; n < 2; n++) engine.launch(OWNER, A, START, EAST, FAST, (o, a) -> fail());
+        engine.tick();
+        assertEquals(1, trail.size());
+        assertEquals(0, engine.size());
+        assertTrue(errors.isEmpty());
     }
 }

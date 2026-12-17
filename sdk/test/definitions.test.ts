@@ -8,7 +8,7 @@ test("status definitions preserve shorthand, controls and per-stack modifiers", 
   assert.deepEqual(JSON.parse(serializeStatus(minimal)), minimal);
   const complete = defineStatus({
     ...minimal, duration: "60m", maxStacks: 1024, refresh: "keep",
-    controls: ["root", "stun", "silence"],
+    controls: ["root", "stun", "silence", "block_projectiles", "reflect_projectiles"],
     modifiers: [{ attribute: "attack", add: -1 }, { attribute: "armor", multiplier: 0 }],
     pulse: { interval: "0.05s", damage: 1 },
     onFull: { damage: { type: "magic", amount: "caster.attack + 3" } },
