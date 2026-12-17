@@ -97,6 +97,31 @@ class ExternalActionsTest {
         assertEquals(2, scans);
     }
 
+    @Test void timingsIncludeFailuresButNotRejectedCallsAndKeepPerRegistrationTotalsSeparate() {
+        var provider = add("Demo", mark);
+        for (int i = 0; i < 1205; i++) actions.execute(call);
+        provider.run = ignored -> { throw new IllegalStateException("committed"); };
+        actions.execute(call);
+        add("Extra", new ExtensionSignature("demo:extra", Set.of(), Set.of()));
+        actions.changed(SkillActionProvider.class, false);
+        var timings = actions.timings();
+        assertEquals(1200, timings.count());
+        assertTrue(timings.p50() <= timings.p95() && timings.p95() <= timings.p99() && timings.p99() <= timings.max());
+        var lines = actions.describe(List.of());
+        assertTrue(lines.stream().anyMatch(line -> line.contains("demo:mark") && line.contains("本次注册调用 1206  异常 1")));
+        assertTrue(lines.stream().anyMatch(line -> line.contains("demo:extra") && line.contains("本次注册调用 0")));
+        enabled = false;
+        actions.execute(call);
+        assertEquals(timings, actions.timings());
+        assertTrue(actions.describe(List.of()).getFirst().contains("可用 0"));
+        enabled = true;
+        registrations.clear();
+        add("Demo", mark);
+        actions.changed(SkillActionProvider.class, false);
+        assertTrue(actions.describe(List.of()).getLast().contains("本次注册调用 0"));
+        assertEquals(timings, actions.timings());
+    }
+
     @Test void snapshotsAreDetachedAndOnlyIncludeUniqueEnabledServices() throws Exception {
         add("Demo", mark);
         var original = actions.snapshot();
