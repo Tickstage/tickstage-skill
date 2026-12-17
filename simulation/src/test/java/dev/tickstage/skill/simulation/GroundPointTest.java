@@ -78,6 +78,56 @@ class GroundPointTest {
         assertEquals(.5, sim.pointEffects().getFirst().point().position().y());
     }
 
+    @Test void explicitPointsShareAdmissionCostsAndDoNotDependOnTheFacingDirection() {
+        var world = sim.pickGround(actor, 10).orElseThrow().world();
+        var point = new GroundPoint(world, new Vec3(6, 0, 0), 88);
+        sim.face(actor, 0, 1, 0);
+        var spell = skill(0, sign, area);
+        assertEquals(INVALID_TARGET, engine.castAt(actor, null, spell, 1));
+        assertEquals(INVALID_TARGET, engine.castAt(actor, point, new Skill("other", "other", 10,
+                0, true, 0, List.of(hit)), 1));
+        for (var invalid : List.of(new GroundPoint(UUID.randomUUID(), point.position(), 0),
+                new GroundPoint(world, new Vec3(6, .1, 0), 0),
+                new GroundPoint(world, new Vec3(6, -1, 0), 0),
+                new GroundPoint(world, new Vec3(11, 0, 0), 0))) {
+            assertEquals(INVALID_TARGET, engine.castAt(actor, invalid, spell, 1));
+        }
+        sim.setGroundLoaded(false);
+        assertEquals(INVALID_TARGET, engine.castAt(actor, point, spell, 1));
+        sim.setGroundLoaded(true);
+        assertEquals(40, engine.balance(actor, "mana"));
+        assertEquals(0, engine.cooldownRemaining(actor, spell.id()));
+        assertEquals(ACCEPTED, engine.castAt(actor, point, spell, 1));
+        assertEquals(point, sim.pointEffects().getFirst().point());
+        assertEquals(96, sim.health(enemy));
+        assertEquals(33, engine.balance(actor, "mana"));
+        assertEquals(COOLDOWN, engine.cast(actor, null, spell));
+        assertEquals(COOLDOWN, engine.castAt(actor, point, spell, 1));
+    }
+
+    @Test void explicitChargeRechecksTargetAndUsesTheAuthorizedLevelOnRelease() {
+        var point = sim.pickGround(actor, 10).orElseThrow();
+        sim.face(actor, 0, 1, 0);
+        var charged = new Skill("charged", "charged", 10,
+                new Skill.Preparation(0, true, new Charge(1, 4, 2), sign), 10,
+                List.of(new Action.Area(shape, AreaAnchor.POINT, 8, true, List.of(
+                        new Action.Damage(Formula.compileSkill("skill.level"), "magic")), AreaTarget.ENEMIES)),
+                Map.of("mana", 10d), Skill.Target.POINT, 0, 3);
+        assertEquals(ACCEPTED, engine.castAt(actor, point, charged, 3));
+        sim.advance(1);
+        sim.projectileWorld().addObstacle(new Aabb(new Vec3(2, 0, -1), new Vec3(3, 3, 1)));
+        assertEquals(INVALID_TARGET, engine.release(actor));
+        assertEquals(40, engine.balance(actor, "mana"));
+        assertEquals(INVALID_TARGET, engine.castAt(actor, point, charged, 3));
+        sim.projectileWorld().clearObstacles();
+        floor();
+        assertEquals(ACCEPTED, engine.castAt(actor, point, charged, 3));
+        sim.advance(4);
+        assertEquals(30, engine.balance(actor, "mana"));
+        assertEquals(94, sim.health(enemy));
+        assertTrue(sim.errors().isEmpty());
+    }
+
     @Test void paymentRechecksSupportRangeAndVisibilityWithoutRetargeting() {
         var spell = skill(2, zone);
         assertEquals(ACCEPTED, engine.cast(actor, null, spell));

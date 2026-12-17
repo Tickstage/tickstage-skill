@@ -3,6 +3,7 @@ package dev.tickstage.skill.paper;
 import dev.tickstage.skill.core.Skill;
 import dev.tickstage.skill.core.SkillEngine;
 import dev.tickstage.skill.paper.api.TickstageSkillApi;
+import dev.tickstage.skill.core.geometry.GroundPoint;
 
 import java.util.Map;
 import java.util.Objects;
@@ -46,6 +47,15 @@ final class PaperSkillService implements TickstageSkillApi {
         Skill skill = skillId == null ? null : catalog.get().get(skillId);
         if (skill == null) return Result.UNKNOWN_SKILL;
         return translate(metrics.cast(caster, target, skill, level));
+    }
+
+    @Override
+    public Result castAt(UUID caster, GroundPoint point, String skillId, int level) {
+        checkThread();
+        if (engine == null) return Result.CLOSED;
+        Skill skill = skillId == null ? null : catalog.get().get(skillId);
+        if (skill == null) return Result.UNKNOWN_SKILL;
+        return translate(metrics.castAt(caster, point, skill, level));
     }
 
     @Override

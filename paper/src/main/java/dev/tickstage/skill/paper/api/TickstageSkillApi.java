@@ -1,5 +1,6 @@
 package dev.tickstage.skill.paper.api;
 
+import dev.tickstage.skill.core.geometry.GroundPoint;
 import java.util.Set;
 import java.util.UUID;
 
@@ -35,6 +36,20 @@ public interface TickstageSkillApi {
      * @throws IllegalArgumentException if level is outside 1 through {@link #maxLevel(String)}
      */
     Result cast(UUID caster, UUID target, String skillId, int level);
+
+    /**
+     * Supply a ground surface for a point skill, for example from a boss controller.
+     * The caster need not face the point. Same-world, loaded terrain, reach, line of sight
+     * and the upper collision surface are checked both at admission and before payment.
+     * Null, inaccessible points and non-point skills return INVALID_TARGET.
+     */
+    default Result castAt(UUID caster, GroundPoint point, String skillId, int level) {
+        return Result.INVALID_TARGET;
+    }
+
+    default Result castAt(UUID caster, GroundPoint point, String skillId) {
+        return castAt(caster, point, skillId, 1);
+    }
 
     /** Current skill level limit (1 to 1000). Unknown skill IDs throw IllegalArgumentException. */
     int maxLevel(String skillId);

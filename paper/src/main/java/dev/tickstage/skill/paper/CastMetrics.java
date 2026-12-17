@@ -3,6 +3,7 @@ package dev.tickstage.skill.paper;
 import dev.tickstage.skill.core.CastResult;
 import dev.tickstage.skill.core.Skill;
 import dev.tickstage.skill.core.SkillEngine;
+import dev.tickstage.skill.core.geometry.GroundPoint;
 
 import java.util.Objects;
 import java.util.UUID;
@@ -27,6 +28,15 @@ final class CastMetrics {
         long start = System.nanoTime();
         try {
             return count(engine.cast(actor, target, skill, level));
+        } finally {
+            record(start);
+        }
+    }
+
+    CastResult castAt(UUID actor, GroundPoint point, Skill skill, int level) {
+        long start = System.nanoTime();
+        try {
+            return count(engine.castAt(actor, point, skill, level));
         } finally {
             record(start);
         }

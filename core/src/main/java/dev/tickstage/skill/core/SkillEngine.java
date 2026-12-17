@@ -146,6 +146,17 @@ public final class SkillEngine implements AutoCloseable {
 
     /** A trusted caller chooses the level. All levels share the same cooldown and resource costs. */
     public CastResult cast(UUID caster, UUID target, Skill skill, int level) {
+        return begin(caster, target, null, skill, level);
+    }
+
+    /** Cast at a specific surface without rotating the caster. The host still verifies reachability. */
+    public CastResult castAt(UUID caster, GroundPoint point, Skill skill, int level) {
+        if (closed) return CastResult.CLOSED;
+        if (point == null || !skill.pointTarget()) return CastResult.INVALID_TARGET;
+        return begin(caster, null, point, skill, level);
+    }
+
+    private CastResult begin(UUID caster, UUID target, GroundPoint point, Skill skill, int level) {
         if (closed) return CastResult.CLOSED;
         Objects.requireNonNull(skill);
         if (level < 1 || level > skill.maxLevel())
@@ -169,6 +180,7 @@ public final class SkillEngine implements AutoCloseable {
             return CastResult.COMBAT_UNAVAILABLE;
         }
         Cast cast = new Cast(caster, target, skill, claim, level);
+        cast.point = point;
         active.put(caster, cast);
         dispatching = true;
         try {
@@ -311,10 +323,13 @@ public final class SkillEngine implements AutoCloseable {
                 if (!preparing) cast.stopFx();
                 if (!cast.alive(cast.caster)) return CastResult.INVALID_CASTER;
                 if (cast.skill.pointTarget()) {
-                    if (initial) cast.point = world.pickGround(cast.caster, cast.skill.range()).orElse(null);
-                    if (cast.point == null || !cast.running()
-                            || !initial && !world.canReachGround(cast.caster, cast.point, cast.skill.range()))
+                    if (cast.point == null) {
+                        cast.point = world.pickGround(cast.caster, cast.skill.range()).orElse(null);
+                        if (cast.point == null || !cast.running() || !world.pointActive(cast.caster, cast.point))
+                            return CastResult.INVALID_TARGET;
+                    } else if (!world.canReachGround(cast.caster, cast.point, cast.skill.range())) {
                         return CastResult.INVALID_TARGET;
+                    }
                 } else if (cast.skill.aimTarget()) {
                     if (!cast.captureAim()) return CastResult.INVALID_TARGET;
                     if (cast.claim.needsDash) {

@@ -5,6 +5,8 @@ import dev.tickstage.skill.core.CombatWorld;
 import dev.tickstage.skill.core.DamageRequest;
 import dev.tickstage.skill.core.DamageResult;
 import dev.tickstage.skill.core.Formula;
+import dev.tickstage.skill.core.geometry.GroundPoint;
+import dev.tickstage.skill.core.projectile.Vec3;
 import dev.tickstage.skill.core.Skill;
 import dev.tickstage.skill.core.SkillEngine;
 import dev.tickstage.skill.core.resource.ResourceDefinition;
@@ -30,9 +32,19 @@ class PaperSkillServiceTest {
     private final Map<String, Skill> catalog = new HashMap<>();
     private boolean primary = true;
     private int submissions;
+    private final GroundPoint fixed = new GroundPoint(UUID.randomUUID(), new Vec3(1, 2, 3), 20);
+    private GroundPoint rendered;
     private double lastAmount;
     private final CombatWorld world = new CombatWorld() {
         @Override public boolean active(UUID actor) { return actor.equals(caster) || actor.equals(target); }
+        @Override public boolean canReachGround(UUID source, GroundPoint point, double range) {
+            return source.equals(caster) && point.equals(fixed);
+        }
+        @Override public boolean pointActive(UUID source, GroundPoint point) { return fixed.equals(point); }
+        @Override public UUID pointFx(Action.Fx effect, UUID source, GroundPoint point, boolean hold) {
+            rendered = point;
+            return null;
+        }
         @Override public boolean canTarget(UUID source, UUID from, UUID victim, double range) {
             return source.equals(caster) && victim.equals(target);
         }
@@ -57,6 +69,33 @@ class PaperSkillServiceTest {
     private final TickstageSkillApi api = service;
 
     @AfterEach void close() { engine.close(); }
+
+    @Test void explicitGroundCastsUseTheSharedMetricsAndRespectThreadAndServiceLifetimes() {
+        var compiler = new dev.tickstage.skill.compiler.SkillCompiler();
+        var metrics = new CastMetrics(engine, 8);
+        var service = new PaperSkillService(engine, () -> catalog, () -> primary, metrics);
+        assertEquals(UNKNOWN_SKILL, service.castAt(caster, fixed, "circle"));
+        catalog.put("circle", compiler.compile("circle", """
+                id: circle
+                target: point
+                cost: {mana: 4}
+                release: [{fx: {id: lightning_arc, at: point}}]
+                """));
+        assertEquals(INVALID_TARGET, service.castAt(caster, null, "circle"));
+        assertEquals(INVALID_TARGET, service.castAt(caster, new GroundPoint(caster, fixed.position(), 0), "circle"));
+        assertNull(rendered);
+        assertEquals(ACCEPTED, service.castAt(caster, fixed, "circle", 1));
+        assertEquals(fixed, rendered);
+        assertEquals(6, service.balance(caster, "mana"));
+        assertEquals(3, metrics.attempts());
+        assertEquals(1, metrics.accepted());
+        primary = false;
+        assertThrows(IllegalStateException.class, () -> service.castAt(caster, fixed, "circle"));
+        primary = true;
+        service.close();
+        assertEquals(CLOSED, service.castAt(caster, fixed, "circle"));
+        assertEquals(3, metrics.attempts());
+    }
 
     @Test void zoneHandlesUseOriginalLevelAndRemainScopedAcrossCatalogChanges() {
         var compiler = new dev.tickstage.skill.compiler.SkillCompiler();
