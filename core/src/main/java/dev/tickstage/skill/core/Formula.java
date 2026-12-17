@@ -6,6 +6,7 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 /** Small arithmetic language. Compilation binds the read side and attribute name once. */
 public final class Formula {
@@ -26,30 +27,59 @@ public final class Formula {
     private final Set<String> statuses;
     private final Set<String> resources;
 
-    private Formula(Value root, Parser parser) {
+    private Formula(Value root, Bindings bindings) {
         this.root = root;
-        this.slots = parser.repeated ? parser.slots.size() : 0;
-        this.attributes = Set.copyOf(parser.attributes);
-        this.statuses = Set.copyOf(parser.statuses);
-        this.resources = Set.copyOf(parser.resources);
+        this.slots = bindings.repeated ? bindings.slots.size() : 0;
+        this.attributes = Set.copyOf(bindings.attributes);
+        this.statuses = Set.copyOf(bindings.statuses);
+        this.resources = Set.copyOf(bindings.resources);
+    }
+
+    private static final Pattern PARAMETER = Pattern.compile("[a-z][a-z0-9_]{0,31}");
+
+    /** A validated argument with the lexical scope of its call site. Only used during compilation. */
+    public static final class Argument {
+        private final String expression;
+        private final Map<String, Argument> params;
+        private final Compiled compiled;
+
+        public Argument(String expression, Map<String, Argument> params) {
+            this.expression = expression;
+            this.params = scope(params);
+            this.compiled = compileOperand(expression, this.params, 0);
+        }
+
+        public Formula formula() { return compiled.formula(); }
+    }
+
+    static Map<String, Argument> scope(Map<String, Argument> params) {
+        if (params.isEmpty()) return Map.of();
+        params.forEach((name, value) -> {
+            if (name == null || !PARAMETER.matcher(name).matches() || value == null)
+                throw new IllegalArgumentException("Invalid parameter param." + name);
+        });
+        return Map.copyOf(params);
     }
 
     public static Formula compile(String expression) {
-        return compile(expression, false);
+        return new Parser(expression, false, Map.of(), new Bindings()).compile(0).formula();
     }
 
     /** Skill formulas may read skill.level, status stacks and resource balances. */
     public static Formula compileSkill(String expression) {
-        return compile(expression, true);
+        return compileSkill(expression, Map.of());
     }
 
-    private static Formula compile(String expression, boolean skill) {
-        if (expression.length() > 256) throw new IllegalArgumentException("Formula exceeds 256 characters");
-        Parser parser = new Parser(expression, skill);
-        Value root = parser.expression(0);
-        parser.space();
-        if (parser.at != expression.length()) throw parser.error("Unexpected token");
-        return new Formula(root, parser);
+    /** Each param.name atom is bound at compile time as a parenthesized skill expression. */
+    public static Formula compileSkill(String expression, Map<String, Argument> params) {
+        return compileOperand(expression, scope(params), 0).formula();
+    }
+
+    // Conditions also account for the combined expanded length of all their operands.
+    record Compiled(Formula formula, int length, String parameter) {}
+
+    static Compiled compileOperand(String expression, Map<String, Argument> params, int conditionDepth) {
+        return new Parser(expression, true, params, new Bindings()).compile(conditionDepth);
     }
 
     public Set<String> attributes() {
@@ -101,19 +131,82 @@ public final class Formula {
         return value;
     }
 
-    private static final class Parser {
-        final String text;
-        final boolean skill;
+    /** Every inlined operand shares a single dependency set and left-to-right attribute slot order. */
+    private static final class Bindings {
         final Set<String> attributes = new HashSet<>();
         final Map<String, Integer> slots = new HashMap<>();
         boolean repeated;
         final Set<String> statuses = new HashSet<>();
         final Set<String> resources = new HashSet<>();
-        int at;
 
-        Parser(String text, boolean skill) {
+        Value attribute(String token, boolean caster, String key) {
+            attributes.add(key);
+            // Arithmetic evaluates operands eagerly from left to right, in parse order.
+            // The first occurrence always writes its slot before a later occurrence reads it.
+            int slot = slots.size();
+            Integer previous = slots.putIfAbsent(token, slot);
+            if (previous != null) {
+                repeated = true;
+                int index = previous;
+                return (w, c, t, level, saved) -> saved[index];
+            }
+            return (w, c, t, level, saved) -> {
+                double value = finite(w.get(caster ? c : t, key));
+                if (saved != null) saved[slot] = value;
+                return value;
+            };
+        }
+    }
+
+    private static final class Parser {
+        final String text;
+        final boolean skill;
+        final Map<String, Argument> params;
+        final Bindings bindings;
+        int at;
+        int length;
+        int conditionDepth;
+        String parameter;
+
+        Parser(String text, boolean skill, Map<String, Argument> params, Bindings bindings) {
+            if (text.length() > 256) throw new IllegalArgumentException("Formula exceeds 256 characters");
             this.text = text;
             this.skill = skill;
+            this.params = params;
+            this.bindings = bindings;
+            this.length = text.length();
+        }
+
+        Compiled compile(int conditionDepth) {
+            this.conditionDepth = conditionDepth;
+            Value root = parse(0);
+            return new Compiled(new Formula(root, bindings), length, parameter);
+        }
+
+        Value parse(int depth) {
+            Value root = expression(depth);
+            space();
+            if (at != text.length()) throw error(parameter == null ? "Unexpected token" : "Unexpected token after " + parameter);
+            if (length > 256) throw error("Formula exceeds 256 characters after expanding " + parameter);
+            return root;
+        }
+
+        Value inline(String token, int depth) {
+            String name = token.substring("param.".length());
+            if (!skill || !PARAMETER.matcher(name).matches()) throw error("Invalid parameter " + token);
+            var arg = params.get(name);
+            if (arg == null) throw error("Unknown parameter " + token);
+            parameter = token;
+            // Check the already expanded prefix before descending. The remaining tokens may shrink.
+            length += arg.compiled.length() + 2 - token.length();
+            if (length - (text.length() - at) > 256)
+                throw error("Formula exceeds 256 characters after expanding " + token);
+            try {
+                // One implicit pair of parentheses. A child cannot consume any of the caller's tokens.
+                return new Parser(arg.expression, true, arg.params, bindings).parse(conditionDepth + depth + 1);
+            } catch (IllegalArgumentException invalid) {
+                throw error("Invalid " + token + ": " + invalid.getMessage());
+            }
         }
 
         IllegalArgumentException error(String message) {
@@ -173,23 +266,6 @@ public final class Formula {
             return id;
         }
 
-        Value attribute(String token, boolean caster, String key) {
-            // Arithmetic evaluates operands eagerly from left to right, in parse order.
-            // The first occurrence always writes its slot before a later occurrence reads it.
-            int slot = slots.size();
-            Integer previous = slots.putIfAbsent(token, slot);
-            if (previous != null) {
-                repeated = true;
-                int index = previous;
-                return (w, c, t, level, saved) -> saved[index];
-            }
-            return (w, c, t, level, saved) -> {
-                double value = finite(w.get(caster ? c : t, key));
-                if (saved != null) saved[slot] = value;
-                return value;
-            };
-        }
-
         Value atom(int depth) {
             if (depth > 24) throw error("Nesting limit exceeded");
             if (take('-')) {
@@ -208,6 +284,7 @@ public final class Formula {
                 at++;
             }
             String token = text.substring(start, at);
+            if (token.startsWith("param.")) return inline(token, depth);
             if (token.equals("skill.level")) {
                 if (!skill) throw error("skill.level requires a skill formula");
                 return (w, c, t, level, saved) -> level;
@@ -220,14 +297,13 @@ public final class Formula {
                     if (depth >= 24) throw error("Nesting limit exceeded");
                     String id = argument();
                     if (key.equals("stacks")) {
-                        statuses.add(id);
+                        bindings.statuses.add(id);
                         return (w, c, t, level, saved) -> context(w).stacks(c, caster ? c : t, id);
                     }
-                    resources.add(id);
+                    bindings.resources.add(id);
                     return (w, c, t, level, saved) -> finite(context(w).resource(caster ? c : t, id));
                 }
-                attributes.add(key);
-                return attribute(token, caster, key);
+                return bindings.attribute(token, caster, key);
             }
             if (!token.matches("[0-9]+(\\.[0-9]+)?")) throw error("Expected number or attribute");
             double number = Double.parseDouble(token);

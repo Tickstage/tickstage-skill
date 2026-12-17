@@ -3,6 +3,7 @@ package dev.tickstage.skill.core;
 import dev.tickstage.skill.core.combat.Attributes;
 
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -31,11 +32,18 @@ public final class Condition {
     }
 
     public static Condition compile(String text) {
+        return compile(text, Map.of());
+    }
+
+    /** Parameters bind only in arithmetic operands, never to operators or boolean expressions. */
+    public static Condition compile(String text, Map<String, Formula.Argument> params) {
         if (text.length() > 512) throw new IllegalArgumentException("Condition exceeds 512 characters");
-        var parser = new Parser(text);
+        var parser = new Parser(text, Formula.scope(params));
         Predicate root = parser.or(0);
         parser.space();
         if (parser.at != text.length()) throw parser.error("Unexpected token");
+        if (parser.length > 512)
+            throw parser.error("Condition exceeds 512 characters after expanding " + parser.parameter);
         return new Condition(root, parser);
     }
 
@@ -65,9 +73,16 @@ public final class Condition {
         final Set<String> attributes = new HashSet<>();
         final Set<String> statuses = new HashSet<>();
         final Set<String> resources = new HashSet<>();
+        final Map<String, Formula.Argument> params;
         int at;
+        int length;
+        String parameter;
 
-        Parser(String text) { this.text = text; }
+        Parser(String text, Map<String, Formula.Argument> params) {
+            this.text = text;
+            this.params = params;
+            this.length = text.length();
+        }
 
         IllegalArgumentException error(String message) {
             return new IllegalArgumentException(message + " at condition column " + (at + 1));
@@ -131,11 +146,12 @@ public final class Condition {
                 if (!take(")")) throw error("Expected ')'");
                 return child;
             }
-            if (operator < 0) throw error("Expected comparison");
+            if (operator < 0) throw error(text.startsWith("param.", start)
+                    ? "Expected comparison for " + text.substring(start, end) : "Expected comparison");
             at = operator;
-            Formula left = formula(start, operator);
+            Formula left = formula(start, operator, depth);
             Comparison comparison = comparison();
-            Formula right = formula(at, end);
+            Formula right = formula(at, end, depth);
             at = end;
             return (a, c, t, level) -> comparison.compare(left.number(a, c, t, level), right.number(a, c, t, level));
         }
@@ -150,8 +166,14 @@ public final class Condition {
             throw error("Invalid comparison");
         }
 
-        Formula formula(int start, int end) {
-            Formula formula = Formula.compileSkill(text.substring(start, end).strip());
+        Formula formula(int start, int end, int depth) {
+            String expression = text.substring(start, end).strip();
+            var compiled = Formula.compileOperand(expression, params, depth);
+            length += compiled.length() - expression.length();
+            if (compiled.parameter() != null) parameter = compiled.parameter();
+            if (length - (text.length() - end) > 512)
+                throw error("Condition exceeds 512 characters after expanding " + parameter);
+            Formula formula = compiled.formula();
             attributes.addAll(formula.attributes());
             statuses.addAll(formula.statuses());
             resources.addAll(formula.resources());

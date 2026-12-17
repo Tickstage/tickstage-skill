@@ -3,6 +3,7 @@ package dev.tickstage.skill.core;
 import dev.tickstage.skill.core.combat.Attributes;
 import org.junit.jupiter.api.Test;
 
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -140,6 +141,35 @@ class ConditionTest {
         assertFalse(condition.test(context, caster, target, 2));
         context.mana = Double.NaN;
         assertThrows(ArithmeticException.class, () -> condition.test(context, caster, target, 2));
+    }
+
+    @Test void parametersWorkOnBothSidesAndSkippedReadsStillContributeDependencies() {
+        var params = Map.of(
+                "limit", new Formula.Argument("skill.level - 4", Map.of()),
+                "cost", new Formula.Argument("caster.resource(param.limit) + target.stacks(brand) + target.armor", Map.of()));
+        var condition = Condition.compile("!(param.limit * 2 >= param.limit) || param.cost > 1", params);
+        assertTrue(condition.test((actor, key) -> fail("unreachable"), caster, target, 1));
+        assertThrows(IllegalStateException.class, () -> condition.test(null, caster, target, 4));
+        assertEquals(Set.of("armor"), condition.attributes());
+        assertEquals(Set.of("param.limit"), condition.resources());
+        assertEquals(Set.of("brand"), condition.statuses());
+        var error = assertThrows(IllegalArgumentException.class, () -> Condition.compile("true || param.typo < 0", params));
+        assertTrue(error.getMessage().contains("param.typo"));
+    }
+
+    @Test void expandedConditionEnforcesCombinedLengthAndGroupingDepth() {
+        var params = Map.of("x", new Formula.Argument("1".repeat(252), Map.of()));
+        // Each operand expands to 254 characters, with four characters for the comparison.
+        assertTrue(Condition.compile("param.x == param.x", params).test(null, caster, target));
+        var longCondition = assertThrows(IllegalArgumentException.class,
+                () -> Condition.compile("param.x  == param.x", params));
+        assertTrue(longCondition.getMessage().contains("512"));
+        assertTrue(longCondition.getMessage().contains("param.x"));
+        assertDoesNotThrow(() -> Condition.compile("!".repeat(23) + "param.x > 0", params));
+        var deep = assertThrows(IllegalArgumentException.class,
+                () -> Condition.compile("!".repeat(24) + "param.x > 0", params));
+        assertTrue(deep.getMessage().contains("param.x"));
+        assertThrows(IllegalArgumentException.class, () -> Condition.compile("param.x", params));
     }
 
     private boolean test(String source) {

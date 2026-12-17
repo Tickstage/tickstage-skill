@@ -4,7 +4,9 @@ import dev.tickstage.skill.core.combat.Attributes;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -219,6 +221,103 @@ class FormulaTest {
             return 2;
         }, null, null);
         assertEquals(8, result);
+    }
+
+    @Test void argumentsCaptureTheCallingScopeAndRemainSignedParenthesizedAtoms() {
+        var params = new HashMap<String, Formula.Argument>();
+        params.put("base", new Formula.Argument("skill.level - 5", Map.of()));
+        var nested = new Formula.Argument("param.base + 1", params);
+        params.put("base", new Formula.Argument("100", Map.of()));
+        params.put("power", nested);
+        var formula = Formula.compileSkill("param.base / param.power * -param.power", params);
+        params.clear();
+        assertEquals(-2, nested.formula().number(null, null, null, 2));
+        assertEquals(-100, formula.number(null, null, null, 2));
+        assertEquals(0, formula.evaluateWith(null, null, null, 2));
+        assertThrows(ArithmeticException.class, () -> formula.number(null, null, null, 4));
+    }
+
+    @Test void inliningSharesAttributeSlotsAndKeepsEachLookupLiveAndLiteral() {
+        var base = new Formula.Argument("caster.power + target.power + target.stacks(param.x)", Map.of());
+        var bonus = new Formula.Argument("param.x + caster.resource(param.x)", Map.of("x", base));
+        var formula = Formula.compileSkill("param.bonus * 2 + caster.power + param.bonus - target.power",
+                Map.of("bonus", bonus, "unused", new Formula.Argument("caster.ignored", Map.of())));
+        assertEquals(Set.of("power"), formula.attributes());
+        assertEquals(Set.of("param.x"), formula.resources());
+        assertEquals(Set.of("param.x"), formula.statuses());
+        assertEquals(Set.of("power"), bonus.formula().attributes());
+        var reads = new ArrayList<String>();
+        UUID caster = UUID.randomUUID(), target = UUID.randomUUID();
+        var context = new Formula.Context() {
+            @Override public double get(UUID actor, String key) {
+                reads.add(actor.equals(caster) ? "caster" : "target");
+                return actor.equals(caster) ? 3 : 4;
+            }
+            @Override public int stacks(UUID source, UUID recipient, String id) {
+                assertEquals(caster, source);
+                assertEquals(target, recipient);
+                assertEquals("param.x", id);
+                reads.add("stacks");
+                return 2;
+            }
+            @Override public double resource(UUID actor, String id) {
+                assertEquals(caster, actor);
+                assertEquals("param.x", id);
+                reads.add("resource");
+                return 1;
+            }
+        };
+        for (int i = 0; i < 2; i++) {
+            assertEquals(29, formula.number(context, caster, target));
+            assertEquals(List.of("caster", "target", "stacks", "resource", "stacks", "resource"), reads);
+            reads.clear();
+        }
+    }
+
+    @Test void parameterNamesAreExactAndArgumentsCannotEscapeIntoTheCaller() {
+        var one = new Formula.Argument("1", Map.of());
+        String longest = "x" + "_1".repeat(15) + "z";
+        assertEquals(1, Formula.compileSkill("param." + longest, Map.of(longest, one)).number(null, null, null));
+        for (String name : List.of("", "_x", "0x", "X", "x.y", "x:y", "x-y", longest + "1")) {
+            assertThrows(IllegalArgumentException.class, () -> Formula.compileSkill("1", Map.of(name, one)));
+        }
+        for (String token : List.of("param.x", "param.", "param.Missing", "param.x.y", "param." + longest + "1")) {
+            var error = assertThrows(IllegalArgumentException.class, () -> Formula.compileSkill(token));
+            assertTrue(error.getMessage().contains(token), error.getMessage());
+        }
+        assertThrows(IllegalArgumentException.class, () -> Formula.compile("param.x"));
+        for (String invalid : List.of("param.x()", "2param.x", "param.x.2", "param.x +", "param.x || true",
+                "1) + (1", "1 > 0", "param. x", "target.stacks(param.x + 1)")) {
+            assertThrows(IllegalArgumentException.class, () -> new Formula.Argument(invalid, Map.of("x", one)), invalid);
+        }
+        var params = new HashMap<String, Formula.Argument>();
+        assertThrows(IllegalArgumentException.class, () -> new Formula.Argument("param.self", params));
+        params.put("self", one);
+        var forwarded = new Formula.Argument("param.self", params);
+        params.put("self", forwarded);
+        assertEquals(1, Formula.compileSkill("param.self", params).number(null, null, null));
+    }
+
+    @Test void originalAndExpandedLimitsApplyEvenToForwardingAndRepeatedArguments() {
+        var one = new Formula.Argument("1", Map.of());
+        var repeated = one;
+        for (int i = 0; i < 5; i++) repeated = new Formula.Argument("param.n+param.n", Map.of("n", repeated));
+        assertEquals(32, repeated.formula().number(null, null, null));
+        var scope = Map.of("n", repeated);
+        var huge = assertThrows(IllegalArgumentException.class, () -> new Formula.Argument("param.n+param.n", scope));
+        assertTrue(huge.getMessage().contains("param.n"));
+        assertTrue(huge.getMessage().contains("256"));
+        var forward = one;
+        for (int i = 0; i < 24; i++) forward = new Formula.Argument("param.n", Map.of("n", forward));
+        var deep = Map.of("n", forward);
+        var depth = assertThrows(IllegalArgumentException.class, () -> Formula.compileSkill("param.n", deep));
+        assertTrue(depth.getMessage().contains("param.n"));
+        assertTrue(depth.getMessage().contains("Nesting"));
+        assertThrows(IllegalArgumentException.class, () -> new Formula.Argument("1".repeat(257), Map.of()));
+        var exact = Map.of("n", new Formula.Argument("1".repeat(254), Map.of()));
+        assertDoesNotThrow(() -> Formula.compileSkill("param.n", exact));
+        assertThrows(IllegalArgumentException.class, () -> Formula.compileSkill("param.n+1", exact));
+        assertThrows(IllegalArgumentException.class, () -> Formula.compileSkill("param.n" + " ".repeat(250), Map.of("n", one)));
     }
 
     private double evaluate(String expression) {
