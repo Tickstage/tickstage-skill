@@ -44,6 +44,7 @@ import java.util.function.LongPredicate;
 
 public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
     static final String ADMIN = "tickstage.skill.admin";
+    private static final List<String> DEBUG = List.of("performance", "damage", "attributes", "actions", "effects");
     private static final String USE = "tickstage.skill.use";
     private SkillCatalog catalog = SkillCatalog.EMPTY;
     private SkillCatalog.Loader loader;
@@ -78,41 +79,20 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
     @Override
     public void onEnable() {
         var root = getDataFolder().toPath();
-        for (var file : SkillCatalog.missingDefaults(root)) saveResource(file, false);
-        try {
-            resources = new ResourceCompiler().compile("resources.yml", DefinitionFiles.read(root.resolve("resources.yml")));
-        } catch (IOException error) {
-            throw new IllegalStateException("无法读取资源定义", error);
-        }
         saveDefaultConfig();
-        String mode = getConfig().getString("damage-mode", "vanilla");
-        var mapping = new java.util.LinkedHashMap<String, String>();
-        var section = getConfig().getConfigurationSection("attribute-mapping");
-        if (section != null) {
-            for (String key : section.getKeys(false)) {
-                if (!section.isString(key)) throw new IllegalArgumentException("无效的属性映射 " + key);
-                mapping.put(key, section.getString(key));
-            }
+        var file = root.resolve("config.yml");
+        AttributeSources.Combat settings;
+        try {
+            var definitions = root.resolve("resources.yml");
+            resources = java.nio.file.Files.notExists(definitions) ? Map.of()
+                    : new ResourceCompiler().compile("resources.yml", DefinitionFiles.read(definitions));
+            settings = AttributeSources.combat(file.toString(), DefinitionFiles.read(file));
+        } catch (IOException failure) {
+            throw new IllegalStateException("无法读取技能配置", failure);
         }
-        Map<String, AttributeSources.Source> sources = Map.of();
-        if (getConfig().contains("attribute-sources", true)) {
-            var file = root.resolve("config.yml");
-            try {
-                sources = AttributeSources.compile(file.toString(), DefinitionFiles.read(file));
-            } catch (IOException failure) {
-                throw new IllegalStateException("无法读取属性来源", failure);
-            }
-        }
-        Set<String> legacy = switch (mode) {
-            case "mapped", "delegated", "placeholder" -> Set.copyOf(mapping.keySet());
-            default -> Set.of();
-        };
-        var mapped = AttributeSources.aliases(sources, legacy);
-        bridge = new CombatBridge(getServer().getServicesManager(), getLogger(), mode,
-                getConfig().getString("combat-provider", ""), Map.copyOf(mapping), getServer(), sources);
+        var mapped = settings.sources().keySet();
+        bridge = new CombatBridge(getServer().getServicesManager(), getLogger(), settings, getServer());
         for (var listener : bridge.routes().listeners()) getServer().getPluginManager().registerEvents(listener, this);
-        if (bridge.placeholders() != null)
-            getServer().getPluginManager().registerEvents(bridge.placeholders(), this);
         if (bridge.selector() != null) getServer().getPluginManager().registerEvents(bridge.selector(), this);
         var library = PlaybackLibrary.capture(getServer().getMinecraftVersion(),
                 getConfig().getString("resource-pack.sha1", "").trim());
@@ -182,7 +162,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         casts = new CastMetrics(engine, SAMPLE_WINDOW);
         var labels = new java.util.HashMap<String, String>();
         resources.forEach((id, definition) -> labels.put(id, definition.name() != null
-                ? definition.name() : id.equals("mana") ? "法力" : id));
+                ? definition.name() : id));
         feedback = new SkillFeedback(getServer(), engine, labels,
                 getConfig().getBoolean("feedback.action-bar", true));
         levels = new PlayerSkillLevels(getServer().getServicesManager(), getLogger(),
@@ -293,7 +273,19 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
 
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
-        if (args.length == 0) return false;
+        if (args.length == 0 || args[0].equalsIgnoreCase("help")) {
+            sender.sendMessage("/tskill list · cast <技能> · combo <连招> · release · interrupt · resources");
+            if (sender.hasPermission(ADMIN)) sender.sendMessage("/tskill reload · castas <实体> <技能> [目标] · debug");
+            return true;
+        }
+        if (args[0].equalsIgnoreCase("debug")) {
+            if (!sender.hasPermission(ADMIN)) { sender.sendMessage("没有执行该命令的权限"); return true; }
+            if (args.length == 1 || !DEBUG.contains(args[1].toLowerCase(Locale.ROOT))) {
+                sender.sendMessage("/tskill debug " + String.join(" | ", DEBUG));
+                return true;
+            }
+            args = java.util.Arrays.copyOfRange(args, 1, args.length);
+        }
         String action = args[0].toLowerCase(Locale.ROOT);
         boolean adminCommand = action.equals("damage") || action.equals("castas") || action.equals("reload") || action.equals("performance")
                 || action.equals("actions") || action.equals("attributes");
@@ -656,10 +648,14 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
         boolean admin = sender.hasPermission(ADMIN);
         if (!sender.hasPermission(USE)) return List.of();
+        if (admin && args.length >= 2 && args[0].equalsIgnoreCase("debug")) {
+            if (args.length == 2) return DEBUG.stream().filter(id -> id.startsWith(args[1])).toList();
+            return onTabComplete(sender, command, alias, java.util.Arrays.copyOfRange(args, 1, args.length));
+        }
         UUID actor = sender instanceof Player player ? player.getUniqueId() : null;
         var choices = switch (args.length) {
-            case 1 -> admin ? List.of("list", "effects", "combo", "cast", "release", "interrupt", "resources", "reload", "castas", "performance", "actions", "attributes", "damage")
-                            : List.of("list", "effects", "combo", "cast", "release", "interrupt", "resources");
+            case 1 -> admin ? List.of("help", "list", "combo", "cast", "release", "interrupt", "resources", "reload", "castas", "debug")
+                            : List.of("help", "list", "combo", "cast", "release", "interrupt", "resources");
             case 2 -> switch (args[0].toLowerCase(Locale.ROOT)) {
                 case "damage" -> admin ? List.of("watch", "clear") : List.<String>of();
                 case "actions" -> admin ? List.of("export") : List.<String>of();

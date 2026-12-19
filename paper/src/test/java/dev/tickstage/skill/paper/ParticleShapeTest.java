@@ -1,4 +1,4 @@
-package dev.tickstage.skill.core;
+package dev.tickstage.skill.paper;
 
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;

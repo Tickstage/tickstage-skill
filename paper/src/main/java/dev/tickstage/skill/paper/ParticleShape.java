@@ -1,4 +1,4 @@
-package dev.tickstage.skill.core;
+package dev.tickstage.skill.paper;
 
 import dev.tickstage.skill.core.projectile.Vec3;
 import java.util.Locale;

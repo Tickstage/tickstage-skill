@@ -1,0 +1,18 @@
+object-displays:
+  enabled: true
+  groups:
+    - group: "astral:halo"
+      item: AMETHYST_CLUSTER
+      scale: 1.05
+      facing: fixed
+      phases:
+        orbit: {trail: "minecraft:end_rod", interval: 3}
+        aim: {item: SEA_LANTERN, scale: 0.55}
+        seek: {item: BLAZE_POWDER, scale: 1.35, facing: forward, trail: "minecraft:flame"}
+        return: {item: AMETHYST_SHARD, scale: 1.35, trail: "minecraft:witch"}
+      damaged: {particle: "minecraft:crit"}
+      destroy: {particle: "minecraft:poof"}
+    - group: "studio:stars"
+      item: AMETHYST_SHARD
+      scale: 1.2
+      facing: fixed

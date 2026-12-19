@@ -16,7 +16,7 @@ plugins="$stage/server/plugins"
 mkdir -p "$plugins" "$stage/classes" "$stage/tests"
 jar="$plugins/TickstageSkill.jar"
 if [ "$#" -eq 0 ]; then
-  unzip -p "$dist/TickstageSkill-Play.zip" plugins/TickstageSkill.jar > "$jar"
+  cp "$dist/TickstageSkill.jar" "$jar"
   unzip -p "$dist/TickstageSkill-Tools.zip" skill-check.jar > "$stage/check.jar"
 elif [ "$#" -eq 2 ]; then
   cp "$1" "$jar"

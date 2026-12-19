@@ -98,8 +98,14 @@ final class ObjectDisplays implements Consumer<ObjectEvent>, AutoCloseable {
     int culled() { return culled; }
     int overflow() { return overflow; }
 
+    // Only explicitly configured groups (or a supplied equipment renderer) have visuals.
+    // An unconfigured group must not displace another group's model or play default sounds.
+    private boolean configured(String group) {
+        return equip != null || group != null && styles.containsKey(group);
+    }
+
     @Override public void accept(ObjectEvent event) {
-        if (closed || limit == 0) return;
+        if (closed || limit == 0 || !configured(event.group())) return;
         Cue cue = switch (event.kind()) {
             case SPAWNED -> Cue.SPAWN;
             case HIT -> Cue.CONTACT;
@@ -118,7 +124,7 @@ final class ObjectDisplays implements Consumer<ObjectEvent>, AutoCloseable {
     }
 
     void tick(SkillEngine engine) {
-        if (closed || limit == 0) return;
+        if (closed || limit == 0 || equip == null && styles.isEmpty()) return;
         try {
             // The combat engine already limits moving objects. Do not truncate the snapshot to
             // display slots: the first objects might be in empty worlds or all share one owner.
@@ -162,6 +168,7 @@ final class ObjectDisplays implements Consumer<ObjectEvent>, AutoCloseable {
         var queues = new LinkedHashMap<UUID, ArrayDeque<Pose>>();
         int visible = 0;
         for (var pose : poses) {
+            if (!configured(pose.group())) continue;
             try {
                 if (!worlds.containsKey(pose.owner())) worlds.put(pose.owner(), ownerWorld(pose.owner()));
                 var world = worlds.get(pose.owner());
@@ -350,10 +357,12 @@ final class ObjectDisplays implements Consumer<ObjectEvent>, AutoCloseable {
     }
 
     private ItemStack item(ObjectStyle style) {
+        // Paper accepts a null stack. An FXP or cue-only group may need an invisible anchor.
+        if (style.item().isEmpty()) return null;
         Material material = Material.matchMaterial(style.item());
         if (material == null || material.isAir() || !material.isItem()) {
-            material = Material.IRON_SWORD;
             degraded++;
+            return null;
         }
         var stack = new ItemStack(material);
         if (!style.model().isEmpty()) {

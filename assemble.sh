@@ -44,7 +44,11 @@ mkdir "$tools/sdk"
 cp -R sdk/src sdk/examples sdk/dist "$tools/sdk/"
 cp -R "$root/agent" "$tools/agent"
 cp "$root/sdk/STUDIO.md" "$tools/sdk/"
-cp paper/src/main/resources/config.yml "$tools/sdk/examples/studio-config.yml"
+cp "$root/examples/advanced.yml" "$tools/"
+cp "$root/examples/advanced.yml" "$tools/sdk/examples/studio-config.yml"
+cp paper/target/TickstageSkill.jar "$out/"
+jar tf "$out/TickstageSkill.jar" >"$stage/contents"
+if grep -Eq '^(skills/|statuses/|combos/|fragments/|bindings.yml|passives.yml|resources.yml)' "$stage/contents"; then exit 1; fi
 cp "$root/examples/swords-scenario.json" "$tools/agent/"
 cp "$root/preview/SCENARIOS.md" "$tools/"
 cp "$root/examples/ObjectLoad.java" "$root/examples/ObjectLoad.md" "$tools/"
@@ -74,7 +78,6 @@ bundle() {
   local plugins="$stage/$name/plugins"
   local pack="$plugins/TickstageSkill"
   mkdir -p "$plugins"
-  cp paper/target/TickstageSkill.jar "$plugins/"
   if [[ "$name" == Play ]]; then
     mkdir "$pack"
     (cd "$pack" && jar -xf "$stage/paper/target/TickstageSkill-examples.zip")
@@ -90,7 +93,6 @@ bundle() {
   local unpack="$stage/check-$name"
   mkdir "$unpack"
   (cd "$unpack" && jar -xf "$out/TickstageSkill-$name.zip")
-  cmp paper/target/TickstageSkill.jar "$unpack/plugins/TickstageSkill.jar"
   pack="$unpack/plugins/TickstageSkill"
   java -jar "$tools/skill-check.jar" --pack "$pack" --config "$pack/config.yml"
   local args=(--pack "$pack" --config "$pack/config.yml" --combo "$combo" --press 10 --caster attack=6 --distance 7 --targets 3)
@@ -111,9 +113,8 @@ bundle Storm pack storm:pair
 # Compile the exact SDK output and replay the scripted flight against the packaged engine.
 mkdir -p "$stage/Swords/plugins"
 node sdk/examples/swords-pack.ts "$stage/Swords/plugins/TickstageSkill"
-cp paper/target/TickstageSkill.jar "$stage/Swords/plugins/"
 cp paper/src/main/resources/config.yml "$stage/Swords/plugins/TickstageSkill/"
-sed '/^object-displays:/,$s/^  enabled: false/  enabled: true/' paper/src/main/resources/config.yml > "$stage/Swords/plugins/TickstageSkill/config.yml"
+cp "$root/examples/displays/Swords.yml" "$stage/Swords/plugins/TickstageSkill/config.yml"
 archive Swords
 mkdir "$stage/check-Swords"
 (cd "$stage/check-Swords" && jar -xf "$out/TickstageSkill-Swords.zip")
@@ -123,8 +124,7 @@ java -cp "$tools/preview/target/skill-preview.jar" "$tools/SwordTrace.java" "$st
 node "$tools/agent/agent.mjs" replay "$stage/check-Swords/plugins/TickstageSkill" "$tools/agent/swords-scenario.json" "$tools/replays/Swords.html"
 mkdir -p "$stage/Gallery/plugins"
 node sdk/examples/gallery-pack.ts "$stage/Gallery/plugins/TickstageSkill"
-cp paper/target/TickstageSkill.jar "$stage/Gallery/plugins/"
-sed '/^object-displays:/,$s/^  enabled: false/  enabled: true/' paper/src/main/resources/config.yml > "$stage/Gallery/plugins/TickstageSkill/config.yml"
+cp "$root/examples/displays/Gallery.yml" "$stage/Gallery/plugins/TickstageSkill/config.yml"
 archive Gallery
 mkdir "$stage/check-Gallery"
 (cd "$stage/check-Gallery" && jar -xf "$out/TickstageSkill-Gallery.zip")
@@ -158,5 +158,5 @@ mkdir "$stage/check-tools"
 )
 # 任一构建或联测失败时保留之前的整套产物。
 rm -f "$root/target/dist/TickstageSkill-Classes.zip"
-mv "$out"/*.zip "$root/target/dist/"
-echo "已生成独立新服包 Play、Emberblade、Storm、Swords、Gallery 和离线工具包 Tools，目录 $root/target/dist"
+mv "$out"/*.jar "$out"/*.zip "$root/target/dist/"
+echo "已生成 TickstageSkill.jar、内容包 Play、Emberblade、Storm、Swords、Gallery 和离线工具包 Tools，目录 $root/target/dist"

@@ -1,3 +1,4 @@
+import { MAX_TICKS, MAX_PATH_FRAMES, PATH_RADIUS } from "./validation.ts";
 import { compare } from "./condition.ts";
 import { defaultMotion } from "./group.ts";
 import { controls, formationFields, flightStates, impactKeys, motionBounds, pathEasings } from "./objects.ts";
@@ -30,14 +31,14 @@ function field(type: string, required = false, options: Partial<Parameter> = {})
 }
 const id = field("identifier", true);
 const amount = field("formula", true);
-const ticks = field("duration", true, { min: 1, max: 72000, description: "时长换算为整数刻，支持 t、s、m。" });
+const ticks = field("duration", true, { min: 1, max: MAX_TICKS, description: "时长换算为整数刻，支持 t、s、m。" });
 const effects = field("immediate[]", true, { min: 1, max: 16 });
 const recipient = field("enum", false, { values: ["caster", "target"] });
 const distance = field("number", false, { exclusiveMin: 0, max: 64 });
 const motion = {
   distance: field("number", true, { exclusiveMin: 0, max: 32 }),
   duration: field("duration", false, { min: 1, max: 200 }),
-  easing: field("enum", false, { values: ["linear", "easeIn", "easeOut", "easeInOut"] }),
+  easing: field("enum", false, { values: pathEasings }),
 };
 const volumes = ["sphere", "cylinder", "box"];
 const dimensions = "球体需 radius，圆柱需 radius、height，盒子需 width、height、depth。";
@@ -80,12 +81,12 @@ export const mechanismCatalog: { version: 1; actions: Record<PrimaryKey<Action>,
       "motion.formation": field("mapping", false, { description: "独立编队布局，提供时内部字段全部必填。" }),
       ...Object.fromEntries(Object.entries(formationFields).map(([name, value]) =>
         ["motion.formation." + name, { ...value, required: true }])),
-      "motion.path": field("keyframe[]", false, { min: 2, max: 64, description: "环绕、警戒和归队槽位的局部轨迹，首尾相同循环，否则保持末帧。" }),
-      "motion.path[].tick": field("integer", true, { min: 0, max: 72000, description: "首帧为 0，随后严格递增。" }),
-      "motion.path[].local": field("vec3", true, { min: -12, max: 12, description: "沿施法者右、上、前方向的格数，多对象按槽位旋转。" }),
+      "motion.path": field("keyframe[]", false, { min: 2, max: MAX_PATH_FRAMES, description: "环绕、警戒和归队槽位的局部轨迹，首尾相同循环，否则保持末帧。" }),
+      "motion.path[].tick": field("integer", true, { min: 0, max: MAX_TICKS, description: "首帧为 0，随后严格递增。" }),
+      "motion.path[].local": field("vec3", true, { min: -PATH_RADIUS, max: PATH_RADIUS, description: "沿施法者右、上、前方向的格数，多对象按槽位旋转。" }),
       "motion.path[].easing": field("enum", false, { values: pathEasings }),
-      "motion.path[].c1": field("vec3", false, { min: -12, max: 12, description: "到达该帧的三次贝塞尔曲线第一个绝对局部控制点。" }),
-      "motion.path[].c2": field("vec3", false, { min: -12, max: 12, description: "与 c1 同时指定的第二个绝对局部控制点。" }),
+      "motion.path[].c1": field("vec3", false, { min: -PATH_RADIUS, max: PATH_RADIUS, description: "到达该帧的三次贝塞尔曲线第一个绝对局部控制点。" }),
+      "motion.path[].c2": field("vec3", false, { min: -PATH_RADIUS, max: PATH_RADIUS, description: "与 c1 同时指定的第二个绝对局部控制点。" }),
       onDamage: field("immediate[]", false, { min: 1, max: 8,
         description: "对象每次确认扣血后触发，set/add 仅写 var.object.*。允许 " + impactKeys.join("、") + "。" }),
     }, { spawn: { group: "demo:orbs", count: 4, lifetime: "8s", initial: "orbit",
@@ -138,7 +139,7 @@ export const mechanismCatalog: { version: 1; actions: Record<PrimaryKey<Action>,
     chain: action("在不同目标间弹射", { maxTargets: field("integer", true, { min: 1, max: 16 }),
       radius: { ...distance, required: true }, interval: ticks, effects },
     { chain: { maxTargets: 3, radius: 6, interval: "2t", effects: hit } }, "需要敌方实体目标。"),
-    timeline: action("编排绝对时间点", { at: field("duration|mark", true, { min: 0, max: 72000 }),
+    timeline: action("编排绝对时间点", { at: field("duration|mark", true, { min: 0, max: MAX_TICKS }),
       effects: { ...effects, type: "timelineEffect[]" } }, { timeline: [{ at: "4t", effects: hit }] },
     "提供 1 到 64 个时间点，按时间排序，同刻保持声明顺序。"),
     extension: action("调用外部插件动作", { id, args: field("map<formula>"), options: field("map<string>") },

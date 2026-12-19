@@ -4,6 +4,22 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import assert from 'node:assert/strict';
 
+import {diagnosticsFor, analyze} from './diagnose.mjs';
+
+const leaf='skills/a.yml:9:4 $.motion.speed invalid';
+const wrapped='skills/a.yml:2:2 '+leaf;
+const errors=[wrapped+'\r\n'+wrapped+'\n',leaf];
+const diagnostic=diagnosticsFor(errors);
+assert.deepEqual(diagnostic.map(d=>d.message),[wrapped,leaf]);
+assert.equal(diagnostic[0].line,9);
+assert.equal(diagnostic[0].column,4);
+assert.ok(diagnostic[0].hint.includes('motion.speed'));
+const checks=[1,2].map(tick=>({tick,ok:false,field:'probe.contacts'}));
+const report=analyze({events:[],checks,errors});
+assert.deepEqual(report.errors,errors);
+assert.deepEqual(report.diagnostics.slice(0,2),diagnostic);
+assert.deepEqual(report.diagnostics.slice(2).map(d=>d.tick),[1,2]);
+
 const work = mkdtempSync(join(tmpdir(), 'tickstage-agent-'));
 const project = join(work,'first skill');
 const pack = join(work,'validated');

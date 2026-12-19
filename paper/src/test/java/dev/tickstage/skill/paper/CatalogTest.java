@@ -88,26 +88,31 @@ class CatalogTest {
         assertEquals(2, loader.load().skills().size());
     }
 
-    @Test void freshDefaultsFormACompletePackAndNeverOverwriteAnExistingServer(@TempDir Path root) throws IOException {
-        for (String name : SkillCatalog.missingDefaults(root)) {
-            var file = root.resolve(name);
-            Files.createDirectories(file.getParent());
-            try (var stream = getClass().getResourceAsStream("/" + name)) {
-                assertNotNull(stream, name);
-                Files.copy(stream, file);
-            }
+    @Test void freshCatalogIsEmptyAndNeverInstallsExamples(@TempDir Path root) throws IOException {
+        var skills = root.resolve("skills");
+        assertEquals(SkillCatalog.EMPTY, load(skills, Set.of()));
+        try (var files = Files.list(root)) {
+            assertTrue(files.findAny().isEmpty());
         }
-        var resources = new dev.tickstage.skill.compiler.ResourceCompiler()
-                .compile("resources.yml", Files.readString(root.resolve("resources.yml")));
-        var catalog = new SkillCatalog.Loader(root.resolve("skills"), resources, Set.of(), Set.of(), null, Set.of()).load();
-        assertEquals(19, catalog.skills().size());
-        assertEquals(Set.of("thunder_style", "frost_style", "gale_style"), catalog.combos().keySet());
-        assertTrue(catalog.passives().isEmpty());
-        assertEquals(0, catalog.bindings().size());
-        Files.delete(root.resolve("skills/ember_bolt.yml"));
-        assertTrue(SkillCatalog.missingDefaults(root).isEmpty());
-        Files.delete(root.resolve("bindings.yml"));
-        assertEquals(java.util.List.of("bindings.yml"), SkillCatalog.missingDefaults(root));
+        Files.createDirectory(skills);
+        var skill = Files.writeString(skills.resolve("bolt.yml"), "id: bolt\nrelease: [{damage: 1}]");
+        var installed = load(skills, Set.of());
+        assertEquals(Set.of("bolt"), installed.skills().keySet());
+        assertEquals(0, installed.bindings().size());
+        assertTrue(installed.passives().isEmpty());
+        Files.delete(skill);
+        assertEquals(SkillCatalog.EMPTY, load(skills, Set.of()));
+        assertTrue(Files.notExists(root.resolve("resources.yml")));
+    }
+
+    @Test void emptyCatalogStillRejectsDanglingBindingsAndMalformedDirectories(@TempDir Path root) throws IOException {
+        var skills = root.resolve("skills");
+        var bindings = Files.writeString(root.resolve("bindings.yml"),
+                "- {trigger: right_click, material: STICK, skill: absent}");
+        assertThrows(IllegalArgumentException.class, () -> load(skills, Set.of("STICK")));
+        Files.delete(bindings);
+        Files.writeString(skills, "not a directory");
+        assertThrows(IOException.class, () -> load(skills, Set.of()));
     }
 
     @Test void sharedActionsAreReplacedTogetherWithTheirCallers(@TempDir Path root) throws IOException {

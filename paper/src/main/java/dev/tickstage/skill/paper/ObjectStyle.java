@@ -93,7 +93,7 @@ record ObjectStyle(String item, String model, Vec3 offset, Float tipOffset, floa
         var signals = new EnumMap<Cue, Signal>(Cue.class);
         for (var cue : Cue.values())
             signals.put(cue, signal(row, cue.name().toLowerCase(Locale.ROOT), cue.sound, cue.pitch));
-        return new ObjectStyle(text(row, "item", "IRON_SWORD"), text(row, "item-model", ""),
+        return new ObjectStyle(text(row, "item", ""), text(row, "item-model", ""),
                 vector(row, "offset", 4), row.containsKey("tip-offset") ? number(row, "tip-offset", 0, 0, 8) : null,
                 number(row, "scale", 1.05f, .01f, 8),
                 Facing.valueOf(text(row, "facing", "forward").toUpperCase(Locale.ROOT)),

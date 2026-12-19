@@ -1,6 +1,6 @@
 import { operand, param, type Formula } from "./condition.ts";
 import type { Fragment, FragmentArgs, FragmentParams, FragmentRef, LocalFragment, Skill } from "./types.ts";
-import { identifier } from "./validation.ts";
+import { identifier, mapping } from "./validation.ts";
 
 type RequiredKeys<P> = { [K in keyof P]: P[K] extends "required" ? K : never }[keyof P];
 type Values<P> = { [K in RequiredKeys<P>]: Formula } & { [K in Exclude<keyof P, RequiredKeys<P>>]?: Formula };
@@ -14,21 +14,11 @@ export interface Scope {
   shared?: ReadonlyMap<string, Fragment> | undefined;
 }
 
-function mapping(value: unknown): asserts value is Record<string, unknown> {
-  if (typeof value !== "object" || value === null ||
-      (Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null)) {
-    throw new TypeError("Expected a fragment mapping");
-  }
-}
-
 // Static lookup IDs such as caster.resource(param.mana) are literals, never arguments.
 export function checkScope(value: Formula, params?: FragmentParams, object = false) {
-  if (typeof value === "string" && !object && value.includes("var.object.")) {
-    const arithmetic = value.replace(/(?:caster|target)\.(?:stacks|resource)\s*\([^()]*\)/g, "");
-    if (/\bvar\.object\./.test(arithmetic)) throw new RangeError("Object variables require spawn.onDamage");
-  }
-  if (typeof value !== "string" || !value.includes("param.")) return;
-  for (const match of value.matchAll(/(?:caster|target)\.(?:stacks|resource)\s*\([^()]*\)|\bparam\.([\w.]*)/g)) {
+  if (typeof value !== "string" || (!value.includes("param.") && !value.includes("var.object."))) return;
+  for (const match of value.matchAll(/(?:caster|target)\.(?:stacks|resource)\s*\([^()]*\)|\bparam\.([\w.]*)|(\bvar\.object\.)/g)) {
+    if (!object && match[2]) throw new RangeError("Object variables require spawn.onDamage");
     const name = match[1];
     if (name === undefined) continue;
     param(name);
@@ -56,10 +46,7 @@ export function localDefinition(value: LocalFragment): Omit<Fragment, "id"> {
 }
 
 export function checkDefinition(definition: Omit<Fragment, "id">, local = false) {
-  mapping(definition);
-  if (Object.keys(definition).some(key => key !== "params" && key !== "effects" && (local || key !== "id"))) {
-    throw new RangeError("Unknown fragment field");
-  }
+  mapping(definition, local ? ["params", "effects"] : ["id", "params", "effects"]);
   if (local || Object.hasOwn(definition, "params")) checkValues(definition.params!, true);
   if (!Array.isArray(definition.effects) || definition.effects.length < 1 || definition.effects.length > 64) {
     throw new RangeError("Expected 1..64 fragment actions");
@@ -77,8 +64,7 @@ function checkSignature(id: string, params: FragmentParams = {}, args: FragmentA
 
 export function checkReference(ref: FragmentRef, local: boolean, scope: Scope) {
   if (typeof ref !== "string") {
-    mapping(ref);
-    if (Object.keys(ref).some(key => key !== "id" && key !== "args")) throw new RangeError("Unknown reference field");
+    mapping(ref, ["id", "args"]);
     if (Object.hasOwn(ref, "args")) {
       checkValues(ref.args!, false);
       for (const value of Object.values(ref.args!)) checkScope(value, scope.params);

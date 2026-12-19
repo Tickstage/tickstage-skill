@@ -311,7 +311,7 @@ final class PaperCombatWorld implements CombatWorld {
         var pos = point.position();
         if (effect.asset() instanceof SkillFiles.StudioAsset asset)
             return playback.startAt(asset.data(), caster, point.world(), pos.x(), pos.y(), pos.z(), point.yaw(), hold);
-        var shape = dev.tickstage.skill.core.ParticleShape.find(effect.id());
+        var shape = ParticleShape.find(effect.id());
         if (shape != null) {
             effects.shape(shape, new Location(source.getWorld(), pos.x(), pos.y(), pos.z()));
             return null;
@@ -354,7 +354,7 @@ final class PaperCombatWorld implements CombatWorld {
         if (id.equals("lightning_arc")) effects.lightning(from, target);
         else if (id.equals("tickstage:guard_ring")) effects.guardRing(target);
         else {
-            var shape = dev.tickstage.skill.core.ParticleShape.find(id);
+            var shape = ParticleShape.find(id);
             if (shape == null) throw new IllegalArgumentException("未绑定的特效 " + id);
             var anchor = living(target);
             if (anchor != null) effects.shape(shape, anchor.getLocation());

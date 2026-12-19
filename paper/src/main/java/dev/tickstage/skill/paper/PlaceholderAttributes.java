@@ -1,5 +1,6 @@
 package dev.tickstage.skill.paper;
 
+import dev.tickstage.skill.compiler.AttributeSources.Source;
 import dev.tickstage.skill.core.combat.Attributes;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.Server;
@@ -13,32 +14,23 @@ import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.lang.ref.WeakReference;
-import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
 /** Main-thread adapter. Only the external entry point is cached, never a player's value. */
 final class PlaceholderAttributes implements Listener {
-    private static final Pattern KEY = Pattern.compile("[a-z][a-z0-9_]*");
-    private static final Pattern TOKEN = Pattern.compile("%[A-Za-z0-9][A-Za-z0-9.-]*_[\\p{L}\\p{N}_.:-]+%");
     private static final Pattern NUMBER = Pattern.compile("[+-]?[0-9]+(?:\\.[0-9]+)?");
     private static final MethodType SIGNATURE = MethodType.methodType(String.class, OfflinePlayer.class, String.class);
 
     private final Server server;
-    private final Map<String, String> mapping;
     private Plugin owner;
     private MethodHandle expand;
     private WeakReference<Plugin> disabling;
     private boolean closed;
 
-    PlaceholderAttributes(Server server, Map<String, String> mapping) {
+    PlaceholderAttributes(Server server) {
         this.server = Objects.requireNonNull(server);
-        this.mapping = Map.copyOf(mapping);
-        this.mapping.forEach((key, token) -> {
-            if (!KEY.matcher(key).matches() || token.length() > 128 || !TOKEN.matcher(token).matches())
-                throw new IllegalArgumentException("无效的 PlaceholderAPI 属性映射 " + key);
-        });
     }
 
     boolean available() {
@@ -64,16 +56,11 @@ final class PlaceholderAttributes implements Listener {
         }
     }
 
-    double attribute(UUID actor, String key, Attributes.Base local) {
-        return attribute(actor, key, local, null);
-    }
-
-    double attribute(UUID actor, String key, Attributes.Base local, Double nonPlayer) {
+    double read(UUID actor, String key, Source source, Attributes.Base local) {
         if (closed) throw new IllegalStateException("PlaceholderAPI 属性适配器已关闭");
-        String token = mapping.get(key);
-        if (token == null) return local.get(actor, key);
+        String token = source.key();
         var player = server.getPlayer(actor);
-        if (player == null) return nonPlayer == null ? local.get(actor, key) : nonPlayer;
+        if (player == null) return source.nonPlayer() == null ? local.get(actor, key) : source.nonPlayer();
         if (!player.isOnline() || !available()) throw new IllegalStateException("PlaceholderAPI 属性不可用 " + key);
         var handle = expand;
         String text;

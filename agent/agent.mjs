@@ -4,7 +4,7 @@ import {cpSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFil
 import {dirname, join, resolve} from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {spawnSync} from 'node:child_process';
-import {analyze, diagnose} from './diagnose.mjs';
+import {analyze, diagnose, diagnosticsFor} from './diagnose.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = dirname(here);
@@ -122,8 +122,8 @@ async function main() {
     phase='compiler';
     const result=run('java',['-jar',checker,'--pack',pack]);
     if (result.status!==0) {
-      const lines=(result.stderr || result.stdout).replaceAll(pack+'/','').trim().split('\n');
-      return {ok:false,phase,diagnostics:lines.map(diagnose)};
+      const errors=(result.stderr || result.stdout).replaceAll(pack+'/','');
+      return {ok:false,phase,diagnostics:diagnosticsFor([errors])};
     }
     let report;
     if (op==='verify') {
@@ -147,6 +147,6 @@ try {
   const worker=op==='_emit';
   const message=worker ? error.stack : error.message;
   if (worker) process.stderr.write(message+'\n');
-  else process.stdout.write(JSON.stringify({ok:false,phase,diagnostics:[{message}]})+'\n');
+  else process.stdout.write(JSON.stringify({ok:false,phase,diagnostics:[diagnose(message)]})+'\n');
   process.exitCode=2;
 }

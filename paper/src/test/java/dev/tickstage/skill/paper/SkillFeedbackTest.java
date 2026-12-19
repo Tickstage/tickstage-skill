@@ -55,9 +55,22 @@ class SkillFeedbackTest {
         return value.toString();
     }
 
-    @Test void fallsBackToManaForFreeSkills() {
+    @Test void freeSkillsDoNotAdvertiseUnrelatedResources() {
         assertTrue(feedback.show(actor, instant, CastResult.ACCEPTED));
-        assertTrue(messages.getLast().contains("法力"));
+        assertFalse(messages.getLast().contains("法力"));
+    }
+
+    @Test void multipleCostsUseStableKeyOrderWithNoReservedResource() {
+        var pool = new ResourcePool(Map.of("mana", new ResourceDefinition(100, 100, 0),
+                "focus", new ResourceDefinition(10, 10, 0)));
+        try (var game = new SkillEngine(world, pool)) {
+            var hud = new SkillFeedback(game, Map.of("mana", "法力", "focus", "专注"), true,
+                    (id, text) -> messages.add(plain(text)));
+            var mixed = new Skill("mixed", "跃迁", 8, 0, true, 0,
+                    List.of(new Action.Fx("rush")), Map.of("mana", 30d, "focus", 2d));
+            assertTrue(hud.show(actor, mixed, game.cast(actor, target, mixed)));
+            assertEquals("跃迁  就绪  专注 8", messages.getLast());
+        }
     }
 
     private void advance(int ticks) {
@@ -210,7 +223,8 @@ class SkillFeedbackTest {
     @Test void unavailableManaDoesNotHideTheCooldownPrompt() {
         try (var unavailable = new SkillEngine(world)) {
             var hud = new SkillFeedback(unavailable, Map.of("mana", "法力"), true, (id, text) -> messages.add(plain(text)));
-            assertTrue(hud.show(actor, instant, unavailable.cast(actor, target, instant)));
+            var usesMana = new Skill("arc", "闪电", 16, 0, true, 3, List.of(new Action.Fx("arc")), Map.of("mana", 1d));
+            assertTrue(hud.show(actor, usesMana, unavailable.cast(actor, target, instant)));
             assertEquals("闪电  冷却 0.2 秒  法力未知", messages.getLast());
         }
     }

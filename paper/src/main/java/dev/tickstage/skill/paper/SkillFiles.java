@@ -36,17 +36,16 @@ final class SkillFiles {
         var validation = new SkillValidation(resources,
                 key -> mapped.contains(key) || PaperCombatWorld.supports(key),
                 type -> type.equals("magic") || type.equals("physical"), id -> id.equals("lightning_arc")
-                        || id.equals("tickstage:guard_ring") || dev.tickstage.skill.core.ParticleShape.find(id) != null || effects.containsKey(id));
+                        || id.equals("tickstage:guard_ring") || dev.tickstage.skill.compiler.BuiltinFx.shape(id) || effects.containsKey(id));
         var base = new SkillCompiler(loadStatuses(statuses, validation), id -> {
             var data = effects.get(id);
             return data == null ? null : new StudioAsset(data);
         });
         Path fragments = directory.resolveSibling("fragments");
         var compiler = Files.notExists(fragments) ? base : base.withLibrary(fragments, validation);
-        var skills = DefinitionFiles.load(directory, "技能",
+        if (Files.notExists(directory)) return Map.of();
+        return DefinitionFiles.load(directory, "技能",
                 (source, yaml) -> compiler.compile(source, yaml, validation), Skill::id);
-        if (skills.isEmpty()) throw new IllegalArgumentException(directory + " 中没有技能文件");
-        return skills;
     }
 
     private static Map<String, StatusDefinition> loadStatuses(Path directory, SkillValidation validation) throws IOException {

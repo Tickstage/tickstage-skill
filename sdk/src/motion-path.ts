@@ -1,4 +1,5 @@
-import { mapping, pathEasings } from "./objects.ts";
+import { mapping, MAX_TICKS, MAX_PATH_FRAMES, PATH_RADIUS } from "./validation.ts";
+import { pathEasings } from "./objects.ts";
 import type { ObjectKeyframe, ObjectOffset } from "./types.ts";
 
 type Travel = {
@@ -16,7 +17,7 @@ function point(input: ObjectOffset, origin?: ObjectOffset): ObjectOffset {
   if (!Array.isArray(input) || input.length !== 3) throw new TypeError("Expected [right, up, forward]");
   function coordinate(i: number) {
     const value = input[i] + (origin?.[i] ?? 0);
-    if (!Number.isFinite(input[i]) || Math.abs(value) > 12) throw new RangeError("Local path point outside [-12,12]");
+    if (!Number.isFinite(input[i]) || Math.abs(value) > PATH_RADIUS) throw new RangeError("Local path point outside ±" + PATH_RADIUS + " blocks");
     return value;
   }
   return [coordinate(0), coordinate(1), coordinate(2)];
@@ -28,15 +29,15 @@ function point(input: ObjectOffset, origin?: ObjectOffset): ObjectOffset {
  * the final position is held. A terminal loop segment returns exactly to the first point.
  */
 export function motionPath(start: ObjectOffset, ...segments: readonly MotionSegment[]): ObjectKeyframe[] {
-  if (segments.length < 1 || segments.length > 63) throw new RangeError("Expected 1..63 path segments");
+  if (segments.length < 1 || segments.length >= MAX_PATH_FRAMES) throw new RangeError("Expected 1.." + (MAX_PATH_FRAMES-1) + " path segments");
   const frames: ObjectKeyframe[] = [{ tick: 0, local: point(start) }];
   let tick = 0;
   for (const [i, segment] of segments.entries()) {
     mapping(segment);
     const previous = frames[i].local;
     const ticks = "hold" in segment ? segment.hold : segment.ticks;
-    if (!Number.isInteger(ticks) || ticks < 1 || tick + ticks > 72000)
-      throw new RangeError("Expected positive integer path durations totalling at most 72000 ticks");
+    if (!Number.isInteger(ticks) || ticks < 1 || tick + ticks > MAX_TICKS)
+      throw new RangeError("Expected positive integer path durations totalling at most " + MAX_TICKS + " ticks");
     tick += ticks;
     if ("hold" in segment) {
       mapping(segment, ["hold"]);

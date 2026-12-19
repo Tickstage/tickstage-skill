@@ -55,13 +55,36 @@ class AttributeSourcesTest {
         }
     }
 
-    @Test void mergesActiveAliasesIntoAnImmutableSetAndRejectsAmbiguity() {
-        var sources = compile("attribute-sources: {attack: {service: gear, key: power}}");
-        var names = AttributeSources.aliases(sources, Set.of("legacy"));
-        assertEquals(Set.of("attack", "legacy"), names);
-        assertThrows(UnsupportedOperationException.class, names::clear);
-        var error = assertThrows(IllegalArgumentException.class, () -> AttributeSources.aliases(sources, Set.of("attack")));
-        assertTrue(error.getMessage().contains("attack"));
+    @Test void settlementIsIndependentOfExplicitAttributeSources() {
+        for (var mode : AttributeSources.Mode.values()) {
+            var settings = AttributeSources.combat("config.yml", "damage-mode: " + mode.name().toLowerCase(java.util.Locale.ROOT)
+                    + "\ncombat-provider: damage\nattribute-sources: {power: {service: gear, key: stats.Power}}");
+            assertEquals(mode, settings.mode());
+            assertEquals(mode == AttributeSources.Mode.DELEGATED ? "damage" : null, settings.providerId());
+            assertEquals("gear", settings.sources().get("power").provider());
+            assertThrows(UnsupportedOperationException.class, settings.sources()::clear);
+        }
+    }
+
+    @Test void rejectsInvalidModesProvidersAndMappingsBeforeLoadingAnySkills() {
+        for (String yaml : List.of("damage-mode: unknown", "damage-mode: delegated",
+                "damage-mode: mapped\ncombat-provider: Bad", "damage-mode: delegated\ncombat-provider: ''",
+                "damage-mode: delegated\ncombat-provider: stats\nattribute-mapping: {power: ' key'}",
+                "damage-mode: mapped\ncombat-provider: stats\nattribute-mapping: {bad.key: stat}")) {
+            assertThrows(IllegalArgumentException.class, () -> AttributeSources.configuredAliases("config.yml", yaml));
+        }
+    }
+
+    @Test void legacyMappingsNormalizeToOrdinaryRoutes() {
+        var service = AttributeSources.combat("config.yml",
+                "damage-mode: mapped\ncombat-provider: gear\nattribute-mapping: {attack: stats.Power}");
+        assertEquals(AttributeSources.Mode.INTERNAL, service.mode());
+        assertEquals(new Source(SERVICE, "gear", "stats.Power", 1, 0, null), service.sources().get("attack"));
+        var papi = AttributeSources.combat("config.yml",
+                "damage-mode: placeholder\nattribute-mapping: {attack: '%stats_power%'}");
+        assertEquals(AttributeSources.Mode.INTERNAL, papi.mode());
+        assertTrue(papi.requirePlaceholders());
+        assertEquals(new Source(PLACEHOLDER, null, "%stats_power%", 1, 0, null), papi.sources().get("attack"));
     }
 
     @Test void attributeAliasesFollowFormulaSyntaxIncludingUncalledFunctionNames() {
@@ -135,6 +158,21 @@ class AttributeSourcesTest {
             rejectsFields("mythiclib: '" + id + "'", ".mythiclib");
         rejectsFields("mythiclib: ATTACK_DAMAGE, auraskills: a/b", "");
         rejectsFields("mythiclib: ATTACK_DAMAGE, key: attack", ".key");
+    }
+
+    @Test void legacyAndExplicitPlaceholdersRequireSingleBoundedTokens() {
+        for (String token : List.of("stats", "%stats%", "%stats_%", "%_attack%", " %stats_attack%",
+                "%stats_attack% ", "%stats_attack%+1", "%a_b%%c_d%", "%a_{nested}%", "%a_b\n%",
+                "%stats_" + "a".repeat(121) + "%")) {
+            assertThrows(IllegalArgumentException.class, () -> combatLegacyToken(token), token);
+            rejectsFields("placeholder: '" + token + "'", ".placeholder");
+        }
+        assertEquals("%stats_物理攻击%", combatLegacyToken("%stats_物理攻击%").key());
+    }
+
+    private static Source combatLegacyToken(String token) {
+        return AttributeSources.combat("config.yml", "damage-mode: placeholder\nattribute-mapping: {attack: '"
+                + token + "'}").sources().get("attack");
     }
 
     @Test void requiresSingleTokensAndFullyQualifiedBukkitNames() {

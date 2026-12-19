@@ -1,13 +1,6 @@
 import { operand } from "./condition.ts";
 import type { Extension } from "./types.ts";
-import { identifier } from "./validation.ts";
-
-function mapping(value: unknown): asserts value is Record<string, unknown> {
-  if (typeof value !== "object" || value === null ||
-      (Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null)) {
-    throw new TypeError("Expected an extension mapping");
-  }
-}
+import { identifier, mapping } from "./validation.ts";
 
 function checkId(id: unknown): asserts id is string {
   if (typeof id !== "string" || !id.includes(":")) throw new RangeError("Expected a namespaced extension id");
@@ -26,10 +19,7 @@ function checkNames(args: readonly string[], options: readonly string[]) {
 }
 
 export function checkExtension(spec: Extension) {
-  mapping(spec);
-  if (Object.keys(spec).some(key => key !== "id" && key !== "args" && key !== "options")) {
-    throw new RangeError("Unknown extension field");
-  }
+  mapping(spec, ["id", "args", "options"]);
   checkId(spec.id);
   if (Object.hasOwn(spec, "args")) mapping(spec.args);
   if (Object.hasOwn(spec, "options")) mapping(spec.options);

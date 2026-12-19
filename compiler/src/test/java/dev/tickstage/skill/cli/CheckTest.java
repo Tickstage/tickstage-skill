@@ -252,13 +252,14 @@ class CheckTest {
     @Test void legacyAliasesDependOnDamageModeAndReportSourcePaths() throws IOException {
         String skill = write("spell.yml", "id: spell\nrelease: [{if: 'false', then: [{heal: caster.wisdom}]}]");
         for (String mode : new String[]{"mapped", "delegated", "placeholder", "vanilla", "internal"}) {
-            String config = write("config.yml", "damage-mode: " + mode + "\nattribute-mapping: {wisdom: '%stats_wisdom%'}");
+            String config = write("config.yml", "damage-mode: " + mode + "\ncombat-provider: gear\nattribute-mapping: {wisdom: '%stats_wisdom%'}");
             assertEquals(mode.equals("vanilla") || mode.equals("internal") ? 1 : 0, run("--config", config, skill), mode);
         }
         String config = write("config.yml", """
                 damage-mode: mapped
                 attribute-mapping: {wisdom: stats.Wisdom}
                 attribute-sources: {wisdom: {service: gear, key: Wisdom}}
+                combat-provider: gear
                 """);
         assertEquals(1, run("--config", config, skill));
         assertTrue(stderr.toString(StandardCharsets.UTF_8).contains("config.yml:2:29 $.attribute-mapping.wisdom:"));

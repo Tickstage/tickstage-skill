@@ -49,7 +49,7 @@ final class EffectFiles {
                             "播放文件对应资源包 " + playback.packSha1() + "，期望 " + sha1));
                 }
                 var id = playback.id();
-                if (id.equals("lightning_arc") || id.equals("tickstage:guard_ring") || dev.tickstage.skill.core.ParticleShape.find(id) != null || id.equals(ZoneSpec.BOUNDARY))
+                if (id.equals("lightning_arc") || id.equals("tickstage:guard_ring") || dev.tickstage.skill.compiler.BuiltinFx.shape(id) || id.equals(ZoneSpec.BOUNDARY))
                     throw invalid(file, new Issue("reserved_id", "/effect/id", "内置特效已使用 " + id));
                 var previous = sources.putIfAbsent(id, file);
                 if (previous != null)

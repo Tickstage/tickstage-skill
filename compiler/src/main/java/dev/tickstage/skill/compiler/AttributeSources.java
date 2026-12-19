@@ -5,7 +5,6 @@ import org.yaml.snakeyaml.nodes.ScalarNode;
 import org.yaml.snakeyaml.nodes.Tag;
 
 import java.math.BigDecimal;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
@@ -29,38 +28,53 @@ public final class AttributeSources {
         return sources(section(root(source, yaml), "attribute-sources"));
     }
 
-    /** Merge only active legacy mappings. Built-in attributes can still be explicitly overridden. */
-    public static Set<String> aliases(Map<String, Source> sources, Set<String> legacy) {
-        return aliases(sources, legacy, Map.of());
+    public enum Mode { VANILLA, INTERNAL, DELEGATED }
+
+    /** The same normalized settings drive Paper and offline checks.
+     * Legacy global adapters keep their fail-closed behavior even for skills with no formula. */
+    public record Combat(Mode mode, String providerId, Map<String, Source> sources, boolean requirePlaceholders) {
+        public Combat { sources = Map.copyOf(sources); }
     }
 
-    private static Set<String> aliases(Map<String, Source> sources, Set<String> legacy, Map<String, YamlValue> locations) {
-        var names = new HashSet<>(legacy);
-        for (String name : sources.keySet()) {
-            if (names.add(name)) continue;
-            String message = "attribute-sources 和 attribute-mapping 重复定义属性 " + name;
-            var at = locations.get(name);
-            throw at == null ? new IllegalArgumentException(message) : at.error(message);
-        }
-        return Set.copyOf(names);
-    }
-
-    /** Read the formula-visible aliases without consulting a server or any provider. */
-    public static Set<String> configuredAliases(String source, String yaml) {
+    public static Combat combat(String source, String yaml) {
         var root = root(source, yaml);
-        var sources = sources(section(root, "attribute-sources"));
-        var mode = section(root, "damage-mode");
-        if (mode == null || !Set.of("mapped", "delegated", "placeholder").contains(mode.string()))
-            return sources.keySet();
-        var mapping = section(root, "attribute-mapping");
-        boolean placeholder = mode.string().equals("placeholder");
-        var legacy = mapping == null ? Map.<String, YamlValue>of() : mapping.fields(AttributeSources::alias).values();
-        if (placeholder && legacy.isEmpty()) throw mode.error("placeholder 模式需要 attribute-mapping");
-        for (var value : legacy.values()) {
-            if (placeholder) token(value);
-            else if (!value.string().equals(value.string().strip())) throw value.error("unexpected surrounding whitespace");
+        var raw = section(root, "damage-mode");
+        var name = raw == null ? "vanilla" : raw.string();
+        var mode = switch (name) {
+            case "vanilla" -> Mode.VANILLA;
+            case "internal", "mapped", "placeholder" -> Mode.INTERNAL;
+            case "delegated" -> Mode.DELEGATED;
+            default -> throw raw.error("expected vanilla, internal or delegated");
+        };
+        boolean placeholder = name.equals("placeholder");
+        String provider = null;
+        if (mode == Mode.DELEGATED || name.equals("mapped")) {
+            var id = section(root, "combat-provider");
+            if (id == null) throw raw.error("combat-provider is required");
+            provider = SkillCompiler.identifier(id);
         }
-        return aliases(sources, legacy.keySet(), legacy);
+        var resolved = sources(section(root, "attribute-sources"));
+        if (provider == null && !placeholder) return new Combat(mode, null, resolved, false);
+
+        // Expand the old shortcut once. Runtime reads, diagnostics and service listeners
+        // are identical to explicit attribute-sources declarations.
+        var mapping = section(root, "attribute-mapping");
+        var legacy = mapping == null ? Map.<String, YamlValue>of() : mapping.fields(AttributeSources::alias).values();
+        if (placeholder && legacy.isEmpty()) throw raw.error("placeholder 模式需要 attribute-mapping");
+        var merged = new LinkedHashMap<>(resolved);
+        for (var entry : legacy.entrySet()) {
+            var alias = entry.getKey();
+            var value = entry.getValue();
+            if (merged.containsKey(alias))
+                throw value.error("attribute-sources 和 attribute-mapping 重复定义属性 " + alias);
+            merged.put(alias, placeholder ? new Source(Kind.PLACEHOLDER, null, token(value), 1, 0, null)
+                    : new Source(Kind.SERVICE, provider, key(value), 1, 0, null));
+        }
+        return new Combat(mode, provider, merged, placeholder);
+    }
+
+    public static Set<String> configuredAliases(String source, String yaml) {
+        return combat(source, yaml).sources().keySet();
     }
 
     static YamlValue root(String source, String yaml) {

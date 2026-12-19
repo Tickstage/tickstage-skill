@@ -66,9 +66,9 @@ class SkillFilesTest {
     }
 
     @Test
-    void rejectsEmptyDirectoryAndConflictingSources() throws IOException {
+    void acceptsEmptyDirectoryButRejectsConflictingSources() throws IOException {
         Files.writeString(directory.resolve("example.yml.bak"), "broken");
-        assertThrows(IllegalArgumentException.class, () -> SkillFiles.load(directory));
+        assertTrue(SkillFiles.load(directory).isEmpty());
         String yaml = "id: bolt\nrelease:\n  - damage: 3\n";
         Files.writeString(directory.resolve("a.yaml"), yaml);
         assertEquals(1, SkillFiles.load(directory).size());

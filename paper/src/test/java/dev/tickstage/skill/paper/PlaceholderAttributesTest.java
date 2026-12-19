@@ -1,5 +1,6 @@
 package dev.tickstage.skill.paper;
 
+import dev.tickstage.skill.compiler.AttributeSources;
 import org.bukkit.Server;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
@@ -19,7 +20,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -70,7 +70,9 @@ class PlaceholderAttributesTest {
         case "getPlayer" -> actor.equals(args[0]) ? player : null;
         default -> throw new AssertionError(method);
     });
-    private final PlaceholderAttributes adapter = new PlaceholderAttributes(server, Map.of("attack", "%stats_attack%"));
+    private static final AttributeSources.Source ATTACK = AttributeSources.compile("config",
+            "attribute-sources: {attack: {placeholder: '%stats_attack%'}}").get("attack");
+    private final PlaceholderAttributes adapter = new PlaceholderAttributes(server);
 
     private static <T> T proxy(Class<T> type, InvocationHandler handler) {
         return type.cast(Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[]{type}, handler));
@@ -88,7 +90,7 @@ class PlaceholderAttributesTest {
     }
 
     private double read() {
-        return adapter.attribute(actor, "attack", (id, key) -> fail("Mapped player must not fall back"));
+        return adapter.read(actor, "attack", ATTACK, (id, key) -> fail("Mapped player must not fall back"));
     }
 
     @AfterEach void close() throws IOException {
@@ -96,23 +98,30 @@ class PlaceholderAttributesTest {
         for (var loader : loaders) loader.close();
     }
 
-    @Test void onlyOneBoundedPlaceholderIsAllowed() {
-        for (var token : List.of("stats", "%stats%", "%stats_%", "%_attack%", " %stats_attack%",
-                "%stats_attack% ", "%stats_attack%+1", "%a_b%%c_d%", "%a_{nested}%", "%a_b\n%",
-                "%stats_" + "a".repeat(121) + "%")) {
-            assertThrows(IllegalArgumentException.class,
-                    () -> new PlaceholderAttributes(server, Map.of("attack", token)), token);
-        }
-        assertThrows(IllegalArgumentException.class,
-                () -> new PlaceholderAttributes(server, Map.of("Bad", "%stats_attack%")));
-        assertDoesNotThrow(() -> new PlaceholderAttributes(server, Map.of("physical_attack", "%stats_物理攻击%")));
+    @Test void legacyAndExplicitTokensShareOneAdapterAndLegacyReadiness() throws IOException {
+        var settings = AttributeSources.combat("config", """
+                damage-mode: placeholder
+                attribute-mapping: {attack: '%stats_attack%'}
+                attribute-sources: {power: {placeholder: '%stats_attack%', scale: 2}}
+                """);
+        var bridge = new CombatBridge(new org.bukkit.plugin.SimpleServicesManager(),
+                java.util.logging.Logger.getAnonymousLogger(), settings, server);
+        assertEquals(1, bridge.routes().listeners().size());
+        assertFalse(bridge.available());
+        assertEquals(7, bridge.attribute(actor, "health", (id, key) -> 7));
+        install(true);
+        assertTrue(bridge.available());
+        assertEquals(12.5, bridge.attribute(actor, "attack", (id, key) -> fail()));
+        assertEquals(25, bridge.attribute(actor, "power", (id, key) -> fail()));
+        enabled = false;
+        assertFalse(bridge.available());
+        bridge.close();
     }
 
     @Test void missingPluginAndIncompatibleClassloaderOnlyAffectMappedPlayers() throws IOException {
         assertFalse(adapter.available());
         assertThrows(IllegalStateException.class, this::read);
-        assertEquals(7, adapter.attribute(actor, "health", (id, key) -> 7));
-        assertEquals(8, adapter.attribute(UUID.randomUUID(), "attack", (id, key) -> 8));
+        assertEquals(8, adapter.read(UUID.randomUUID(), "attack", ATTACK, (id, key) -> 8));
         install(false);
         assertFalse(adapter.available());
         assertThrows(IllegalStateException.class, this::read);
@@ -124,12 +133,12 @@ class PlaceholderAttributesTest {
     }
 
     @Test void mixedPlaceholderHasItsOwnNonPlayerDefaultAndStillRejectsBadPlayerValues() throws IOException {
-        var sources = dev.tickstage.skill.compiler.AttributeSources.compile("config", """
+        var settings = AttributeSources.combat("config", """
                 attribute-sources:
                   wisdom: {placeholder: "%stats_attack%", non-player: 10, scale: 2, offset: 1}
                 """);
         var bridge = new CombatBridge(new org.bukkit.plugin.SimpleServicesManager(), java.util.logging.Logger.getAnonymousLogger(),
-                "vanilla", "", Map.of(), server, sources);
+                settings, server);
         var skill = new dev.tickstage.skill.compiler.SkillCompiler().compile("spell", """
                 id: spell
                 release: [{damage: "caster.wisdom"}]

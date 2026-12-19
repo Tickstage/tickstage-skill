@@ -28,6 +28,8 @@ class ObjectDisplaysTest {
         return type.cast(Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[]{type}, handler));
     }
 
+    private static final ObjectStyle SWORD = ObjectStyle.load(
+            List.of(Map.of("group", "swords", "item", "IRON_SWORD")), message -> fail(message)).get("swords");
     private final UUID actor = UUID.randomUUID();
     private boolean loaded = true, valid = true, spawnFails, teleport = true, ownerPresent = true;
     private int spawns, moves, removals, equipped, sounds;
@@ -47,6 +49,7 @@ class ObjectDisplaysTest {
         case "setPersistent", "setGravity" -> { assertEquals(false, args[0]); yield null; }
         case "setTeleportDuration", "setInterpolationDuration" -> { assertEquals(1, args[0]); yield null; }
         case "setInterpolationDelay", "setItemDisplayTransform", "setBillboard" -> null;
+        case "setItemStack" -> { assertNull(args[0]); yield null; }
         case "setTransformation" -> { transforms.add((Transformation) args[0]); yield null; }
         case "addScoreboardTag" -> { tags.add((String) args[0]); yield true; }
         case "getUniqueId" -> entityId;
@@ -109,6 +112,34 @@ class ObjectDisplaysTest {
     }
 
     private Pose pose(long id, double x) { return new Pose(id, actor, new Vec3(x, 2, 3)); }
+
+    @Test void noConfiguredStyleMeansNoEntityNoSlotAndNoSound() {
+        var d = new ObjectDisplays(server, Logger.getAnonymousLogger(), 1, true, audience, 48, null);
+        d.accept(contact(1, ObjectEvent.Kind.SPAWNED, 0));
+        d.tick(List.of(blue(1, 0)));
+        assertEquals("", ObjectStyle.DEFAULT.item());
+        assertEquals(0, spawns);
+        assertEquals(0, ownerLookups);
+        assertEquals(0, sounds);
+        assertEquals(0, d.overflow());
+        d.close();
+    }
+
+    @Test void aGroupCanUseOnlyParticlesWithoutAnyFallbackItem() {
+        var styles = ObjectStyle.load(List.of(Map.of("group", "blue",
+                "contact", Map.of("particle", "minecraft:crit"))), message -> fail(message));
+        var seen = new ArrayList<String>();
+        var d = new ObjectDisplays(server, Logger.getAnonymousLogger(), 1, false, audience, 48,
+                null, styles, (at, particle, range) -> seen.add(particle), null, false);
+        d.accept(contact(2, ObjectEvent.Kind.HIT, 1));
+        d.tick(List.of(pose(1, 0), blue(2, 1)));
+        assertEquals(List.of("minecraft:crit"), seen);
+        assertEquals(List.of(1d), spawnX);
+        assertEquals(0, d.degraded());
+        assertEquals(0, d.overflow());
+        d.close();
+        assertEquals(1, removals);
+    }
 
     @Test void tracksOneInstanceWithInterpolationAndFreesSlotsBeforeNewSpawns() {
         var d = displays(1);
@@ -467,7 +498,7 @@ class ObjectDisplaysTest {
         for (var delta : List.of(new Vec3(1, 0, 0), new Vec3(-1, 0, 0), new Vec3(0, 0, 1),
                 new Vec3(0, 0, -1), new Vec3(0, 1, 0), new Vec3(0, -1, 0),
                 new Vec3(-1, 3, 2), new Vec3(2, -3, 1))) {
-            var transform = ObjectDisplays.transform(delta, ObjectStyle.DEFAULT, .62, null);
+            var transform = ObjectDisplays.transform(delta, SWORD, .62, null);
             var blade = clientBlade(transform);
             var expected = delta.normalize();
             assertEquals(expected.x(), blade.x, 1e-5);
@@ -481,8 +512,8 @@ class ObjectDisplaysTest {
         for (var crossing : List.of(List.of(new Vec3(.001, 1, 0), new Vec3(-.001, 1, 0)),
                 List.of(new Vec3(0, -1, .001), new Vec3(0, -1, -.001)),
                 List.of(new Vec3(.001, 0, -1), new Vec3(-.001, 0, -1)))) {
-            Quaternionf first = ObjectDisplays.transform(crossing.getFirst()).getLeftRotation();
-            var next = ObjectDisplays.transform(crossing.getLast(), ObjectStyle.DEFAULT, .62, first);
+            Quaternionf first = ObjectDisplays.transform(crossing.getFirst(), SWORD).getLeftRotation();
+            var next = ObjectDisplays.transform(crossing.getLast(), SWORD, .62, first);
             assertTrue(first.dot(next.getLeftRotation()) > .99999);
             var expected = crossing.getLast().normalize();
             assertEquals(expected.x(), clientBlade(next).x, 1e-5);
@@ -494,7 +525,7 @@ class ObjectDisplaysTest {
     @Test void tipOffsetUsesBlocksAndKeepsTheTipPivotUnderAuthoredRotation() {
         var warnings = new ArrayList<String>();
         var styles = ObjectStyle.load(List.of(
-                Map.of("group", "s", "offset", List.of(0, 1, 0), "rotation", List.of(90, 0, 0),
+                Map.of("group", "s", "item", "IRON_SWORD", "offset", List.of(0, 1, 0), "rotation", List.of(90, 0, 0),
                         "tip-offset", .9, "scale", 2.0),
                 Map.of("group", "zero", "tip-offset", 0),
                 Map.of("group", "invalid", "tip-offset", -1),

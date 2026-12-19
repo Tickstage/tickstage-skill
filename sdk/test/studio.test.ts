@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { add, objectGroup, set, studioTrack } from "../src/index.ts";
+import { add, fx, objectGroup, set, studioTrack, zone } from "../src/index.ts";
 import { prismCombo, prismSteps } from "../examples/studio-blades.ts";
 
 test("Studio cues lower to regular fx actions without changing group admission order", () => {
@@ -40,4 +40,14 @@ test("Studio track refuses unsupported data instead of silently ignoring it", ()
   assert.throws(() => studioTrack([{ ...cue, particle: "dust" }]));
   // @ts-expect-error object anchors have not been added to the engine
   assert.throws(() => studioTrack([{ ...cue, anchor: "object" }]));
+});
+
+test("one-shot particle IDs cannot masquerade as Studio assets or persistent zone visuals", () => {
+  for (const name of ["aegis", "bloom", "solar", "thunder", "vortex", "wind"]) {
+    const effect = "tickstage:" + name;
+    assert.doesNotThrow(() => fx(effect));
+    assert.throws(() => studioTrack([{ effect, tick: 0, anchor: "caster" }]), /Studio/);
+    assert.throws(() => zone({ fx: effect, radius: 1, duration: "1s", interval: "1t",
+      onPulse: [fx("lightning_arc")] }), /Studio/);
+  }
 });

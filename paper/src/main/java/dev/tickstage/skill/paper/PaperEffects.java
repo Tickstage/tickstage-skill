@@ -68,7 +68,7 @@ final class PaperEffects implements ObjectDisplays.Particles {
 
     static Vec3 ringOffset(int index) { return RING[index]; }
 
-    void shape(dev.tickstage.skill.core.ParticleShape shape, Location at) {
+    void shape(ParticleShape shape, Location at) {
         if (!budget.enabled() || !audience.any()) return;
         var world = at.getWorld();
         var center = point(at);

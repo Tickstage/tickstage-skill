@@ -1,11 +1,11 @@
 // All suggestions are advisory. Keep the original compiler message and coordinates.
 const hints = [
   [/未定义的资源|unknown resource/i, '检查包根目录的 resources.yml 是否声明了该资源，核对技能中的资源 ID。离线检查不会自动使用服务器运行时创建的资源文件。'],
-  [/\.motion\.speed\b|speed must/i, '将 motion.speed 设为每刻 0.05 到 4 格，例如 0.8。'],
-  [/\.motion\.stages|stage tick|overlap|previous transition/i, '先声明 motion.formation，stages 最多 8 段，每段 tick 至少为前段 tick 与 duration 之和。'],
-  [/\.motion\.formation|spacing|rowHeight/i, '检查 formation 的七个必填字段，spacing 和 rowHeight 应在 0.3 到 3 格之间。'],
-  [/\.motion\.path|keyframe/i, 'path 需要 2 到 64 帧，首帧 tick 为 0，后续严格递增，每帧填写 local 三元数组。'],
-  [/maxTargets/i, '将 spawn.maxTargets 设为 1 到 8 的整数，使用多目标时需提供 motion。'],
+  [/\.motion\.speed\b|speed must/i, '按编译器给出的范围设置 motion.speed，例如每刻 0.8 格。'],
+  [/\.motion\.stages|stage tick|overlap|previous transition/i, '先声明 motion.formation，每段 tick 至少为前段 tick 与 duration 之和。'],
+  [/\.motion\.formation|spacing|rowHeight/i, '检查 formation 的必填字段和间距范围，可用 node agent/agent.mjs mechanisms spawn 查看。'],
+  [/\.motion\.path|keyframe/i, '检查 path 的帧数和 local 三元数组，首帧 tick 为 0，后续严格递增。'],
+  [/maxTargets/i, '按编译器给出的范围设置 spawn.maxTargets，使用多目标时需提供 motion。'],
   [/onDamage|var\.object\./i, '检查 spawn.onDamage 内的条件与动作。仅在对象确认扣血后读写 var.object，禁止递归伤害。'],
   [/unknown skill/i, '检查引用的技能 ID 和命名空间，并先修复该技能文件内的编译错误。'],
   [/unknown (?:field|key)|unexpected (?:field|key)/i, '核对字段拼写和层级。对象字段可用 node agent/agent.mjs mechanisms spawn 查看。'],
@@ -21,6 +21,13 @@ export function diagnose(message) {
   }
   const hint = hints.find(([pattern]) => pattern.test(message))?.[1];
   return { ...(where ? {file:where[1],line:+where[2],column:+where[3]} : {}), message, ...(hint ? {hint} : {}) };
+}
+
+// Keep the original report intact. A parser and a validating pass may emit
+// the same line, but separate source locations or assertion ticks are distinct.
+export function diagnosticsFor(messages) {
+  const lines = messages.flatMap(message => message.split(/\r?\n/)).filter(line => line.trim());
+  return Array.from(new Set(lines), diagnose);
 }
 
 function advice(check) {
@@ -64,7 +71,7 @@ export function analyze(report) {
       case 'EXPIRED': case 'DISSOLVED': item.terminal=e.kind; item.endTick=e.tick; break;
     }
   }
-  const diagnostics = report.errors.flatMap(error=>error.split('\n').map(diagnose));
+  const diagnostics = diagnosticsFor(report.errors);
   for (const c of report.checks) if (!c.ok) diagnostics.push({...c,hint:advice(c)});
   const summary = {objects:paths.size,contacts,damaged,blocked,arrived,healthLost,
     hitsByTarget:Object.fromEntries(targets),trajectories:[...paths.values()]};

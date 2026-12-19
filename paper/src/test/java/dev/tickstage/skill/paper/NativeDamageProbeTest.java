@@ -1,5 +1,6 @@
 package dev.tickstage.skill.paper;
 
+import dev.tickstage.skill.compiler.AttributeSources;
 import dev.tickstage.skill.core.DamageRequest;
 import dev.tickstage.skill.core.DamageResult;
 import dev.tickstage.skill.core.combat.Attributes;
@@ -21,7 +22,6 @@ import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
-import java.util.Map;
 import java.util.UUID;
 import java.util.logging.Logger;
 
@@ -64,7 +64,7 @@ class NativeDamageProbeTest {
     });
     private final SimpleServicesManager services = new SimpleServicesManager();
     private final Logger logger = Logger.getAnonymousLogger();
-    private final CombatBridge bridge = new CombatBridge(services, logger, "vanilla", "", Map.of());
+    private final CombatBridge bridge = new CombatBridge(services, logger, AttributeSources.combat("config", ""), null);
     private final DamageWatch watch = bridge.watch();
     private final DamagePipeline pipeline = pipeline(bridge);
 
@@ -215,7 +215,8 @@ class NativeDamageProbeTest {
                 return (java.util.List<org.bukkit.plugin.RegisteredServiceProvider<T>>) (java.util.List<?>) java.util.List.of(registration);
             }
         };
-        var linked = new CombatBridge(registered, logger, "delegated", "test:combat", Map.of());
+        var linked = new CombatBridge(registered, logger, AttributeSources.combat("config",
+                "damage-mode: delegated\ncombat-provider: test:combat"), null);
         observer.set(linked.watch());
         linked.watch().start(actor);
         assertEquals(2, pipeline(linked).apply(hit).healthLost());

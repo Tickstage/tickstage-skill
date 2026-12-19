@@ -130,8 +130,8 @@ class NativeAttributesTest {
     }
 
     @Test void missingOrIncompatibleApiOnlyBlocksSkillsThatNeedIt() {
-        var bridge = new CombatBridge(new SimpleServicesManager(), Logger.getAnonymousLogger(), "vanilla", "",
-                Map.of(), server, SOURCES);
+        var bridge = new CombatBridge(new SimpleServicesManager(), Logger.getAnonymousLogger(),
+                new AttributeSources.Combat(AttributeSources.Mode.VANILLA, null, SOURCES, false), server);
         var hit = new Skill("hit", "Hit", 5, 0, true, 0,
                 List.of(new Action.Damage(Formula.compile("caster.attack"), "magic")));
         var free = new Skill("free", "Free", 5, 0, true, 0, List.of(new Action.Fx("free")));

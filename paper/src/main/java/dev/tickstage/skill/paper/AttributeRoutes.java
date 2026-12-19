@@ -35,11 +35,13 @@ final class AttributeRoutes {
 
     AttributeRoutes(ServicesManager services, Logger logger, Server server, Map<String, Source> sources,
                     String primaryId, NamedService<SkillCombatProvider> primary) {
-        var tokens = new HashMap<String, String>();
+        PlaceholderAttributes placeholder = null;
         var keys = new HashSet<String>();
         var auraKeys = new HashSet<String>();
         var mythicKeys = new HashSet<String>();
-        sources.forEach((alias, spec) -> {
+        for (var entry : sources.entrySet()) {
+            var alias = entry.getKey();
+            var spec = entry.getValue();
             this.sources.put(alias, new Route(spec));
             switch (spec.kind()) {
                 case SERVICE -> providers.computeIfAbsent(spec.provider(), id -> {
@@ -51,17 +53,21 @@ final class AttributeRoutes {
                 case BUKKIT -> keys.add(spec.key());
                 case AURASKILLS -> auraKeys.add(spec.key());
                 case MYTHICLIB -> mythicKeys.add(spec.key());
-                case PLACEHOLDER -> tokens.put(alias, spec.key());
+                case PLACEHOLDER -> {
+                    if (placeholder == null) placeholder = new PlaceholderAttributes(server);
+                }
             }
-        });
+        }
         aura = auraKeys.isEmpty() ? null : new NativeAttributes(server, "AuraSkills", auraKeys, AuraSkillsStats::new);
         if (aura != null) listeners.add(aura);
         mythic = mythicKeys.isEmpty() ? null : new NativeAttributes(server, "MythicLib", mythicKeys, MythicLibStats::new);
         if (mythic != null) listeners.add(mythic);
         bukkit = keys.isEmpty() ? null : new BukkitAttributes(server, keys);
-        placeholders = tokens.isEmpty() ? null : new PlaceholderAttributes(server, tokens);
+        placeholders = placeholder;
         if (placeholders != null) listeners.add(placeholders);
     }
+
+    boolean placeholderAvailable() { return placeholders != null && placeholders.available(); }
 
     List<Listener> listeners() { return List.copyOf(listeners); }
 
@@ -114,7 +120,7 @@ final class AttributeRoutes {
                 case BUKKIT -> bukkit.read(actor, spec.key());
                 case AURASKILLS -> aura.read(actor, alias, spec, local);
                 case MYTHICLIB -> mythic.read(actor, alias, spec, local);
-                case PLACEHOLDER -> placeholders.attribute(actor, alias, local, spec.nonPlayer());
+                case PLACEHOLDER -> placeholders.read(actor, alias, spec, local);
             };
             double value = raw * spec.scale() + spec.offset();
             if (!Double.isFinite(value)) throw new ArithmeticException("属性换算结果非有限数 " + alias);

@@ -80,7 +80,7 @@
                   <patternset includes="studio/fx/player/runtime/**,studio/fx/player/bukkit/**"/>
                 </unzip>
                 <copy todir="${project.build.directory}/bundled">
-                  <fileset dir="${project.build.outputDirectory}"/>
+                  <fileset dir="${project.build.outputDirectory}" excludes="skills/**,combos/**,fragments/**,statuses/**,resources.yml,passives.yml,bindings.yml"/>
                 </copy>
               </target>
             </configuration>

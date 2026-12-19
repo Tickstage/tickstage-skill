@@ -6,7 +6,7 @@ softdepend: [PlaceholderAPI, AuraSkills, MythicLib]
 commands:
   tskill:
     description: 查看和施放 Tickstage 技能
-    usage: /tskill list | effects | actions [export] | attributes [玩家名或实体UUID 属性名] | damage [watch <施法者> | clear] | combo <连招ID> | performance | release | resources | cast <技能ID> [实体UUID或玩家名] | interrupt | reload | castas <施法者> <技能ID> [目标]
+    usage: /tskill help
 permissions:
   tickstage.skill.use:
     description: 查看、施放和打断自己的技能

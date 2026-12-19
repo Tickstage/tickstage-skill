@@ -1,6 +1,6 @@
-import { command, spawn, checkWrite, mapping, type FlightState } from "./objects.ts";
+import { command, spawn, checkWrite, type FlightState } from "./objects.ts";
 import { studioTrack, type StudioCue } from "./studio.ts";
-import { identifier } from "./validation.ts";
+import { identifier, mapping } from "./validation.ts";
 import type { Action, Duration, ObjectMotion, ObjectSpawn, Skill, VariableWrite } from "./types.ts";
 
 type Verbs = Readonly<Record<string, FlightState>>;

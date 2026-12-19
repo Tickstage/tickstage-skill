@@ -4,7 +4,11 @@
 
 ## 独立使用
 
-在 Paper 1.21.11 新服根目录解压 Play、Emberblade、Storm、Swords、Gallery 中的一个包。不要覆盖已有服务器。Play 预先启用示例按键和被动，单独安装 JAR 时默认关闭。给测试玩家授予 `tickstage.skill.use`，用 `/tskill list` 查看技能，按 bindings.yml 操作。被动还需授予相应的 `tickstage.skill.passive.<规则ID>`。不配置等级服务时，普通技能按 1 级使用。资源由本地账户管理。
+把 TickstageSkill.jar 放到 Paper 1.21.11 的 plugins 目录即可空白启动。Play、Emberblade、Storm、Swords、Gallery 是独立内容包，不含插件。不要覆盖已有服务器。Play 预先启用示例按键和被动，单独安装 JAR 时默认关闭。给测试玩家授予 `tickstage.skill.use`，用 `/tskill list` 查看技能，按 bindings.yml 操作。被动还需授予相应的 `tickstage.skill.passive.<规则ID>`。不配置等级服务时，普通技能按 1 级使用。资源由本地账户管理。
+
+## 最小安装与可选能力
+
+空白安装不写入示例、绑定、被动或默认资源。运行 /tskill help 查看常用入口，管理员可用 /tskill debug 查看诊断入口。/tskill debug performance、damage、attributes、actions 分别查看负载、结算、属性与扩展。原诊断命令仍可调用。高级参数见 Tools 的 advanced.yml。直接接入外部战斗服务时使用 delegated 和 combat-provider，内置计算使用 internal，默认 vanilla。不同属性可以各自在 attribute-sources 选择服务或可选适配器。未配置的资源不会强制显示在动作栏。自定义对象组必须显式定义外观。
 
 ## 让外部插件提供等级
 
@@ -66,7 +70,7 @@ objectGroup 会为组内技能补命名空间、推断目标和追击范围，�
 
 ## 多阶段技能表现
 
-Swords 已启用 object-displays。普通服默认关闭，可在 config.yml 设置 enabled、limit、sounds 后重启。每个运动对象使用一把原版铁剑作为可选展示，按位移更新位置和朝向。展示预算和声音不参与命中结算。可用 /tskill performance 检查实体数量与异常。需要自定义 Studio 模型、动画和音效时，参见 sdk/STUDIO.md 的三段组合示例。
+Swords 已启用 object-displays。普通服默认关闭，可在 config.yml 设置 enabled、limit、sounds 后重启。按组显式选择展示物品，未配置组不生成物品模型，按位移更新位置和朝向。展示预算和声音不参与命中结算。可用 /tskill performance 检查实体数量与异常。需要自定义 Studio 模型、动画和音效时，参见 sdk/STUDIO.md 的三段组合示例。
 
 Tools 的 replays/Swords.html 为逐刻交互回放。自行生成时运行 `node agent/agent.mjs replay <技能包目录> agent/swords-scenario.json scene.html`。可以拖动时间轴、查看碰撞箱与轨迹。断言失败时仍输出可定位的 HTML 并返回非零退出码。详见 SCENARIOS.md。
 
@@ -151,7 +155,7 @@ phases:
 
 ## 多玩法演示包 Gallery
 
-在独立 Paper 1.21.11 测试服根目录解压 TickstageSkill-Gallery.zip。为试玩者授予 tickstage.skill.use 权限。无需客户端资源包。不同示例包各有独立配置，请勿叠加解压。控制台也可用 /tskill castas <施法实体 UUID> <技能 ID> [目标 UUID]。只有指定敌人的技能接受最后一个参数。
+在已放入插件的独立 Paper 1.21.11 测试服根目录解压 TickstageSkill-Gallery.zip。为试玩者授予 tickstage.skill.use 权限。无需客户端资源包。不同示例包各有独立配置，请勿叠加解压。控制台也可用 /tskill castas <施法实体 UUID> <技能 ID> [目标 UUID]。只有指定敌人的技能接受最后一个参数。
 
 | 手持物 | 输入 | 技能 | 玩法 |
 | --- | --- | --- | --- |

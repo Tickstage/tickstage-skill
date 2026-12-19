@@ -23,7 +23,6 @@ import org.junit.jupiter.api.Test;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -82,9 +81,7 @@ class CombatBridgeTest {
     }
 
     private CombatBridge bridge(String mode) {
-        Logger logger = Logger.getAnonymousLogger();
-        logger.setLevel(Level.OFF);
-        return new CombatBridge(services, logger, mode, "combat", Map.of("physical_defense", "stats.Defense"));
+        return mixed(mode, "attribute-mapping: {physical_defense: stats.Defense}");
     }
 
     private DamagePipeline pipeline(CombatBridge bridge) {
@@ -100,8 +97,8 @@ class CombatBridgeTest {
     private CombatBridge mixed(String mode, String config) {
         Logger logger = Logger.getAnonymousLogger();
         logger.setLevel(Level.OFF);
-        return new CombatBridge(services, logger, mode, "combat", Map.of(), null,
-                AttributeSources.compile("config", config));
+        return new CombatBridge(services, logger, AttributeSources.combat("config",
+                "damage-mode: " + mode + "\ncombat-provider: combat\n" + config), null);
     }
 
     private static Skill spell(String expression, String type) {
@@ -261,9 +258,9 @@ class CombatBridgeTest {
                     return plugins;
                 });
         assertThrows(IllegalArgumentException.class,
-                () -> new CombatBridge(services, logger, "placeholder", "", Map.of(), server));
-        var bridge = new CombatBridge(services, logger, "placeholder", "",
-                Map.of("attack", "%stats_attack%"), server);
+                () -> AttributeSources.combat("config", "damage-mode: placeholder"));
+        var bridge = new CombatBridge(services, logger, AttributeSources.combat("config",
+                "damage-mode: placeholder\nattribute-mapping: {attack: '%stats_attack%'}"), server);
         assertFalse(bridge.available());
         assertFalse(bridge.delegated());
         assertThrows(IllegalStateException.class, () -> pipeline(bridge).apply(request));
@@ -381,15 +378,7 @@ class CombatBridgeTest {
     }
 
     @Test void rejectsInvalidConfigurationAndInconsistentProviderResults() {
-        var logger = Logger.getAnonymousLogger();
         assertThrows(IllegalArgumentException.class, () -> bridge("missing"));
-        for (String id : List.of("", " ", "wrong id", "Bad"))
-            assertThrows(IllegalArgumentException.class, () ->
-                    new CombatBridge(services, logger, "mapped", id, Map.of()));
-        for (var mapping : List.of(Map.of("bad.key", "value"), Map.of("", "value"),
-                Map.of("key", " "), Map.of("key", " value")))
-            assertThrows(IllegalArgumentException.class, () ->
-                    new CombatBridge(services, logger, "delegated", "combat", mapping));
         assertThrows(IllegalArgumentException.class, () -> new DamageOutcome(Outcome.APPLIED, -1));
         assertThrows(IllegalArgumentException.class, () -> new DamageOutcome(Outcome.CANCELLED, 1));
         assertThrows(IllegalArgumentException.class, () -> new DamageOutcome(Outcome.UNKNOWN, 0));

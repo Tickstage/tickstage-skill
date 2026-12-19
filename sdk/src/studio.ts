@@ -1,5 +1,5 @@
 import type { Cue } from "./types.ts";
-import { identifier } from "./validation.ts";
+import { checkFxId, MAX_TICKS } from "./validation.ts";
 
 /** A Studio effect is a complete FXP playback, including its own model, particle and sound tracks. */
 export interface StudioCue {
@@ -18,11 +18,9 @@ export function studioTrack(cues: readonly StudioCue[]): { timeline: Cue[] } {
     if (Object.keys(cue).some(key => !["tick", "effect", "anchor"].includes(key)))
       throw new RangeError("Unknown Studio cue field");
     const { tick, effect, anchor } = cue;
-    if (!Number.isSafeInteger(tick) || tick < 0 || tick > 72000)
-      throw new RangeError("Expected Studio tick in [0,72000]");
-    identifier(effect);
-    if (["tickstage:boundary", "tickstage:guard_ring", "lightning_arc"].includes(effect))
-      throw new RangeError("Expected an exported Studio effect");
+    if (!Number.isSafeInteger(tick) || tick < 0 || tick > MAX_TICKS)
+      throw new RangeError("Expected Studio tick in [0," + MAX_TICKS + "]");
+    checkFxId(effect, "studio");
     if (!["caster", "target", "origin"].includes(anchor))
       throw new RangeError("Expected a caster, target or origin anchor");
     return { at: tick + "t", effects: [{ fx: { id: effect, at: anchor } }] };

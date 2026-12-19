@@ -2,15 +2,7 @@ import { operand, type Condition, type Formula } from "./condition.ts";
 import { checkExtension } from "./extension.ts";
 import { checkScope } from "./fragment.ts";
 import type { ObjectImpact, ObjectVariableKey, ObjectWrite, ObjectFormation, ObjectKeyframe, ObjectMotion, ObjectSpawn, ObjectCommand, VariableKey, VariableWrite } from "./types.ts";
-import { checkDuration, identifier } from "./validation.ts";
-
-export function mapping(value: unknown, keys?: string[]) {
-  if (value == null || typeof value !== "object" || Array.isArray(value) ||
-      (Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null)) {
-    throw new TypeError("Expected a mapping");
-  }
-  if (keys && Object.keys(value).some(key => !keys.includes(key))) throw new RangeError("Unknown field");
-}
+import { checkDuration, checkFxId, identifier, mapping, MAX_TICKS, MAX_PATH_FRAMES, PATH_RADIUS } from "./validation.ts";
 
 type ControlKey = "aimTicks" | "acceleration" | "turn" | "tip";
 type NumericField = { type: "integer" | "number"; min: number; max: number; description: string };
@@ -65,9 +57,9 @@ function checkMotion(motion: ObjectMotion, initial: string, verbs: [string, stri
     if (!motion.formation || !Array.isArray(stages) || stages.length < 1 || stages.length > 8)
       throw new RangeError("motion.stages requires a formation and 1..8 transitions");
     let earliest = motion.formation.duration;
-    for (const stage of stages) {
+    for (const stage of stages as NonNullable<ObjectMotion["stages"]>) {
       mapping(stage, ["tick", "formation"]);
-      if (!Number.isInteger(stage.tick) || stage.tick < earliest || stage.tick > 72000)
+      if (!Number.isInteger(stage.tick) || stage.tick < earliest || stage.tick > MAX_TICKS)
         throw new RangeError("Invalid or overlapping motion.stages tick");
       mapping(stage.formation, Object.keys(formationFields));
       checkNumbers("motion.stages.formation.", stage.formation, formationFields, true);
@@ -95,19 +87,19 @@ export const pathEasings = ["linear", "easeIn", "easeOut", "easeInOut"] as const
 function offset(value: unknown) {
   if (!Array.isArray(value) || value.length !== 3) throw new TypeError("Expected a 3D motion.path offset");
   for (const coordinate of value)
-    if (!Number.isFinite(coordinate) || Math.abs(coordinate) > 12)
-      throw new RangeError("Expected motion.path coordinates in [-12,12]");
+    if (!Number.isFinite(coordinate) || Math.abs(coordinate) > PATH_RADIUS)
+      throw new RangeError("Expected motion.path coordinates within ±" + PATH_RADIUS + " blocks");
 }
 
 function checkPath(path: readonly ObjectKeyframe[] | undefined) {
-  if (!Array.isArray(path) || path.length < 2 || path.length > 64)
-    throw new RangeError("Expected 2..64 motion.path frames");
+  if (!Array.isArray(path) || path.length < 2 || path.length > MAX_PATH_FRAMES)
+    throw new RangeError("Expected 2.." + MAX_PATH_FRAMES + " motion.path frames");
   let previous = -1;
-  for (const frame of path) {
+  for (const frame of path as readonly ObjectKeyframe[]) {
     mapping(frame, ["tick", "local", "easing", "c1", "c2"]);
     const { tick, local, easing = "linear" } = frame;
-    if (!Number.isInteger(tick) || tick <= previous || tick > 72000)
-      throw new RangeError("Expected strictly increasing motion.path ticks in [0,72000]");
+    if (!Number.isInteger(tick) || tick <= previous || tick > MAX_TICKS)
+      throw new RangeError("Expected strictly increasing motion.path ticks in [0," + MAX_TICKS + "]");
     offset(local);
     if (!pathEasings.includes(easing)) throw new RangeError("Unknown motion.path easing");
     const controls = Object.hasOwn(frame, "c1");
@@ -154,13 +146,12 @@ function checkImpact(effects: readonly ObjectImpact[], depth = 0): number {
     } else if ("fx" in action) {
       const fx = action.fx;
       const id = typeof fx === "string" ? fx : fx.id;
-      identifier(id);
+      checkFxId(id, "action");
       if (typeof fx !== "string") {
         mapping(fx, ["id", "at"]);
         if (fx.at !== undefined && !["caster", "target", "origin"].includes(fx.at))
           throw new RangeError("Invalid spawn.onDamage FX anchor");
       }
-      if (id === "tickstage:boundary") throw new RangeError("Boundary FX requires a zone");
     } else if ("heal" in action) {
       const heal = action.heal;
       if (typeof heal === "object") mapping(heal, ["amount", "target"]);
@@ -219,14 +210,18 @@ export function command(spec: ObjectCommand) {
   return { command: spec };
 }
 
-function checkObjectWrite(write: ObjectWrite) {
+function checkedWrite<W extends ObjectWrite | VariableWrite>(write: W, object: boolean): W {
   mapping(write, ["key", "value"]);
-  if (typeof write.key !== "string" || !/^var\.object\.[a-z][a-z0-9_]{0,31}$/.test(write.key))
-    throw new RangeError("Expected an object variable key");
+  const ref = typeof write.key === "string" && /^var\.(object|cast|owner)\.[a-z][a-z0-9_]{0,31}$/.exec(write.key);
+  if (!ref || (ref[1] === "object") !== object)
+    throw new RangeError(object ? "Expected an object variable key" : "Invalid variable key");
   operand(write.value);
-  checkScope(write.value, undefined, true);
+  checkScope(write.value, undefined, object);
   return write;
 }
+
+function checkObjectWrite(write: ObjectWrite) { return checkedWrite(write, true); }
+export function checkWrite(write: VariableWrite) { return checkedWrite(write, false); }
 
 export function objectSet(key: ObjectVariableKey, value: Formula) {
   return { set: checkObjectWrite({ key, value }) };
@@ -239,15 +234,6 @@ export function objectAdd(key: ObjectVariableKey, value: Formula) {
 export function objectWhen(condition: Condition, then: readonly ObjectImpact[], otherwise?: readonly ObjectImpact[]): ObjectImpact {
   if (!then.length || otherwise?.length === 0) throw new RangeError("Expected non-empty branch");
   return otherwise ? { if: condition, then, else: otherwise } : { if: condition, then };
-}
-
-export function checkWrite(write: VariableWrite) {
-  mapping(write, ["key", "value"]);
-  if (typeof write.key !== "string" || !/^var\.(?:cast|owner)\.[a-z][a-z0-9_]{0,31}$/.test(write.key))
-    throw new RangeError("Invalid variable key");
-  operand(write.value);
-  checkScope(write.value);
-  return write;
 }
 
 export function set(key: VariableKey, value: Formula) {

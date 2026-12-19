@@ -3,7 +3,7 @@ import { defineBindings, defineCombo } from "./combo.ts";
 import { definePassives, defineResources, defineStatus } from "./definitions.ts";
 import { checkExtension } from "./extension.ts";
 import { checkDefinition, checkReference, checkScope, localDefinition, type Scope } from "./fragment.ts";
-import { checkPackReferences, identifier } from "./validation.ts";
+import { checkFxId, checkPackReferences, identifier } from "./validation.ts";
 import type { Condition, Formula } from "./condition.ts";
 import type {
   Action, Area, AreaTarget, Chain, Combo, Cue, DamageOptions, Duration, Fragment, Fx, FxAnchor, Immediate, InputBinding, Motion, Passive,
@@ -86,9 +86,7 @@ export function heal(amount: Formula, target?: Target): Immediate {
 }
 
 function checkOrdinaryFx(effect?: Fx) {
-  if ((typeof effect === "string" ? effect : effect?.id) === "tickstage:boundary") {
-    throw new RangeError("tickstage:boundary is only allowed in zone.fx");
-  }
+  if (effect !== undefined) checkFxId(typeof effect === "string" ? effect : effect.id, "action");
 }
 
 export function fx(id: string, at?: FxAnchor): Immediate {
@@ -226,11 +224,7 @@ function checkZone(spec: Zone) {
   if (spec.key !== undefined) identifier(spec.key);
   if (Object.hasOwn(spec, "fx")) {
     if (typeof spec.fx !== "string") throw new TypeError("Expected zone.fx to be an effect identifier");
-    identifier(spec.fx);
-    if (spec.fx === "lightning_arc" || spec.fx === "tickstage:guard_ring" ||
-        /^tickstage:(vortex|aegis|solar|wind|thunder|bloom)$/.test(spec.fx)) {
-      throw new RangeError("Expected tickstage:boundary or a Studio effect for zone.fx");
-    }
+    checkFxId(spec.fx, "zone");
   }
   const groups = [spec.onEnter, spec.onPulse, spec.onExit, spec.onExpire];
   if (!groups.some(Boolean) || groups.some(group => group && (group.length === 0 || group.length > 16))) {
