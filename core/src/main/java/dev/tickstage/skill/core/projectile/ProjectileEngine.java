@@ -39,8 +39,14 @@ public final class ProjectileEngine implements AutoCloseable {
     /** Target may be null. Each hit receives the current owner and the actor contacted. */
     public long launch(UUID owner, UUID target, Vec3 origin, Vec3 direction, ProjectileSpec spec,
                        BiConsumer<UUID, UUID> onHit) {
+        return launch(owner, target, origin, direction, spec, onHit, 0);
+    }
+
+    public long launch(UUID owner, UUID target, Vec3 origin, Vec3 direction, ProjectileSpec spec,
+                       BiConsumer<UUID, UUID> onHit, long castId) {
+        if (castId < 0) throw new IllegalArgumentException("Negative cast ID");
         if (closed) throw new IllegalStateException("Projectile engine closed");
-        Flight flight = new Flight(++lastId, owner, target, origin, direction, spec, onHit);
+        Flight flight = new Flight(++lastId, owner, target, origin, direction, spec, onHit, castId);
         flights.put(flight.id, flight);
         index(flight);
         return flight.id;
@@ -64,6 +70,8 @@ public final class ProjectileEngine implements AutoCloseable {
         if (!newOwner.equals(f.owner)) {
             unindex(f);
             f.owner = newOwner;
+            // A transferred projectile is not part of either owner's cast, even after a second reflection.
+            f.castId = 0;
             index(f);
         }
         f.updateExcluded();
@@ -93,14 +101,38 @@ public final class ProjectileEngine implements AutoCloseable {
         return true;
     }
 
-    public void forget(UUID owner) {
+    public int countCast(UUID owner, long castId) {
+        if (castId <= 0) return 0;
+        int count = 0;
+        for (Flight f = byOwner.get(owner); f != null; f = f.next)
+            if (f.castId == castId) count++;
+        return count;
+    }
+
+    public int clearCast(UUID owner, long castId) {
+        if (castId <= 0) return 0;
+        int count = 0;
+        for (Flight f = byOwner.get(owner); f != null; ) {
+            Flight next = f.next; // cancel unlinks both siblings, even inside a hit callback.
+            if (f.castId == castId && cancel(f.id)) count++;
+            f = next;
+        }
+        return count;
+    }
+
+    public int clearOwned(UUID owner) {
         Flight flight = byOwner.remove(owner);
+        int count = 0;
         while (flight != null) {
             flights.remove(flight.id);
             flight.cancelled = true; // May still be in the current tick's snapshot.
             flight = flight.next;
+            count++;
         }
+        return count;
     }
+
+    public void forget(UUID owner) { clearOwned(owner); }
 
     @Override
     public void close() {
@@ -138,6 +170,7 @@ public final class ProjectileEngine implements AutoCloseable {
 
     private final class Flight {
         final long id;
+        long castId;
         final ProjectileSpec spec;
         final BiConsumer<UUID, UUID> onHit;
         final Set<UUID> hits = new HashSet<>();
@@ -150,8 +183,9 @@ public final class ProjectileEngine implements AutoCloseable {
         double distance, roundingError;
 
         Flight(long id, UUID owner, UUID target, Vec3 origin, Vec3 direction, ProjectileSpec spec,
-               BiConsumer<UUID, UUID> onHit) {
+               BiConsumer<UUID, UUID> onHit, long castId) {
             this.id = id;
+            this.castId = castId;
             this.owner = Objects.requireNonNull(owner);
             this.target = target;
             this.position = Objects.requireNonNull(origin);

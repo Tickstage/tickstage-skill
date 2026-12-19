@@ -254,19 +254,31 @@ final class PaperCombatWorld implements CombatWorld {
     }
 
     private DamageResult commit(DamageRequest request, LivingEntity caster, LivingEntity victim) {
-        if (bridge.delegated()) return bridge.submit(request);
+        var watch = bridge.watch();
+        if (bridge.delegated()) {
+            var receipt = bridge.submit(request);
+            watch.delegated(request, receipt);
+            return receipt;
+        }
         if (request.amount() > Float.MAX_VALUE) throw new IllegalArgumentException("伤害超过游戏数值范围");
         double before = victim.getHealth();
-        if (request.type().equals("magic")) {
-            var source = DamageSource.builder(DamageType.MAGIC)
-                    .withCausingEntity(caster).withDirectEntity(caster).build();
-            victim.damage(request.amount(), source);
-        } else {
-            victim.damage(request.amount(), caster);
+        var scope = watch.begin(request, victim);
+        DamageResult raw = null;
+        try {
+            if (request.type().equals("magic")) {
+                var source = DamageSource.builder(DamageType.MAGIC)
+                        .withCausingEntity(caster).withDirectEntity(caster).build();
+                victim.damage(request.amount(), source);
+            } else {
+                victim.damage(request.amount(), caster);
+            }
+            // Diagnostics must never change gameplay (e.g. life steal or onDamage).
+            double loss = before - victim.getHealth();
+            raw = loss > 0 ? new DamageResult(DamageResult.Outcome.APPLIED, loss) : DamageResult.unknown();
+            return raw;
+        } finally {
+            watch.end(scope, victim, raw);
         }
-        // A zero delta can also mean absorption, invulnerability frames, or event cancellation.
-        double loss = before - victim.getHealth();
-        return loss > 0 ? new DamageResult(DamageResult.Outcome.APPLIED, loss) : DamageResult.unknown();
     }
 
     @Override public Optional<GroundPoint> pickGround(UUID caster, double range) {
@@ -317,6 +329,14 @@ final class PaperCombatWorld implements CombatWorld {
     public void stopPreparationFx(UUID instance) {
         playback.stop(instance);
     }
+
+    @Override public UUID releasedFx(Action.Fx effect, UUID caster, UUID from, UUID target) {
+        if (effect.asset() instanceof SkillFiles.StudioAsset asset) return playback.start(asset.data(), target, false);
+        fx(effect, caster, from, target);
+        return null;
+    }
+
+    @Override public boolean fxActive(UUID instance) { return playback.active(instance); }
 
     @Override
     public void fx(Action.Fx effect, UUID from, UUID target) {

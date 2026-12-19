@@ -1,6 +1,6 @@
 # TickstageSkill 第三方插件接入示例
 
-在独立 Paper 1.21.11 测试服验证 TickstageSkill 与外部插件的服务注册、等级复核、资源扣费和动作回调。这个示例只认两个技能和两种资源。不要与 Swords、Play 或已有服的配置合并，启用外部资源服务会接管整本账。
+在独立 Paper 1.21.11 测试服验证 TickstageSkill 与外部插件的服务注册、等级复核、资源扣费和动作回调。这个示例内含两个接入演示技能、两个仅供非玩家验证的技能和两种资源。不要与 Swords、Play 或已有服的配置合并，启用外部资源服务会接管整本账。
 
 ## 离线构建
 
@@ -37,7 +37,7 @@ skillbridge verify
 |---|---|
 | BRIDGE_REVOKED | 第 3 刻撤权，10 刻前摇结束后 mana 40、focus 5、付款 0、动作 0、冷却 0 |
 | BRIDGE_VERIFY PASS | 重新授予等级 2，mana 32、focus 4、付款 1、动作 1、power 6，冷却期内再次尝试未扣费 |
-| BRIDGE_VERIFY FAIL | 验证失败，检查随附异常、服务注册状态及两个技能的配置 |
+| BRIDGE_VERIFY FAIL | 验证失败，检查随附异常、服务注册状态及相关技能的配置 |
 | BRIDGE_CLOSED | 插件已停用，定时任务、注册和临时账户已清理 |
 
 可重复执行。验证过程中再次执行只会提示已有任务。控制台自检使用可信 API 和动态授权回调。真实玩家命令对 SkillLevelProvider 的查询需另行执行下列步骤。
@@ -55,3 +55,38 @@ skillbridge verify
 ## 实现边界
 
 BridgeAccounts 使用单线程内存账户，退出即移除，没有再生、数据库持久化或自动重试。grant 只修改授权等级，不重置已存在的余额。资源、等级和动作都通过 Bukkit ServicesManager 注册，施法入口每次重新读取 TickstageSkillApi。动作将带符号的 power 数值记录到自己的账户，以便核对实际结算，未执行外部伤害。前摇撤权通过 permit 复核，无需强制打断。每次扣费先完整检查两种资源后一次提交，动作失败不会触发再次扣费或补发。
+
+## 非玩家控制器与第三方伤害取消
+
+仅在空白隔离服执行。需要允许怪物生成，建议普通难度。使用控制台或同时具备 `skillbridge.admin` 与 `tickstage.skill.admin` 的测试管理员。等待前一轮验证结束后执行：
+
+```text
+skillbridge boss
+```
+
+这个命令会在出生点所在区块的高空临时生成两只牛和一只史莱姆，覆盖全服当前的伤害观察记录。它不会自动启动，不会伤害玩家。只在本次施法者与本次目标之间注册伤害取消条件。正常结束或发生异常时会注销测试监听器并移除测试实体，释放本次申请的区块票。
+
+| 检查点 | 通过条件 |
+|---|---|
+| BOSS_PHASE_REVOKED | 施法受理后第 3 刻改变阶段，原授权回调在第 10 刻拒绝释放，结果为 NOT_AUTHORIZED，法力与冷却不变 |
+| BOSS_ISOLATION PASS | 同一实体的两次施法和另一实体的施法各自生成两个对象和一个区域。按句柄清除第一组只影响这一组，按实体重置清除第二组，另一实体仍有完整三项 |
+| 伤害观察记录 | 命令自动执行 tskill damage watch 和 tskill damage。第三方监听器在 HIGHEST 取消伤害，检查提交 1 次、取消 1 次、实际扣血 0 次以及对应的 castId |
+| BOSS_DAMAGE_CANCELLED | 日志里的 castId 与伤害观察一致，目标血量不变，法力 39。技能已支付 1 点，未触发 onDamage 的 1 点返还 |
+| BOSS_VERIFY PASS | 另一施法者死亡后原句柄没有存活派生物，重复清理不再移除任何项 |
+
+若出现 BOSS_VERIFY FAIL，请检查异常、插件加载顺序、世界生成规则与服务注册状态。该验证控制器负责断言被取消的事件与实际血量，观察记录的文字和编号仍需与日志交叉核对。
+
+### 接口约定
+
+```java
+var request = api.castTracked(owner, null, "bridge:field", 1, () -> encounter.phase() == expectedPhase);
+if (request.result() == TickstageSkillApi.Result.ACCEPTED) {
+    var handle = request.handle();
+    var snapshot = api.status(handle);
+    if (snapshot != null && snapshot.objects() > 0) {
+        api.clearCast(handle);
+    }
+}
+```
+
+实际可编译用法见 src/BossProbe.java。定点入口为 `castAtTracked(owner, point, skillId, level, permit)`。受理失败返回空句柄，受理成功后保存原始句柄，不能用编号重建。状态快照的 ENDED 只代表施法时间轴结束，独立对象、区域、投射物和特效仍需查看对应计数。普通 cancel 只停止当前施法；clearCast 按句柄清理，clearOwned 按施法者重置，均不退款或重置冷却。嵌套在战斗回调中清理会被拒绝，应推迟到下一次主线程调度。停用后重新取得服务与新句柄。

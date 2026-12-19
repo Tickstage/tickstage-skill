@@ -36,7 +36,13 @@ class ObjectCastTest {
 
     @Test void deterministicCrossCastRecall() {
         var trace = scenario();
-        assertEquals(trace, scenario());
+        var other = scenario();
+        long id = trace.getFirst().castId();
+        assertTrue(id > 0);
+        assertNotEquals(id, other.getFirst().castId());
+        assertTrue(other.stream().allMatch(e -> e.castId() == other.getFirst().castId()));
+        assertEquals(trace, other.stream().map(e -> new ObjectEvent(e.tick(), e.objectId(), e.owner(),
+                e.group(), e.kind(), e.state(), e.verb(), id)).toList());
         assertEquals(36, trace.size());
         for (int i = 0; i < 12; i++) {
             assertEquals(ObjectEvent.Kind.SPAWNED, trace.get(i).kind());

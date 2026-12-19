@@ -1,6 +1,8 @@
 package dev.tickstage.skill.paper;
 
 import dev.tickstage.skill.core.Action;
+import dev.tickstage.skill.core.CastResult;
+import dev.tickstage.skill.core.CastStatus.Phase;
 import dev.tickstage.skill.core.CombatWorld;
 import dev.tickstage.skill.core.Charge;
 import dev.tickstage.skill.core.DamageRequest;
@@ -340,6 +342,120 @@ class PaperSkillServiceTest {
         var replacement = new PaperSkillService(engine, () -> catalog, () -> primary);
         assertEquals(ACCEPTED, replacement.cast(caster, target, "flash"));
         assertEquals(CLOSED, api.cast(caster, target, "flash"));
+    }
+
+    @Test void trackedAdmissionsKeepTheirOwnIdentityAndCountEachAttemptOnce() {
+        var metrics = new CastMetrics(engine, 8);
+        var measured = new PaperSkillService(engine, () -> catalog, () -> primary, metrics);
+        var compiler = new dev.tickstage.skill.compiler.SkillCompiler();
+        catalog.put("cast", compiler.compile("cast", """
+                id: cast
+                target: self
+                cast: {duration: 2t, interruptible: false}
+                cost: {mana: 4}
+                release: [{fx: {id: lightning_arc, at: caster}}]
+                """));
+        var allowed = new AtomicBoolean(true);
+        var initial = measured.castTracked(caster, null, "cast", 1, () -> {
+            assertNull(measured.castTracked(caster, null, "cast", 1).handle());
+            return allowed.get();
+        });
+        assertEquals(ACCEPTED, initial.result());
+        assertEquals(Phase.PREPARING, measured.status(initial.handle()).phase());
+        var rejected = measured.castTracked(caster, null, "cast", 1);
+        assertEquals(BUSY, rejected.result());
+        assertNull(rejected.handle());
+        assertEquals(3, metrics.attempts());
+        assertEquals(1, metrics.accepted());
+        allowed.set(false);
+        engine.tick();
+        engine.tick();
+        assertEquals(Phase.FAILED, measured.status(initial.handle()).phase());
+        assertEquals(CastResult.NOT_AUTHORIZED, measured.status(initial.handle()).result());
+        assertEquals(10, measured.balance(caster, "mana"));
+        var retry = measured.castTracked(caster, null, "cast", 1);
+        assertNotEquals(initial.handle(), retry.handle());
+        assertFalse(measured.clearCast(initial.handle()));
+        assertEquals(Phase.PREPARING, measured.status(retry.handle()).phase());
+        assertTrue(measured.cancel(caster));
+        assertEquals(Phase.CANCELLED, measured.status(retry.handle()).phase());
+    }
+
+    @Test void trackedGroundCastsRecheckPermitAndRejectStaleServiceAccess() {
+        var compiler = new dev.tickstage.skill.compiler.SkillCompiler();
+        catalog.put("circle", compiler.compile("circle", """
+                id: circle
+                target: point
+                cast: {duration: 1t}
+                release: [{fx: {id: lightning_arc, at: point}}]
+                """));
+        var allowed = new AtomicBoolean(true);
+        var first = api.castAtTracked(caster, fixed, "circle", 1, allowed::get);
+        assertEquals(ACCEPTED, first.result());
+        allowed.set(false);
+        engine.tick();
+        assertNull(rendered);
+        assertEquals(CastResult.NOT_AUTHORIZED, api.status(first.handle()).result());
+        var second = api.castAtTracked(caster, fixed, "circle", 1);
+        assertNotEquals(first.handle(), second.handle());
+        engine.tick();
+        assertEquals(fixed, rendered);
+        assertEquals(Phase.ENDED, api.status(second.handle()).phase());
+        assertNull(api.castAtTracked(caster, null, "circle", 1).handle());
+        assertNull(api.castTracked(caster, null, "missing", 1).handle());
+        primary = false;
+        assertThrows(IllegalStateException.class, () -> api.status(second.handle()));
+        assertThrows(IllegalStateException.class, () -> api.clearCast(second.handle()));
+        assertThrows(IllegalStateException.class, () -> api.clearOwned(caster));
+        assertThrows(IllegalStateException.class, () -> api.castTracked(caster, null, "circle", 1));
+        assertThrows(IllegalStateException.class, () -> api.castAtTracked(caster, fixed, "circle", 1));
+        primary = true;
+        service.close();
+        assertEquals(CLOSED, api.castAtTracked(caster, fixed, "circle", 1).result());
+        assertEquals(CLOSED, api.castTracked(caster, null, "circle", 1).result());
+        assertThrows(IllegalStateException.class, () -> api.status(second.handle()));
+        assertThrows(IllegalStateException.class, () -> api.clearCast(second.handle()));
+        assertThrows(IllegalStateException.class, () -> api.clearOwned(caster));
+    }
+
+    @Test void targetedCleanupCannotAffectSiblingCastsOtherOwnersOrAnotherEngine() {
+        catalog.put("field", new dev.tickstage.skill.compiler.SkillCompiler().compile("field", """
+                id: field
+                target: self
+                release:
+                  - spawn: {group: blades, count: 2, lifetime: 5s, initial: hover, verbs: {}}
+                  - zone: {at: caster, radius: 1, duration: 5s, interval: 10t, onExpire: [{damage: 1}]}
+                """));
+        var first = api.castTracked(caster, null, "field", 1).handle();
+        var second = api.castTracked(caster, null, "field", 1).handle();
+        var other = api.castTracked(target, null, "field", 1).handle();
+        assertEquals(2, api.status(first).objects());
+        assertEquals(1, api.status(first).zones());
+        assertNotEquals(first, second);
+        assertFalse(api.cancel(caster));
+        try (var next = new SkillEngine(world)) {
+            var replacement = new PaperSkillService(next, () -> catalog, () -> true);
+            var foreign = replacement.castTracked(caster, null, "field", 1).handle();
+            assertNull(api.status(foreign));
+            assertFalse(api.clearCast(foreign));
+            assertNull(replacement.status(first));
+            assertFalse(replacement.clearCast(first));
+            assertEquals(2, replacement.status(foreign).objects());
+        }
+        catalog.clear();
+        assertTrue(api.clearCast(first));
+        assertFalse(api.clearCast(first));
+        assertEquals(2, api.status(second).objects());
+        assertEquals(1, api.status(second).zones());
+        assertEquals(3, api.clearOwned(caster));
+        assertEquals(0, api.clearOwned(caster));
+        assertEquals(2, api.status(other).objects());
+        assertEquals(1, api.status(other).zones());
+        engine.forget(target);
+        assertFalse(api.clearCast(other));
+        assertEquals(0, engine.activeObjects());
+        assertEquals(0, engine.activeZones());
+        assertEquals(0, submissions);
     }
 
     private void assertQueriesBlocked() {

@@ -21,9 +21,10 @@ import java.util.function.Predicate;
 
 /** Executes immediate effects. Owns neither cast scheduling nor the lifetime of a released zone or flight. */
 final class EffectExecutor {
-    record Power(int level, double scale, dev.tickstage.skill.core.variable.Variables variables) {
+    record Power(int level, double scale, dev.tickstage.skill.core.variable.Variables variables, long castId) {
+        Power(int level, double scale, dev.tickstage.skill.core.variable.Variables vars) { this(level, scale, vars, 0); }
         Power(int level, double scale) { this(level, scale, null); }
-        Power snapshot() { return variables == null ? this : new Power(level, scale, variables.copy()); }
+        Power snapshot() { return variables == null ? this : new Power(level, scale, variables.copy(), castId); }
         static final Power BASE = new Power(1, 1);
     }
 
@@ -31,6 +32,27 @@ final class EffectExecutor {
     interface Source {
         boolean running();
         boolean permitsHealing();
+    }
+
+    private record PlaybackKey(UUID owner, long castId) {}
+    private final java.util.Map<UUID,PlaybackKey> playback = new java.util.HashMap<>();
+
+    void pruneFx() {
+        playback.keySet().removeIf(id -> !world.fxActive(id));
+    }
+
+    int activeFx(UUID owner, long id) {
+        return java.util.Collections.frequency(playback.values(), new PlaybackKey(owner, id));
+    }
+
+    int stopFx(UUID owner, long id) {
+        if (playback.isEmpty()) return 0;
+        var stopping = playback.entrySet().stream()
+                .filter(e -> (owner == null || owner.equals(e.getValue().owner()))
+                        && (id == 0 || id == e.getValue().castId()))
+                .map(java.util.Map.Entry::getKey).toList();
+        for (var key : stopping) if (playback.remove(key) != null) world.stopPreparationFx(key);
+        return stopping.size();
     }
 
     private final CombatWorld world;
@@ -60,9 +82,9 @@ final class EffectExecutor {
         };
     }
 
-    void objectImpact(UUID owner, UUID target, String skill, double amount, BooleanSupplier current) {
+    void objectImpact(UUID owner, UUID target, String skill, double amount, long castId, long objectId, BooleanSupplier current) {
         if (current.getAsBoolean())
-            damage.apply(new DamageRequest(owner, target, skill, amount, "physical"), current);
+            damage.apply(new DamageRequest(owner, target, skill, amount, "physical", castId, objectId), current);
     }
 
     void statusDamage(StatusInstance status, Action.Damage hit, boolean periodic) {
@@ -75,7 +97,7 @@ final class EffectExecutor {
         double amount = hit.amount().evaluateWith(values, caster, target);
         if (periodic) amount *= status.stacks();
         if (amount > 0 && statuses.current(status))
-            damage.apply(new DamageRequest(caster, target, id, amount, hit.type()), () -> statuses.current(status));
+            damage.apply(new DamageRequest(caster, target, id, amount, hit.type(), status.castId(), 0), () -> statuses.current(status));
     }
 
     Batch batch(UUID caster, UUID origin, UUID target, String id, Source source,
@@ -149,7 +171,7 @@ final class EffectExecutor {
                 }
                 case Action.Resource resource -> resources.add(resource.self() ? caster : target,
                         resource.id(), resource.delta(), clock.getAsLong());
-                case Action.Status s -> statuses.apply(caster, s.self() ? caster : target, s.definition(), s.stacks());
+                case Action.Status s -> statuses.apply(caster, s.self() ? caster : target, s.definition(), s.stacks(), power.castId);
                 case Action.RemoveStatus s -> statuses.remove(caster, s.self() ? caster : target, s.id());
                 case Action.Fx fx -> show(fx);
                 default -> throw new IllegalArgumentException("Unsupported effect: " + action);
@@ -159,7 +181,7 @@ final class EffectExecutor {
         private void hit(Action.Damage hit) {
             double amount = hit.amount().evaluateWith(values, caster, target, power.level) * power.scale;
             if (amount <= 0 || !current() || !world.active(caster) || !world.active(target) || !current()) return;
-            var result = damage.apply(new DamageRequest(caster, target, id, amount, hit.type()), this);
+            var result = damage.apply(new DamageRequest(caster, target, id, amount, hit.type(), power.castId, 0), this);
             if (result.outcome() != DamageResult.Outcome.APPLIED || result.healthLost() <= 0) return;
             // A killing blow still heals a surviving source. Victim follow-ups require a live recipient.
             if (!dispatch.current(caster) || !world.active(caster) || source != null && !source.running()) return;
@@ -184,11 +206,17 @@ final class EffectExecutor {
             }
         }
 
+        private void track(UUID playbackId) {
+            if (playbackId == null || !world.fxActive(playbackId)) return;
+            if (!dispatch.current(caster)) world.stopPreparationFx(playbackId);
+            else playback.put(playbackId, new PlaybackKey(caster, power.castId));
+        }
+
         private void show(Action.Fx fx) {
             try {
                 if (point != null && (fx.at() == Action.Fx.Anchor.POINT
                         || fx.at() == Action.Fx.Anchor.ORIGIN && target != null)) {
-                    world.pointFx(fx, caster, point, false);
+                    track(world.pointFx(fx, caster, point, false));
                     return;
                 }
                 UUID anchor = switch (fx.at()) {
@@ -197,7 +225,7 @@ final class EffectExecutor {
                     case ORIGIN -> origin;
                     case POINT -> throw new IllegalStateException("Point FX requires a ground anchor");
                 };
-                world.fx(fx, caster, origin, anchor);
+                track(world.releasedFx(fx, caster, origin, anchor));
             } catch (RuntimeException error) {
                 report(error);
             }

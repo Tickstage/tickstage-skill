@@ -27,14 +27,15 @@ import static dev.tickstage.skill.core.object.ObjectEvent.Kind;
  */
 public final class ObjectEngine implements AutoCloseable {
     private static final class Instance {
-        final long id, created, expires;
+        final long id, created, expires, castId;
         final UUID owner;
         final ObjectSpec spec;
         final Variables frame;
         String state;
         Flight flight;
 
-        Instance(long id, UUID owner, ObjectSpec spec, long now, Variables frame) {
+        Instance(long id, UUID owner, ObjectSpec spec, long now, Variables frame, long castId) {
+            this.castId = castId;
             this.id = id;
             this.owner = owner;
             this.spec = spec;
@@ -123,7 +124,8 @@ public final class ObjectEngine implements AutoCloseable {
         for (var item : owned) {
             if (item.spec.group().equals(group))
                 result.add(new ObjectSnapshot(item.id, owner, group, item.state, item.created, item.expires,
-                        item.frame.castSnapshot(), item.frame.objectSnapshot(), item.flight == null ? null : item.flight.path.position()));
+                        item.frame.castSnapshot(), item.frame.objectSnapshot(),
+                        item.flight == null ? null : item.flight.path.position(), item.castId));
         }
         return List.copyOf(result);
     }
@@ -158,6 +160,12 @@ public final class ObjectEngine implements AutoCloseable {
 
     public boolean spawn(UUID owner, ObjectSpec spec, int count, Variables variables,
                          String skill, Vec3 center, ProjectileWorld space) {
+        return spawn(owner, spec, count, variables, skill, center, space, 0);
+    }
+
+    public boolean spawn(UUID owner, ObjectSpec spec, int count, Variables variables,
+                         String skill, Vec3 center, ProjectileWorld space, long castId) {
+        if (castId < 0) throw new IllegalArgumentException("Negative cast ID");
         if (!canSpawn(owner, count, spec)) return false;
         if (spec.motion() != null && (center == null || skill == null)) return false;
         Objects.requireNonNull(spec);
@@ -174,7 +182,7 @@ public final class ObjectEngine implements AutoCloseable {
         }
         var owned = byOwner.computeIfAbsent(owner, ignored -> new LinkedHashSet<>());
         for (int i = 0; i < count; i++) {
-            var item = new Instance(++lastId, owner, spec, now, variables.forObject());
+            var item = new Instance(++lastId, owner, spec, now, variables.forObject(), castId);
             if (paths != null) {
                 item.flight = paths[i];
                 moving.put(item.id, item);
@@ -319,12 +327,44 @@ public final class ObjectEngine implements AutoCloseable {
         return true;
     }
 
-    public void detach(UUID owner) {
+    /** Zero means untracked or no longer live. Terminal events retain their original cast ID. */
+    public long castOf(long objectId) {
+        var item = active.get(objectId);
+        return item == null ? 0 : item.castId;
+    }
+
+    public int countCast(UUID owner, long castId) {
         var owned = byOwner.get(owner);
-        if (owned == null) return;
+        if (castId <= 0 || owned == null) return 0;
+        int count = 0;
+        for (var item : owned) if (item.castId == castId) count++;
+        return count;
+    }
+
+    public int clearCast(UUID owner, long castId) {
+        if (castId <= 0) return 0;
+        var owned = byOwner.get(owner);
+        if (owned == null) return 0;
+        int count = 0;
+        for (var item : List.copyOf(owned)) {
+            if (item.castId != castId) continue;
+            terminate(item, Kind.DISSOLVED);
+            count++;
+        }
+        deliver();
+        return count;
+    }
+
+    public int clearOwned(UUID owner) {
+        var owned = byOwner.get(owner);
+        if (owned == null) return 0;
+        int count = owned.size();
         while (!owned.isEmpty()) terminate(owned.getFirst(), Kind.DISSOLVED);
         deliver();
+        return count;
     }
+
+    public void detach(UUID owner) { clearOwned(owner); }
 
     @Override public void close() {
         if (closed) return;
@@ -348,7 +388,7 @@ public final class ObjectEngine implements AutoCloseable {
     }
 
     private void notifyLater(Instance item, Kind kind, String verb) {
-        notifications.addLast(new ObjectEvent(now, item.id, item.owner, item.spec.group(), kind, item.state, verb));
+        notifications.addLast(new ObjectEvent(now, item.id, item.owner, item.spec.group(), kind, item.state, verb, item.castId));
     }
 
     private void deliver() {

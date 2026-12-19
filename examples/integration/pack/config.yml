@@ -1,4 +1,4 @@
 damage-mode: vanilla
 level-provider: "bridge:local"
 resource-provider: "bridge:local"
-api-only-skills: ["bridge:external"]
+api-only-skills: ["bridge:external", "bridge:field", "bridge:strike"]

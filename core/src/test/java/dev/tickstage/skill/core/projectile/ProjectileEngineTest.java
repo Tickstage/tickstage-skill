@@ -33,6 +33,55 @@ class ProjectileEngineTest {
         public void onProjectileError(UUID owner, long id, RuntimeException error) { errors.add(error); }
     }
 
+    @Test void clearByCastUnlinksSiblingsEvenWhenCalledInsideHit() {
+        var engine = new ProjectileEngine(new ContactWorld());
+        engine.launch(OWNER, A, START, EAST, FAST, (source, target) -> {
+            hits.add(target);
+            assertEquals(2, engine.clearCast(OWNER, 33));
+            assertEquals(0, engine.clearCast(OWNER, 33));
+        }, 33);
+        engine.launch(OWNER, A, START, EAST, FAST, (o, a) -> fail(), 33);
+        engine.launch(OWNER, A, START, EAST, FAST, (o, a) -> hits.add(B), 34);
+        assertEquals(2, engine.countCast(OWNER, 33));
+        engine.tick();
+        assertEquals(List.of(A, B), hits);
+        assertEquals(0, engine.countCast(OWNER, 33));
+        assertTrue(errors.isEmpty());
+    }
+
+    @Test void ownershipTransferSeversTheOldCastAndDoesNotAdoptAnUnrelatedCast() {
+        var engine = new ProjectileEngine(new World());
+        long reflected = engine.launch(OWNER, A, START, EAST, FAST, (o, a) -> fail(), 7);
+        engine.launch(OWNER, B, START, EAST, FAST, (o, a) -> fail(), 7);
+        engine.launch(A, OWNER, START, EAST, FAST, (o, a) -> fail(), 7);
+        engine.launch(A, B, START, EAST, FAST, (o, a) -> fail());
+        assertTrue(engine.reflect(reflected, A, EAST.multiply(-1)));
+        assertEquals(1, engine.countCast(OWNER, 7));
+        assertEquals(1, engine.countCast(A, 7));
+        assertEquals(1, engine.clearCast(OWNER, 7));
+        assertEquals(1, engine.clearCast(A, 7));
+        assertEquals(0, engine.clearOwned(OWNER));
+        assertEquals(0, engine.clearCast(A, 0));
+        assertEquals(A, engine.state(reflected).orElseThrow().owner());
+        assertEquals(2, engine.clearOwned(A));
+        assertEquals(0, engine.size());
+    }
+
+    @Test void automaticReflectionAndNaturalExpiryUpdateCastCounts() {
+        aim = START;
+        var engine = new ProjectileEngine(new ContactWorld(), target -> REFLECT);
+        long id = engine.launch(OWNER, A, START, EAST, FAST, (o, a) -> fail(), 9);
+        engine.tick();
+        assertEquals(A, engine.state(id).orElseThrow().owner());
+        assertEquals(0, engine.countCast(OWNER, 9));
+        assertEquals(0, engine.countCast(A, 9));
+        assertEquals(1, engine.clearOwned(A));
+        var shortFlight = new ProjectileEngine(new World());
+        shortFlight.launch(OWNER, A, START, EAST, new ProjectileSpec(20, 10, 1, 0, 0, 0), (o, a) -> fail(), 9);
+        shortFlight.tick();
+        assertEquals(0, shortFlight.countCast(OWNER, 9));
+    }
+
     @Test
     void closedSegmentIntersectionHandlesClippingParallelEdgesAndZeroLength() {
         var box = new Aabb(new Vec3(2, 0, 0), new Vec3(3, 1, 1));

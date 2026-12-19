@@ -1,5 +1,7 @@
 package dev.tickstage.skill.paper.api;
 
+import dev.tickstage.skill.core.CastHandle;
+import dev.tickstage.skill.core.CastStatus;
 import dev.tickstage.skill.core.geometry.GroundPoint;
 import java.util.Set;
 import java.util.UUID;
@@ -60,6 +62,40 @@ public interface TickstageSkillApi {
     default Result castAt(UUID caster, GroundPoint point, String skillId) {
         return castAt(caster, point, skillId, 1);
     }
+
+    /** The exact handle returned by the engine for this admission. Rejected calls never reuse a prior handle. */
+    record TrackedCast(Result result, CastHandle handle) {
+        public TrackedCast {
+            java.util.Objects.requireNonNull(result);
+            if ((result == Result.ACCEPTED) != (handle != null))
+                throw new IllegalArgumentException("Only accepted casts have handles");
+        }
+    }
+
+    /** As cast, including the same authorization checks and metrics. Store the returned handle, not its ID. */
+    TrackedCast castTracked(UUID caster, UUID target, String skillId, int level, BooleanSupplier permit);
+
+    default TrackedCast castTracked(UUID caster, UUID target, String skillId, int level) {
+        return castTracked(caster, target, skillId, level, () -> true);
+    }
+
+    /** As castAt, tracking the locked ground point independently of later casts by this actor. */
+    TrackedCast castAtTracked(UUID caster, GroundPoint point, String skillId, int level, BooleanSupplier permit);
+
+    default TrackedCast castAtTracked(UUID caster, GroundPoint point, String skillId, int level) {
+        return castAtTracked(caster, point, skillId, level, () -> true);
+    }
+
+    /** Snapshot or null for a foreign handle. An ended timeline may still own independent instances. */
+    CastStatus status(CastHandle handle);
+
+    /** Stop this cast and its surviving objects, zones, projectiles and managed effects.
+     * Returns false if idle, foreign or in a combat callback. No refund or cooldown reset. */
+    boolean clearCast(CastHandle handle);
+
+    /** Encounter reset. Returns the number of active casts and independent instances actually stopped.
+     * Returns zero on nested dispatch. Schedule the reset outside combat callbacks. */
+    int clearOwned(UUID owner);
 
     /** Current skill level limit (1 to 1000). Unknown skill IDs throw IllegalArgumentException. */
     int maxLevel(String skillId);

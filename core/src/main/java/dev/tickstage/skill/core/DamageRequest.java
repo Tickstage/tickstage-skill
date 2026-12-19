@@ -3,7 +3,12 @@ package dev.tickstage.skill.core;
 import java.util.Objects;
 import java.util.UUID;
 
-public record DamageRequest(UUID caster, UUID target, String skillId, double amount, String type) {
+public record DamageRequest(UUID caster, UUID target, String skillId, double amount, String type,
+                            long castId, long objectId) {
+    public DamageRequest(UUID caster, UUID target, String skillId, double amount, String type) {
+        this(caster, target, skillId, amount, type, 0, 0);
+    }
+
     public DamageRequest {
         Objects.requireNonNull(caster);
         Objects.requireNonNull(target);

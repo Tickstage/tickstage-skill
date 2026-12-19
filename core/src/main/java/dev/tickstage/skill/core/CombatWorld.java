@@ -112,6 +112,13 @@ public interface CombatWorld {
         fx(effect, from, target);
     }
 
+    /** Optional stoppable playback for an already released effect. */
+    default UUID releasedFx(Action.Fx effect, UUID caster, UUID from, UUID target) {
+        fx(effect, caster, from, target);
+        return null;
+    }
+    default boolean fxActive(UUID instance) { return false; }
+
     void fx(String id, UUID from, UUID target);
 
     /** A null handle denotes a one-shot or unavailable visual. Never return a live game object. */

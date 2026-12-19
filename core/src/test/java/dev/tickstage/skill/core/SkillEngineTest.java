@@ -140,6 +140,53 @@ class SkillEngineTest {
         assertEquals(1, engine.releases());
     }
 
+    @Test void independentPlaybackIsStoppedOnlyForItsOwnCast() {
+        var activeFx = new HashSet<UUID>();
+        World host = new World() {
+            @Override public UUID releasedFx(Action.Fx effect, UUID caster, UUID from, UUID target) {
+                UUID key = UUID.randomUUID();
+                activeFx.add(key);
+                return key;
+            }
+            @Override public boolean fxActive(UUID key) { return activeFx.contains(key); }
+            @Override public void stopPreparationFx(UUID key) { activeFx.remove(key); }
+        };
+        try (var control = new SkillEngine(host)) {
+            var flash = skill(0, 0, new Action.Fx("flash"));
+            assertEquals(ACCEPTED, control.cast(A, B, flash));
+            var first = control.lastCast(A);
+            assertEquals(ACCEPTED, control.cast(A, B, flash));
+            var second = control.lastCast(A);
+            assertEquals(2, activeFx.size());
+            assertEquals(1, control.status(first).effects());
+            assertNull(engine.status(first));
+            assertFalse(engine.clearCast(first));
+            assertTrue(control.clearCast(first));
+            assertFalse(control.clearCast(first));
+            assertEquals(1, control.status(second).effects());
+            assertEquals(1, control.clearOwned(A));
+            assertTrue(activeFx.isEmpty());
+        }
+    }
+
+    @Test void handleReportsRevocationAndInterruptionWithoutReusingIdentity() {
+        var spell = skill(2, 0, HIT);
+        assertEquals(ACCEPTED, engine.castChecked(A, B, spell, 1, () -> engine.currentTick() == 0));
+        var first = engine.lastCast(A);
+        assertEquals(CastStatus.Phase.PREPARING, engine.status(first).phase());
+        engine.tick(); engine.tick();
+        assertEquals(CastStatus.Phase.FAILED, engine.status(first).phase());
+        assertEquals(NOT_AUTHORIZED, engine.status(first).result());
+        assertEquals(-1, engine.status(first).releasedAt());
+        assertEquals(2, engine.status(first).endedAt());
+        assertEquals(ACCEPTED, engine.cast(A, B, spell));
+        var second = engine.lastCast(A);
+        assertTrue(engine.interrupt(A));
+        assertNotEquals(first.id(), second.id());
+        assertEquals(CastStatus.Phase.INTERRUPTED, engine.status(second).phase());
+        assertEquals(NOT_AUTHORIZED, engine.status(first).result());
+    }
+
     @Test void cooldownStartsOnReleaseAndExpiresAtExactTick() {
         Skill skill = skill(2, 2, HIT);
         engine.cast(A, B, skill);
@@ -148,7 +195,7 @@ class SkillEngineTest {
         assertEquals(0, engine.cooldownRemaining(A, "spark"));
         engine.tick();
         idle();
-        assertEquals(List.of(new DamageRequest(A, B, "spark", 3, "magic")), world.hits);
+        assertEquals(List.of(new DamageRequest(A, B, "spark", 3, "magic", engine.lastCast(A).id(), 0)), world.hits);
         assertEquals(2, engine.cooldownRemaining(A, "spark"));
         assertEquals(COOLDOWN, engine.cast(A, C, skill(0, 0, HIT)));
         assertEquals(ACCEPTED, engine.cast(C, B, skill));

@@ -55,6 +55,94 @@ class ZoneEngineTest {
         for (int i = 0; i < count; i++) engine.tick();
     }
 
+    @Test void castCleanupIsSilentAndDoesNotRemoveZonesAnchoredOnTheOwner() {
+        long old = engine.create(CASTER, A, "old", named(true, "trap"), 10);
+        long peer = engine.create(B, CASTER, "peer", named(false, "trap"),
+                (id, caster, target, center, skill, effects) -> {}, 10);
+        long replacement = engine.create(CASTER, A, "new", named(true, "trap"), 11);
+        engine.create(CASTER, A, "other", named(true, "other"), 10);
+        engine.create(CASTER, A, "legacy", spec(true, 12, 3));
+        assertFalse(engine.current(old));
+        assertEquals(1, engine.countCast(CASTER, 10));
+        events.clear();
+        assertEquals(1, engine.clearCast(CASTER, 10));
+        assertEquals(0, engine.clearCast(CASTER, 10));
+        assertEquals(0, engine.clearCast(CASTER, 0));
+        assertTrue(engine.current(replacement));
+        assertTrue(engine.has(CASTER, "trap"));
+        assertFalse(engine.has(CASTER, "other"));
+        assertEquals(2, engine.clearOwned(CASTER));
+        assertEquals(1, engine.pendingTasks());
+        assertTrue(engine.current(peer));
+        assertTrue(events.isEmpty());
+        ticks(6);
+        assertEquals(0, engine.pendingTasks());
+        assertEquals(0, engine.countCast(B, 10));
+    }
+
+    @Test void reentrantClearOfNewZoneRestoresPredecessorAndStopsEnterBatch() {
+        inside = List.of(A, B);
+        var old = engine.create(CASTER, A, "old", named(true, "trap"), 21);
+        events.clear();
+        callback = (id, caster, target, center, skill, actions) -> assertEquals(1, engine.clearCast(CASTER, 22));
+        assertEquals(0, engine.create(CASTER, A, "new", named(true, "trap"), 22));
+        assertEquals(List.of("0/new/enter/2"), events);
+        assertTrue(engine.current(old));
+        assertTrue(engine.has(CASTER, "trap"));
+        assertEquals(1, engine.pendingTasks());
+        assertEquals(1, engine.clearCast(CASTER, 21));
+        assertEquals(0, engine.pendingTasks());
+    }
+
+    @Test void allZonesAreUnpublishedBeforeVisualStopCallbacks() {
+        class Host extends World {
+            ZoneEngine zones;
+            int stopped;
+            @Override public UUID startZoneFx(Action.Fx fx, UUID caster, UUID center, GroundPoint point) {
+                return UUID.randomUUID();
+            }
+            @Override public void stopZoneFx(UUID instance) {
+                stopped++;
+                assertEquals(0, zones.countCast(CASTER, 30));
+                assertEquals(0, zones.clearCast(CASTER, 30));
+            }
+        }
+        var host = new Host();
+        var zones = host.zones = new ZoneEngine(host, (id, caster, target, center, skill, actions) -> {});
+        zones.create(CASTER, A, "ice", visual("one", "studio:ice"), 30);
+        zones.create(CASTER, A, "ice", visual("two", "studio:ice"), 30);
+        assertEquals(2, zones.clearCast(CASTER, 30));
+        assertEquals(2, host.stopped);
+        assertEquals(0, zones.pendingTasks());
+    }
+
+    @Test void fixedPointZoneUsesTheOriginatingCast() {
+        var host = new World() {
+            @Override public boolean pointActive(UUID caster, GroundPoint point) { return true; }
+            @Override public AreaQuery areas() {
+                return new AreaQuery() {
+                    public List<UUID> enemies(UUID caster, UUID center, UUID aim, AreaShape shape, int limit, boolean sight) {
+                        throw new AssertionError();
+                    }
+                    public List<UUID> atPoint(UUID caster, GroundPoint point, AreaShape shape, int limit,
+                                              boolean sight, AreaTarget target) { return List.of(A); }
+                };
+            }
+        };
+        var point = new GroundPoint(B, new dev.tickstage.skill.core.projectile.Vec3(1, 0, 0), 0);
+        var fixed = new ZoneSpec(SHAPE, AreaAnchor.POINT, 4, true, 6, 3, ENTER, PULSE, EXIT, EXPIRE,
+                "fixed", AreaTarget.ENEMIES);
+        var zones = new ZoneEngine(host, (id, caster, target, center, skill, actions) -> fail());
+        assertTrue(zones.createAt(CASTER, point, "field", fixed, (id, caster, target, center, skill, actions) -> {
+            assertTrue(zones.current(id));
+            assertEquals(ENTER, actions);
+            events.add(skill);
+        }, 15) > 0);
+        assertEquals(1, zones.countCast(CASTER, 15));
+        assertEquals(1, zones.clearCast(CASTER, 15));
+        assertEquals(List.of("field"), events);
+    }
+
     @Test
     void membershipIsSampledOnlyWhenDueAndFinalPulsePrecedesExpiry() {
         long id = engine.create(CASTER, A, "fire", spec(true, 6, 3));

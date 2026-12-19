@@ -1,0 +1,10 @@
+id: "bridge:field"
+target: self
+release:
+  - spawn: {group: "bridge:shards", count: 2, lifetime: 10s, initial: hover, verbs: {}}
+  - zone:
+      at: caster
+      radius: 3
+      duration: 10s
+      interval: 10t
+      onExpire: [{fx: {id: "tickstage:guard_ring", at: caster}}]

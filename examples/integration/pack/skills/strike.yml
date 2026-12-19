@@ -1,0 +1,8 @@
+id: "bridge:strike"
+target: {type: enemy, range: 8}
+cost: {mana: 1}
+release:
+  - damage:
+      amount: 2
+      type: physical
+      onDamage: [{resource: {id: mana, target: caster, add: 1}}]

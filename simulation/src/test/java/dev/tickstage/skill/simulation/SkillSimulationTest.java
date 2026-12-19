@@ -53,7 +53,7 @@ class SkillSimulationTest {
         assertEquals(List.of(first, second, third, fourth),
                 sim.hits().stream().map(hit -> hit.request().target()).toList());
         for (Hit hit : sim.hits()) {
-            assertEquals(new DamageRequest(caster, hit.request().target(), "chain_lightning", 9, "magic"),
+            assertEquals(new DamageRequest(caster, hit.request().target(), "chain_lightning", 9, "magic", engine.lastCast(caster).id(), 0),
                     hit.request());
             assertEquals(9, hit.healthLost());
             assertEquals(21, sim.health(hit.request().target()));

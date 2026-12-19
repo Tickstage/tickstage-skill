@@ -165,6 +165,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
                     effects.audience(), getConfig().getInt("object-displays.range", 48));
         }
         var damageWatch = bridge.watch();
+        getServer().getPluginManager().registerEvents(damageWatch, this);
         engine = new SkillEngine(combat, accounts, limits, event -> {
             damageWatch.contact(event);
             if (displays != null) displays.accept(event);

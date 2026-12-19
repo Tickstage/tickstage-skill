@@ -71,6 +71,10 @@ public final class StatusEngine implements AutoCloseable {
 
     /** Returns true if the instance is still active after callbacks. Refresh preserves pulse cadence. */
     public boolean apply(UUID source, UUID target, StatusDefinition definition, int stacks) {
+        return apply(source, target, definition, stacks, 0);
+    }
+
+    public boolean apply(UUID source, UUID target, StatusDefinition definition, int stacks, long castId) {
         if (closed || dispatching) return false;
         StatusDefinition.checkStacks(stacks);
         Key key = new Key(Objects.requireNonNull(source), Objects.requireNonNull(target), definition.id());
@@ -102,7 +106,7 @@ public final class StatusEngine implements AutoCloseable {
                 unschedule(entry);
             }
             int count = Math.min(definition.maxStacks(), previous + stacks);
-            var status = new StatusInstance(source, target, definition, count, expires);
+            var status = new StatusInstance(source, target, definition, count, expires, castId);
             entry.status = status;
             schedule(entry);
             try {

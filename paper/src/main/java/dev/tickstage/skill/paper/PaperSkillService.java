@@ -3,6 +3,8 @@ package dev.tickstage.skill.paper;
 import dev.tickstage.skill.core.Skill;
 import dev.tickstage.skill.core.SkillEngine;
 import dev.tickstage.skill.paper.api.TickstageSkillApi;
+import dev.tickstage.skill.core.CastHandle;
+import dev.tickstage.skill.core.CastStatus;
 import dev.tickstage.skill.core.geometry.GroundPoint;
 
 import java.util.Map;
@@ -74,6 +76,40 @@ final class PaperSkillService implements TickstageSkillApi {
         Skill skill = skillId == null ? null : catalog.get().get(skillId);
         if (skill == null) return Result.UNKNOWN_SKILL;
         return translate(metrics.castAt(caster, point, skill, level, permit));
+    }
+
+    @Override
+    public TrackedCast castTracked(UUID caster, UUID target, String skillId, int level, BooleanSupplier permit) {
+        checkThread();
+        var current = engine;
+        return tracked(current, caster, cast(caster, target, skillId, level, permit));
+    }
+
+    @Override
+    public TrackedCast castAtTracked(UUID caster, GroundPoint point, String skillId, int level, BooleanSupplier permit) {
+        checkThread();
+        var current = engine;
+        return tracked(current, caster, castAt(caster, point, skillId, level, permit));
+    }
+
+    private static TrackedCast tracked(SkillEngine current, UUID caster, Result result) {
+        // CastMetrics and dispatch run synchronously. Nested casts are rejected before acquiring a handle.
+        return new TrackedCast(result, result == Result.ACCEPTED ? current.lastCast(caster) : null);
+    }
+
+    @Override public CastStatus status(CastHandle handle) {
+        checkOpen();
+        return engine.status(Objects.requireNonNull(handle));
+    }
+
+    @Override public boolean clearCast(CastHandle handle) {
+        checkOpen();
+        return engine.clearCast(Objects.requireNonNull(handle));
+    }
+
+    @Override public int clearOwned(UUID owner) {
+        checkOpen();
+        return engine.clearOwned(Objects.requireNonNull(owner));
     }
 
     @Override

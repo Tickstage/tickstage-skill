@@ -6,7 +6,7 @@ depend: [TickstageSkill]
 commands:
   skillbridge:
     permission: skillbridge.admin
-    usage: "/skillbridge verify | grant <player> <0..3> | cast <player> | status <player>"
+    usage: "/skillbridge verify | boss | grant <player> <0..3> | cast <player> | status <player>"
 permissions:
   skillbridge.admin:
     default: op

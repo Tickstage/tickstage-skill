@@ -85,22 +85,37 @@ public final class ZoneEngine implements AutoCloseable {
         return create(caster, primary, skillId, spec, listener);
     }
 
+    public long create(UUID caster, UUID primary, String skillId, ZoneSpec spec, long castId) {
+        return create(caster, primary, skillId, spec, listener, castId);
+    }
+
     /** A released zone can retain an immutable snapshot of its source through this callback. */
     public long create(UUID caster, UUID primary, String skillId, ZoneSpec spec, Listener effects) {
+        return create(caster, primary, skillId, spec, effects, 0);
+    }
+
+    public long create(UUID caster, UUID primary, String skillId, ZoneSpec spec, Listener effects, long castId) {
         if (spec.anchor() == AreaAnchor.POINT) throw new IllegalArgumentException("Ground point required");
-        return create(caster, spec.atCaster() ? caster : Objects.requireNonNull(primary), null, skillId, spec, effects);
+        return create(caster, spec.atCaster() ? caster : Objects.requireNonNull(primary), null, skillId, spec, effects, castId);
     }
 
     /** The caster is the source actor for callbacks. Spatial queries always use the fixed point. */
     public long createAt(UUID caster, GroundPoint point, String skillId, ZoneSpec spec, Listener effects) {
-        if (spec.anchor() != AreaAnchor.POINT) throw new IllegalArgumentException("Expected at: point");
-        return create(caster, caster, Objects.requireNonNull(point), skillId, spec, effects);
+        return createAt(caster, point, skillId, spec, effects, 0);
     }
 
-    private long create(UUID caster, UUID center, GroundPoint point, String skillId, ZoneSpec spec, Listener effects) {
+    public long createAt(UUID caster, GroundPoint point, String skillId, ZoneSpec spec, Listener effects, long castId) {
+        if (spec.anchor() != AreaAnchor.POINT) throw new IllegalArgumentException("Expected at: point");
+        return create(caster, caster, Objects.requireNonNull(point), skillId, spec, effects, castId);
+    }
+
+    private long create(UUID caster, UUID center, GroundPoint point, String skillId, ZoneSpec spec,
+                        Listener effects, long castId) {
+        if (castId < 0) throw new IllegalArgumentException("Negative cast ID");
         if (closed || dispatching) return 0;
         Skill.checkId(skillId);
-        Zone zone = new Zone(++lastId, Objects.requireNonNull(caster), center, point, skillId, spec, Objects.requireNonNull(effects));
+        Zone zone = new Zone(++lastId, Objects.requireNonNull(caster), center, point, skillId, spec,
+                Objects.requireNonNull(effects), castId);
         active.put(zone.id, zone);
         index(caster, zone);
         if (!caster.equals(center)) index(center, zone);
@@ -161,6 +176,36 @@ public final class ZoneEngine implements AutoCloseable {
         if (zone.key != null) named.remove(zone.key, zone);
     }
 
+    public int countCast(UUID owner, long castId) {
+        var affected = byActor.get(owner);
+        if (castId <= 0 || affected == null) return 0;
+        int count = 0;
+        for (var zone : affected) if (zone.caster.equals(owner) && zone.castId == castId) count++;
+        return count;
+    }
+
+    public int clearCast(UUID owner, long castId) {
+        return castId <= 0 ? 0 : clear(owner, castId);
+    }
+
+    /** Unlike forget, removing owned effects must not affect zones merely anchored on this actor. */
+    public int clearOwned(UUID owner) { return clear(owner, 0); }
+
+    private int clear(UUID owner, long castId) {
+        var affected = byActor.get(owner);
+        if (affected == null) return 0;
+        var selected = new ArrayList<Zone>();
+        for (var zone : affected)
+            if (zone.caster.equals(owner) && (castId == 0 || zone.castId == castId)) selected.add(zone);
+        // Unpublish the entire batch before the first stop callback can reenter the engine.
+        for (var zone : selected) {
+            active.remove(zone.id);
+            unlink(zone);
+        }
+        for (var zone : selected) zone.stopVisual();
+        return selected.size();
+    }
+
     /** Losing the caster or anchor ends a zone. Other actors leave silently on cleanup. */
     public void forget(UUID actor) {
         if (dispatching) forgotten.add(actor);
@@ -213,7 +258,7 @@ public final class ZoneEngine implements AutoCloseable {
     }
 
     private final class Zone {
-        final long id, started, expires;
+        final long id, started, expires, castId;
         final UUID caster, center;
         final GroundPoint point;
         final String skillId;
@@ -224,7 +269,9 @@ public final class ZoneEngine implements AutoCloseable {
         long due;
         UUID visual;
 
-        Zone(long id, UUID caster, UUID center, GroundPoint point, String skillId, ZoneSpec spec, Listener effects) {
+        Zone(long id, UUID caster, UUID center, GroundPoint point, String skillId, ZoneSpec spec,
+             Listener effects, long castId) {
+            this.castId = castId;
             this.effects = effects;
             this.id = id;
             this.caster = caster;

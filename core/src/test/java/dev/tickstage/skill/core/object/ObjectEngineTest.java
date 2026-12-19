@@ -19,6 +19,49 @@ class ObjectEngineTest {
     private final List<ObjectEvent> seen = new ArrayList<>();
     private ObjectEngine engine = new ObjectEngine(32, 16, seen::add);
 
+    @Test void aCastSpansGroupsButNeverAnotherOwnerOrAnUntrackedObject() {
+        var orbs = new ObjectSpec("orbs", 4, "idle", Map.of());
+        var vars = new Variables();
+        engine.spawn(owner, swords, 2, vars, null, null, null, 41);
+        engine.spawn(owner, orbs, 1, vars, null, null, null, 41);
+        engine.spawn(owner, swords, 1, vars, null, null, null, 42);
+        engine.spawn(owner, swords, 1);
+        engine.spawn(other, swords, 1, vars, null, null, null, 41);
+        assertEquals(List.of(41L, 41L, 42L, 0L),
+                engine.snapshots(owner, "swords").stream().map(ObjectSnapshot::castId).toList());
+        assertEquals(41, engine.castOf(1));
+        assertEquals(0, engine.castOf(5));
+        assertEquals(3, engine.countCast(owner, 41));
+        assertEquals(0, engine.clearCast(owner, 0));
+        seen.clear();
+        assertEquals(3, engine.clearCast(owner, 41));
+        assertEquals(0, engine.castOf(1));
+        assertEquals(0, engine.clearCast(owner, 41));
+        assertEquals(List.of(1L, 2L, 3L), seen.stream().map(ObjectEvent::objectId).toList());
+        assertTrue(seen.stream().allMatch(e -> e.kind() == DISSOLVED && e.castId() == 41));
+        assertEquals(1, engine.countCast(owner, 42));
+        assertEquals(2, engine.clearOwned(owner));
+        assertEquals(1, engine.countCast(other, 41));
+        for (int i = 0; i < 4; i++) engine.tick();
+        assertEquals(0, engine.countCast(other, 41));
+        assertEquals(1, seen.stream().filter(e -> e.kind() == EXPIRED && e.castId() == 41).count());
+        assertEquals(0, engine.size());
+    }
+
+    @Test void reentrantClearDuringSpawnQueuesOneTerminationPerObject() {
+        engine = new ObjectEngine(16, 16, event -> {
+            seen.add(event);
+            if (event.kind() == SPAWNED && event.objectId() == 1)
+                assertEquals(3, engine.clearCast(owner, event.castId()));
+            if (event.kind() == DISSOLVED) assertEquals(0, engine.clearCast(owner, event.castId()));
+        });
+        assertTrue(engine.spawn(owner, swords, 3, new Variables(), null, null, null, 11));
+        assertEquals(List.of(SPAWNED, SPAWNED, SPAWNED, DISSOLVED, DISSOLVED, DISSOLVED),
+                seen.stream().map(ObjectEvent::kind).toList());
+        assertTrue(seen.stream().allMatch(e -> e.castId() == 11));
+        assertEquals(0, engine.size());
+    }
+
     @Test void recallOnlyAffectsSurvivorsOfTheSameOwnerAndGroupOnceInCreationOrder() {
         assertTrue(engine.spawn(owner, swords, 12));
         assertTrue(engine.spawn(other, swords, 12));

@@ -18,6 +18,7 @@ import static dev.tickstage.skill.paper.api.TickstageSkillApi.Result;
 public final class BridgePlugin extends JavaPlugin implements Listener {
     private BridgeAccounts accounts;
     private ArmorStand probe;
+    private BossProbe boss;
     private Chunk ticket;
 
     @Override public void onEnable() {
@@ -32,6 +33,7 @@ public final class BridgePlugin extends JavaPlugin implements Listener {
 
     @Override public void onDisable() {
         getServer().getScheduler().cancelTasks(this);
+        if (boss != null) boss.close();
         if (accounts != null) accounts.close();
         getServer().getServicesManager().unregisterAll(this);
         cleanup();
@@ -47,8 +49,17 @@ public final class BridgePlugin extends JavaPlugin implements Listener {
     }
 
     @Override public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
+        if (args.length == 1 && args[0].equals("boss")) {
+            if (!sender.hasPermission("tickstage.skill.admin")) sender.sendMessage("Missing tickstage.skill.admin");
+            else if (probe != null || boss != null) sender.sendMessage("Verification already running");
+            else {
+                boss = new BossProbe(this, accounts, api(), () -> boss = null);
+                boss.start();
+            }
+            return true;
+        }
         if (args.length == 1 && args[0].equals("verify")) {
-            if (probe != null) sender.sendMessage("Verification already running");
+            if (probe != null || boss != null) sender.sendMessage("Verification already running");
             else attempt(this::begin);
             return true;
         }

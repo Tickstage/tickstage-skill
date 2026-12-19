@@ -39,6 +39,8 @@ final class Scenario {
     private final List<String> errors = new ArrayList<>();
     private final Map<String, UUID> ids = new HashMap<>();
     private final Map<UUID, String> names = new HashMap<>();
+    // Normalize process-wide handles to scenario-local IDs for deterministic replay files.
+    private final Map<Long, Integer> casts = new HashMap<>();
     private final Map<UUID, Integer> hits = new HashMap<>();
     private int tick, hitIndex, objectIndex, obstacles;
     private boolean failed;
@@ -195,6 +197,11 @@ final class Scenario {
         if (movie != null && result == CastResult.ACCEPTED) movie.track(actor, skill);
         var e = event(tick, "cast", actor);
         e.addProperty("skill", key);
+        if (result == CastResult.ACCEPTED) {
+            int id = casts.size() + 1;
+            casts.put(sim.engine().lastCast(actor).id(), id);
+            e.addProperty("castId", id);
+        }
         if (target != null) e.addProperty("target", names.get(target));
         e.addProperty("level", level);
         e.addProperty("result", result.name());
@@ -268,6 +275,7 @@ final class Scenario {
                 var o = objects.get(objectIndex++);
                 var e = event(o.tick(), "object", o.owner());
                 e.addProperty("id", o.objectId());
+                e.addProperty("castId", casts.getOrDefault(o.castId(), 0));
                 e.addProperty("kind", o.kind().name());
                 e.addProperty("group", o.group());
                 e.addProperty("state", o.state());
@@ -280,6 +288,8 @@ final class Scenario {
                 e.addProperty("skill", r.skillId());
                 e.addProperty("target", names.get(r.target()));
                 e.addProperty("damage", hit.healthLost());
+                e.addProperty("castId", casts.getOrDefault(r.castId(), 0));
+                if (r.objectId() > 0) e.addProperty("objectId", r.objectId());
             }
         }
     }
