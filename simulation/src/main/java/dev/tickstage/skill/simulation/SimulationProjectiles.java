@@ -72,12 +72,14 @@ public final class SimulationProjectiles implements ProjectileWorld {
         return active(actor) ? Optional.of(simulation.point(actor)) : Optional.empty();
     }
 
-    @Override public boolean obstructed(UUID owner, Vec3 from, Vec3 to, double radius) {
+    @Override public double terrainFraction(UUID owner, Vec3 from, Vec3 to, double radius) {
         if (!Double.isFinite(radius) || radius < 0) throw new IllegalArgumentException("Invalid radius");
+        double first = Double.POSITIVE_INFINITY;
         for (var box : obstacles) {
-            if (box.expand(radius).intersect(from, to).isPresent()) return true;
+            first = Math.min(first, box.expand(radius).intersect(from, to).orElse(Double.POSITIVE_INFINITY));
+            if (first == 0) break;
         }
-        return false;
+        return first;
     }
 
     @Override

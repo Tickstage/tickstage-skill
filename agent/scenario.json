@@ -1,0 +1,14 @@
+{
+  "ticks": 12,
+  "actors": [
+    {"id":"hero","team":"blue","health":100,"at":[0,0,0]},
+    {"id":"mob","team":"red","health":100,"at":[4,0,0]}
+  ],
+  "steps": [
+    {"tick":0,"cast":{"actor":"hero","target":"mob","skill":"demo:bolt","expect":"ACCEPTED"}},
+    {"tick":1,"cast":{"actor":"hero","target":"mob","skill":"demo:bolt","expect":"COOLDOWN"}},
+    {"tick":10,"cast":{"actor":"hero","target":"mob","skill":"demo:bolt","expect":"ACCEPTED"}},
+    {"tick":12,"assert":{"actor":"hero","hits":2}},
+    {"tick":12,"assert":{"actor":"mob","health":88}}
+  ]
+}

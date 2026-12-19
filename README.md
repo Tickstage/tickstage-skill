@@ -41,3 +41,21 @@ Tools 中的 replays/swords.tsv 和 swords.log 来自 SwordTrace.java 对交付�
 - config.yml 中的 api-only-skills 必须引用现有技能，禁止从玩家绑定、连招和被动引用这些 ID。修改该配置后重启。重载时按启动设置检查新目录，失败时保留上一版。
 
 玩家技能与 API 独占技能不能共享对象组或同时使用同一 owner 变量命名空间。已发布的这两类标识在重载时保留访问归属，改变归属需重启。
+
+## Agent 离线创作
+
+解压 Tools，在根目录使用 Node.js 24、JDK 21 执行下列命令。已附 SDK 和 TypeScript 类型检查器，离线使用无需 npm install。仅运行可信的本地工程，skill.mts 是以当前用户权限执行的代码。
+
+```sh
+node agent/agent.mjs mechanisms
+node agent/agent.mjs mechanisms spawn
+node agent/agent.mjs init demo
+node agent/agent.mjs check demo
+node agent/agent.mjs verify demo demo-pack
+node agent/agent.mjs scenario demo-pack demo/scenario.json
+node agent/agent.mjs preview demo-pack demo:bolt demo.html
+```
+
+编辑 demo/skill.mts 的默认导出和 demo/scenario.json。check 执行类型检查、SDK 生成与 Java 编译，build 另需新目录且不执行场景，verify 要求场景也通过才导出。所有命令输出 JSON，失败返回非零。TypeScript 诊断指向源码行列，Java 编译诊断指向生成的 YAML。每次使用新输出目录，避免覆盖既有技能包。示例按第 0、1、10 刻输入，验证冷却拒绝和两次成功命中，目标剩余 88 点生命。agent/swords-scenario.json 配合 Swords 的 plugins/TickstageSkill 目录，验证追击、召回、阻挡和清理。
+
+objectGroup 会为组内技能补命名空间、推断目标和追击范围，默认召唤冷却等于对象寿命。参见 sdk/examples/orbs-pack.ts。前置变量写入读取扣费前的资源，场景报告里的 HIT 表示碰撞接触，实际伤害看 hit 记录和目标生命。警戒状态被手动攻击或召回接管后，需重新发出 guard 指令才会恢复自动索敌。列阵沿玩家当前朝向的横轴展开，贴墙时环位会裁剪。limits.moving-objects 默认限制全服最多 1024 个运动对象，此值为配置上限，尚未作为服务器承载能力验收。

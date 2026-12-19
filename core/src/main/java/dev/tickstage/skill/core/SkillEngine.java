@@ -79,7 +79,7 @@ public final class SkillEngine implements AutoCloseable {
     public SkillEngine(CombatWorld world, ResourcePort resources, CombatLimits limits,
                        java.util.function.Consumer<ObjectEvent> listener) {
         objectBudget = limits.objectWorkPerTick();
-        objects = new ObjectEngine(limits.objects(), limits.objectsPerOwner(), listener);
+        objects = new ObjectEngine(limits.objects(), limits.objectsPerOwner(), limits.movingObjects(), listener);
         reservations = new Reservations(limits);
         this.resources = Objects.requireNonNull(resources);
         this.world = Objects.requireNonNull(world);
@@ -432,13 +432,18 @@ public final class SkillEngine implements AutoCloseable {
                 int work = operation instanceof Action.Spawn spawn ? spawn.count()
                         : operation instanceof Action.Command ? objects.size(cast.caster) : 0;
                 if ((!preparing && work > objectBudget - objectWork) ||
-                        operation instanceof Action.Spawn spawn && !objects.canSpawn(cast.caster, spawn.count())) {
+                        operation instanceof Action.Spawn spawn && !objects.canSpawn(cast.caster, spawn.count(), spawn.spec())) {
                     objectRejections++;
                     return CastResult.CAPACITY;
                 }
-                if (operation instanceof Action.Command command
-                        && !objects.canCommand(cast.caster, command.group(), command.verb(), cast.target))
-                    return CastResult.NO_OBJECT;
+                if (operation instanceof Action.Command command) {
+                    if (!objects.canCommand(cast.caster, command.group(), command.verb(), cast.target))
+                        return CastResult.NO_OBJECT;
+                    double range = objects.seekRange(cast.caster, command.group(), command.verb(), cast.target);
+                    if (Double.isFinite(range) && (cast.skill.target() != Skill.Target.ENEMY ||
+                            range < cast.skill.range() && !world.canTarget(cast.caster, cast.caster, cast.target, range)
+                            || !cast.running())) return CastResult.INVALID_TARGET;
+                }
                 boolean needsParty = cast.claim.needsParty;
                 if (operation instanceof Action.EndZone end) {
                     if (!zones.has(cast.caster, end.key())) return CastResult.NO_ZONE;
@@ -669,7 +674,7 @@ public final class SkillEngine implements AutoCloseable {
                     }
                     case Action.Spawn spawn -> {
                         if (!objects.spawn(caster, spawn.spec(), spawn.count(),
-                                power.variables() == null ? new Variables() : power.variables(), skill.id(), spawnCenter)) return;
+                                power.variables() == null ? new Variables() : power.variables(), skill.id(), spawnCenter, space)) return;
                     }
                     case Action.Command cmd -> objects.command(caster, cmd.group(), cmd.verb(), target);
                     case Action.EndZone end -> zones.end(caster, end.key(), end.expire());

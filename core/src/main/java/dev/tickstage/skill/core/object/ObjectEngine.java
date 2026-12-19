@@ -3,6 +3,7 @@ package dev.tickstage.skill.core.object;
 import dev.tickstage.skill.core.variable.Variables;
 import dev.tickstage.skill.core.CombatWorld;
 import dev.tickstage.skill.core.projectile.Vec3;
+import dev.tickstage.skill.core.projectile.ProjectileWorld;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -63,7 +64,7 @@ public final class ObjectEngine implements AutoCloseable {
     }
 
     private final Map<Long, Instance> moving = new LinkedHashMap<>();
-    private final int maxObjects, maxPerOwner;
+    private final int maxObjects, maxPerOwner, maxMoving;
     private final Consumer<ObjectEvent> listener;
     private final Map<Long, Instance> active = new LinkedHashMap<>();
     private final Map<UUID, LinkedHashSet<Instance>> byOwner = new HashMap<>();
@@ -74,7 +75,12 @@ public final class ObjectEngine implements AutoCloseable {
     private boolean delivering, closed;
 
     public ObjectEngine(int maxObjects, int maxPerOwner, Consumer<ObjectEvent> listener) {
-        if (maxObjects < 0 || maxPerOwner < 0) throw new IllegalArgumentException("Negative object capacity");
+        this(maxObjects, maxPerOwner, maxObjects, listener);
+    }
+
+    public ObjectEngine(int maxObjects, int maxPerOwner, int maxMoving, Consumer<ObjectEvent> listener) {
+        if (maxObjects < 0 || maxPerOwner < 0 || maxMoving < 0) throw new IllegalArgumentException("Negative object capacity");
+        this.maxMoving = maxMoving;
         this.maxObjects = maxObjects;
         this.maxPerOwner = maxPerOwner;
         this.listener = Objects.requireNonNull(listener);
@@ -113,13 +119,17 @@ public final class ObjectEngine implements AutoCloseable {
                 && count <= maxPerOwner - size(owner) && count <= Long.MAX_VALUE - lastId;
     }
 
+    public boolean canSpawn(UUID owner, int count, ObjectSpec spec) {
+        return canSpawn(owner, count) && (spec.motion() == null || count <= maxMoving - moving.size());
+    }
+
     public boolean spawn(UUID owner, ObjectSpec spec, int count) {
         return spawn(owner, spec, count, new Variables());
     }
 
     /** All or nothing. Values are immutable snapshots, never references to a mutable cast context. */
     public boolean spawn(UUID owner, ObjectSpec spec, int count, Map<String, Double> values) {
-        if (!canSpawn(owner, count)) return false;
+        if (!canSpawn(owner, count, spec)) return false;
         return spawn(owner, spec, count, Variables.forObject(new Variables.Owner(), values));
     }
 
@@ -129,15 +139,30 @@ public final class ObjectEngine implements AutoCloseable {
     }
 
     public boolean spawn(UUID owner, ObjectSpec spec, int count, Variables variables, String skill, Vec3 center) {
-        if (!canSpawn(owner, count)) return false;
+        return spawn(owner, spec, count, variables, skill, center, null);
+    }
+
+    public boolean spawn(UUID owner, ObjectSpec spec, int count, Variables variables,
+                         String skill, Vec3 center, ProjectileWorld space) {
+        if (!canSpawn(owner, count, spec)) return false;
         if (spec.motion() != null && (center == null || skill == null)) return false;
         Objects.requireNonNull(spec);
         Objects.requireNonNull(variables);
+        // Resolve terrain before publishing any instance. One failed query cannot leave half a group.
+        Flight[] paths = null;
+        if (spec.motion() != null) {
+            paths = new Flight[count];
+            for (int i = 0; i < count; i++) {
+                paths[i] = new Flight(skill, spec.motion(), i, count, center, now, "guard".equals(spec.initial()));
+                if (space != null) paths[i].place(space, owner, center);
+            }
+            if (!canSpawn(owner, count, spec)) return false;
+        }
         var owned = byOwner.computeIfAbsent(owner, ignored -> new LinkedHashSet<>());
         for (int i = 0; i < count; i++) {
             var item = new Instance(++lastId, owner, spec, now, variables.forObject());
-            if (spec.motion() != null) {
-                item.flight = new Flight(skill, spec.motion(), i, count, center, now, "guard".equals(spec.initial()));
+            if (paths != null) {
+                item.flight = paths[i];
                 moving.put(item.id, item);
             }
             active.put(item.id, item);
@@ -167,6 +192,17 @@ public final class ObjectEngine implements AutoCloseable {
         if (closed || delivering || owned == null) return false;
         for (var item : owned) if (item.transition(group, verb, target) != null) return true;
         return false;
+    }
+
+    /** A mixed group can contain different ranges after reload. Reject partial launches. */
+    public double seekRange(UUID owner, String group, String verb, UUID target) {
+        double result = Double.POSITIVE_INFINITY;
+        var owned = byOwner.get(owner);
+        if (owned != null) for (var item : owned) {
+            if (item.flight != null && "seek".equals(item.transition(group, verb, target)))
+                result = Math.min(result, item.flight.spec.range());
+        }
+        return result;
     }
 
     /** Returns the number of actual changes. Missing verbs and repeating the current state are no-ops. */

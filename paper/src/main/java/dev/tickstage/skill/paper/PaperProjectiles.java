@@ -77,11 +77,22 @@ final class PaperProjectiles implements ProjectileWorld {
         return Optional.empty();
     }
 
-    @Override public boolean obstructed(UUID owner, Vec3 from, Vec3 to, double radius) {
+    @Override public double terrainFraction(UUID owner, Vec3 from, Vec3 to, double radius) {
         var caster = combat.living(owner);
-        if (caster == null) return true;
-        var bounds = new BoundingBox(from.x(), from.y(), from.z(), to.x(), to.y(), to.z()).expand(radius + EPSILON);
-        return terrain(caster.getWorld(), bounds, from, to, radius) <= 1;
+        if (caster == null) return 0;
+        // Long spawn rays are split like projectile sweeps to avoid scanning an entire diagonal box.
+        Vec3 delta = to.subtract(from);
+        int parts = Math.max(1, (int) Math.ceil(delta.length() / SEGMENT_LENGTH));
+        Vec3 start = from;
+        for (int i = 1; i <= parts; i++) {
+            Vec3 end = i == parts ? to : from.add(delta.multiply((double) i / parts));
+            var bounds = new BoundingBox(start.x(), start.y(), start.z(), end.x(), end.y(), end.z())
+                    .expand(radius + EPSILON);
+            double fraction = terrain(caster.getWorld(), bounds, start, end, radius);
+            if (fraction <= 1) return (i - 1 + fraction) / parts;
+            start = end;
+        }
+        return Double.POSITIVE_INFINITY;
     }
 
     private Collision segment(LivingEntity caster, Vec3 from, Vec3 to, double radius, Set<UUID> excluded) {

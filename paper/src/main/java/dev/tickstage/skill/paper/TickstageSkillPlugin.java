@@ -131,7 +131,8 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
                 getConfig().getInt("limits.zones", CombatLimits.DEFAULT.zones()),
                 getConfig().getInt("limits.objects", CombatLimits.DEFAULT.objects()),
                 getConfig().getInt("limits.objects-per-owner", CombatLimits.DEFAULT.objectsPerOwner()),
-                getConfig().getInt("limits.object-work-per-tick", CombatLimits.DEFAULT.objectWorkPerTick()));
+                getConfig().getInt("limits.object-work-per-tick", CombatLimits.DEFAULT.objectWorkPerTick()),
+                getConfig().getInt("limits.moving-objects", CombatLimits.DEFAULT.movingObjects()));
         effects = new PaperEffects(getServer(), getConfig().getInt("limits.particles-per-viewer", 256),
                 getConfig().getInt("limits.particles-total", 8192));
         getServer().getPluginManager().registerEvents(effects.audience(), this);

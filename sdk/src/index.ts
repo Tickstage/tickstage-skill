@@ -12,7 +12,9 @@ import type {
 
 export { and, balance, compare, not, or, param, stacks, type Comparison, type Condition, type Formula } from "./condition.ts";
 export { createExtensionFactory, extension } from "./extension.ts";
-export { add, command, set, spawn } from "./objects.ts";
+export { add, command, set, spawn, type FlightState } from "./objects.ts";
+export { objectGroup, type GroupSkill, type ObjectGroupSpec } from "./group.ts";
+export { mechanismCatalog, type Mechanism, type Parameter } from "./catalog.ts";
 export { call, use } from "./fragment.ts";
 export * from "./combo.ts";
 export * from "./definitions.ts";

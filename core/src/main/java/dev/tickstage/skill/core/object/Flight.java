@@ -4,6 +4,8 @@ import dev.tickstage.skill.core.CombatWorld;
 import dev.tickstage.skill.core.object.movement.FlightPath;
 import dev.tickstage.skill.core.object.movement.MotionSpec;
 import dev.tickstage.skill.core.projectile.Vec3;
+import dev.tickstage.skill.core.projectile.ProjectileWorld;
+import dev.tickstage.skill.core.projectile.Aim;
 import java.util.Set;
 import java.util.UUID;
 
@@ -26,6 +28,20 @@ final class Flight {
         this.delay = slot * spec.stagger();
         this.changed = now;
         this.path = new FlightPath(spec, slot, count, center);
+    }
+
+    // The collision box includes its boundary. Stop just short so the next sweep can move away.
+    private static Vec3 clip(Vec3 from, Vec3 to, double fraction) {
+        Vec3 step = to.subtract(from);
+        double length = step.length();
+        if (fraction <= 0 || length == 0) return from;
+        return from.add(step.multiply(Math.max(0, fraction - 1e-5 / length)));
+    }
+
+    void place(ProjectileWorld space, UUID owner, Vec3 center) {
+        Vec3 slot = path.position();
+        double fraction = space.terrainFraction(owner, center, slot, spec.collision());
+        if (fraction <= 1) path.commit(clip(center, slot, fraction));
     }
 
     void enter(long now, UUID target) {
@@ -55,7 +71,9 @@ final class Flight {
             }
         }
         Vec3 from = path.position();
-        Vec3 to = path.next(mode, center, goal, age, phase);
+        Vec3 to = mode.equals("formation")
+                ? path.next(mode, center, goal, age, phase, space.aim(owner).map(Aim::direction).orElse(new Vec3(0, 0, 1)))
+                : path.next(mode, center, goal, age, phase);
         Outcome result = Outcome.MOVED;
         if (mode.equals("seek")) {
             var hit = space.trace(owner, from, to, spec.collision(), Set.of()).orElse(null);
@@ -65,10 +83,28 @@ final class Flight {
                 result = victim == null ? Outcome.BLOCKED : Outcome.HIT;
                 if (victim == null) to = from;
             }
-        } else if (mode.equals("return") && space.obstructed(owner, from, to, spec.collision())) {
-            return ++obstructed >= 20 ? Outcome.STUCK : Outcome.MOVED;
+        } else if (!from.equals(to)) {
+            double wall = space.terrainFraction(owner, from, to, spec.collision());
+            if (wall <= 1) {
+                // Terrain can change after spawn. Re-anchor a covered object without emitting
+                // a trail or attacking across the intervening wall. Never warp on an ordinary hit.
+                if (wall == 0 && !from.equals(center)
+                        && !space.obstructed(owner, center, center, spec.collision())) {
+                    path.commit(center);
+                    obstructed = 0;
+                    return Outcome.MOVED;
+                }
+                to = clip(from, to, wall);
+                if (mode.equals("return")) {
+                    // A blocked slot still counts as home on the owner's side of the wall.
+                    // Do not mistake a wall between a returning object and its owner for arrival.
+                    if (to.subtract(center).length() <= Math.hypot(spec.radius(), spec.height()) + 1e-5
+                            && !space.obstructed(owner, center, to, spec.collision())) {
+                        result = Outcome.ARRIVED;
+                    } else if (++obstructed >= 20) return Outcome.STUCK;
+                }
+            } else obstructed = 0;
         }
-        obstructed = 0;
         path.commit(to);
         if (!from.equals(to)) {
             try { space.trail(owner, from, to); }

@@ -106,6 +106,38 @@ class ObjectCastTest {
         }
     }
 
+    @Test void broaderCommandCannotChargeForAnOutOfRangeLaunch() {
+        try (var sim = world()) {
+            var a = sim.spawn("blue", 100, 0, 0, 0);
+            var b = sim.spawn("red", 100, 10, 0, 0);
+            var engine = sim.engine();
+            var moving = compile(SUMMON.replace("initial: hover, verbs: {recall: returning}",
+                    "initial: orbit, verbs: {attack: seek}, motion: {radius: 2, height: 1, spin: 2, speed: 1, range: 5, collision: 0.1, damage: 1, stagger: 1}"));
+            var attack = compile(RECALL.replace("target: self", "target: {range: 16}").replace("verb: recall", "verb: attack"));
+            assertEquals(ACCEPTED, engine.cast(a, null, moving));
+            assertEquals(INVALID_TARGET, engine.cast(a, b, attack));
+            assertEquals(18, engine.balance(a, "mana"));
+            assertTrue(engine.objects(a, "swords").stream().allMatch(o -> o.state().equals("orbit")));
+            sim.move(b, 4, 0, 0);
+            assertEquals(ACCEPTED, engine.cast(a, b, attack));
+        }
+    }
+
+    @Test void movingBudgetRejectsBeforePaymentAndLeavesPlainObjectsAvailable() {
+        try (var sim = new SkillSimulation(Map.of("mana", new ResourceDefinition(20, 20, 0)),
+                new CombatLimits(10, 10, 10, 30, 30, 100, 11))) {
+            var actor = sim.spawn("team", 100, 0, 0, 0);
+            var engine = sim.engine();
+            var moving = compile(SUMMON.replace("initial: hover, verbs: {recall: returning}",
+                    "initial: orbit, verbs: {}, motion: {radius: 2, height: 1, spin: 2, speed: 1, range: 12, collision: 0.1, damage: 1, stagger: 1}"));
+            assertEquals(CAPACITY, engine.cast(actor, null, moving));
+            assertEquals(20, engine.balance(actor, "mana"));
+            assertEquals(0, engine.activeObjects());
+            assertEquals(ACCEPTED, engine.cast(actor, null, compile(SUMMON)));
+            assertEquals(12, engine.activeObjects());
+        }
+    }
+
     @Test void noLateOrUnboundedGroupOperations() {
         assertThrows(IllegalArgumentException.class, () -> compile(SUMMON.replace("count: 12", "count: 65")));
         assertThrows(IllegalArgumentException.class, () -> compile(SUMMON.replace("var.cast", "var.object")));

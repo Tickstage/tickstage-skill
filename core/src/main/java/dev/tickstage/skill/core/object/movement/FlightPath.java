@@ -20,11 +20,15 @@ public final class FlightPath {
     public Vec3 position() { return position; }
 
     public Vec3 next(String state, Vec3 center, Vec3 target, long age, long stateAge) {
+        return next(state, center, target, age, stateAge, FORWARD);
+    }
+
+    public Vec3 next(String state, Vec3 center, Vec3 target, long age, long stateAge, Vec3 forward) {
         if (age < 0 || stateAge < 1) throw new IllegalArgumentException("Invalid flight age");
         return switch (state) {
             case "orbit" -> ObjectMotion.recall(position, anchor(center, age), spec.speed());
             case "formation" -> ObjectMotion.recall(position,
-                    ObjectMotion.formation(center, FORWARD, slot, count,
+                    ObjectMotion.formation(center, forward, slot, count,
                             2 * spec.radius() / Math.max(1, count - 1), spec.height()), spec.speed());
             case "seek" -> ObjectMotion.seek(position, velocity, target, spec.speed(),
                     stateAge == 1 || target.subtract(position).length() <= 2 * spec.speed() ? 180 : 45);

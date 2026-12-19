@@ -58,6 +58,10 @@ public final class ApiOnly {
                     claim(pending, new Key("owner namespace", namespace), api, skill.id());
                 }
                 for (var action : skill.release()) {
+                    if (action instanceof Action.Zone zone && zone.spec().key() != null)
+                        claim(pending, new Key("zone key", zone.spec().key()), api, skill.id());
+                    if (action instanceof Action.EndZone end)
+                        claim(pending, new Key("zone key", end.key()), api, skill.id());
                     if (action instanceof Action.Spawn spawn)
                         claim(pending, new Key("object group", spawn.spec().group()), api, skill.id());
                     if (action instanceof Action.Command command)

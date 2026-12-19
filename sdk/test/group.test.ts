@@ -1,0 +1,86 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  add, command, compilePack, mechanismCatalog, objectGroup, serialize, set, spawn,
+  type ObjectSpawn,
+} from "../src/index.ts";
+import { summonSwords } from "../examples/swords.ts";
+
+const group = objectGroup({
+  id: "demo:orbs", verbs: { launch: "seek", arm: "guard", back: "return" },
+  motion: { speed: 1, range: 11 }, count: 4, lifetime: "8s",
+});
+
+test("objectGroup binds one stable namespace, infers target and protects activation order", () => {
+  const summon = group.summon({ id: "summon", before: [set("var.cast.x", 1)], after: [add("var.owner.n", 1)] });
+  const launch = group.command("launch", { id: "fire" });
+  const arm = group.command("arm", { id: "watch" });
+  const back = group.command("back", { id: "return" });
+  const pack = compilePack({ skills: [summon, launch, arm, back] });
+  assert.equal(Object.keys(pack).length, 4);
+  const file = JSON.parse(pack["skills/demo~summon.yml"]);
+  assert.equal(file.cooldown, "8s");
+  assert.equal(file.release[1].spawn.motion.speed, 1);
+  assert.equal(file.release[1].spawn.motion.collision, 0.2);
+  assert.equal(file.release[1].spawn.group, "demo:orbs");
+  assert.deepEqual(file.release.map(Object.keys), [["set"], ["spawn"], ["add"]]);
+  assert.deepEqual(launch.target, { type: "enemy", range: 11 });
+  assert.deepEqual(launch.release, [{ command: { group: group.group, verb: "launch" } }]);
+  assert.equal(arm.target, "self");
+  assert.equal(back.target, "self");
+  assert.equal(group.summon({ id: "reuse", cooldown: "3t" }).cooldown, "3t");
+  assert.equal(summonSwords.cooldown, "10s");
+});
+
+test("commands and order are checked by TypeScript and at runtime", () => {
+  // @ts-expect-error unknown verb is not in this group's command set
+  assert.throws(() => group.command("fire", { id: "bad" }), /Unknown group command/);
+  // @ts-expect-error no command before a spawn
+  assert.throws(() => group.summon({ id: "bad", before: [command({ group: group.group, verb: "arm" })] }), /Only set/);
+  // @ts-expect-error two commands cannot be combined
+  assert.throws(() => group.command("arm", { id: "bad", after: [command({ group: group.group, verb: "back" })] }), /Only one/);
+  // @ts-expect-error groups require a namespace
+  assert.throws(() => objectGroup({ id: "orbs", verbs: {} }), /namespace/);
+  // @ts-expect-error untyped data must not silently turn a missing mapping into an empty one
+  assert.throws(() => objectGroup({ id: "demo:orbs" }), /mapping/);
+  // @ts-expect-error unknown option typo must not silently use defaults
+  assert.throws(() => objectGroup({ id: "demo:orbs", verbs: {}, counnt: 3 }), /Unknown field/);
+  assert.throws(() => group.summon({ id: "different:skill" }), /unqualified/);
+  assert.throws(() => objectGroup({ id: "demo:orbs", verbs: {}, motion: { speed: 0 } }), /speed/);
+  assert.throws(() => objectGroup({ id: "demo:orbs", verbs: {}, count: 65 }), /count/);
+});
+
+test("group captures options, including guard mode and command mapping", () => {
+  const verbs: { fire: "seek" | "formation" } = { fire: "seek" };
+  const motion = { range: 16 };
+  const stable = objectGroup({ id: "kit:probes", initial: "guard", verbs, motion });
+  verbs.fire = "formation";
+  motion.range = 2;
+  assert.deepEqual(stable.command("fire", { id: "shoot" }).target, { type: "enemy", range: 16 });
+  const skill = JSON.parse(serialize(stable.summon({ id: "guard" })));
+  assert.equal(skill.release[0].spawn.initial, "guard");
+  assert.equal(skill.release[0].spawn.verbs.fire, "seek");
+});
+
+test("catalog data round trips as JSON and every example is valid SDK input", () => {
+  assert.deepEqual(JSON.parse(JSON.stringify(mechanismCatalog)), mechanismCatalog);
+  for (const [key, action] of Object.entries(mechanismCatalog.actions)) {
+    assert.ok(Object.hasOwn(action.example, key), key);
+    assert.ok(Object.keys(action.fields).length, key);
+    assert.ok(action.restrictions.length, key);
+    assert.doesNotThrow(() => serialize({
+      id: "demo", fragments: { strike: [{ damage: 2 }] }, release: [action.example],
+    }), key);
+  }
+  const entry = mechanismCatalog.actions.spawn;
+  const sample = (entry.example as { spawn: ObjectSpawn }).spawn;
+  for (const [path, field] of Object.entries(entry.fields)) {
+    if (!path.startsWith("motion.")) continue;
+    const key = path.slice(7);
+    const check = (value: number) => spawn({ ...sample, motion: { ...sample.motion!, [key]: value } });
+    assert.doesNotThrow(() => check(field.min!));
+    assert.doesNotThrow(() => check(field.max!));
+    assert.throws(() => check(field.min! - 1));
+    assert.throws(() => check(field.max! + 1));
+  }
+});

@@ -116,6 +116,7 @@ class ObjectFlightTest {
     }
 
     @Test void formationUsesEverySlotAndFollowsTheCaster() {
+        sim.face(owner, 0, 0, 1);
         command("line");
         sim.advance(12);
         sim.move(owner, 1, 2, 3);

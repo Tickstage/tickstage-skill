@@ -1,0 +1,139 @@
+#!/usr/bin/env node
+// Offline CLI for trusted, local TypeScript projects. No shell or network dependency.
+import {cpSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync} from 'node:fs';
+import {dirname, join, resolve} from 'node:path';
+import {fileURLToPath, pathToFileURL} from 'node:url';
+import {spawnSync} from 'node:child_process';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const root = dirname(here);
+const sdkDir = join(root, 'sdk/dist');
+const jar = join(root, 'preview/target/skill-preview.jar');
+const checker = existsSync(join(root, 'skill-check.jar')) ? join(root, 'skill-check.jar') : join(root, 'compiler/target/skill-check.jar');
+const [op, ...args] = process.argv.slice(2);
+let phase = 'arguments';
+
+function run(program, argv) {
+  let result = spawnSync(program, argv, {encoding:'utf8', timeout:60000, maxBuffer:32*1024*1024});
+  if (result.error) throw result.error;
+  if (result.signal) throw Error(program + ' terminated: ' + result.signal);
+  return result;
+}
+
+function typecheck(entry) {
+  const ts = importTS;
+  const program = ts.createProgram([entry], {noEmit:true, strict:true, skipLibCheck:true, types:[],
+    exactOptionalPropertyTypes:true, erasableSyntaxOnly:true, verbatimModuleSyntax:true,
+    target:ts.ScriptTarget.ES2023, module:ts.ModuleKind.NodeNext, moduleResolution:ts.ModuleResolutionKind.NodeNext});
+  return ts.getPreEmitDiagnostics(program).map(d => {
+    const p = d.file?.getLineAndCharacterOfPosition(d.start ?? 0);
+    return {file:d.file?.fileName,line:p && p.line+1,column:p && p.character+1,code:'TS'+d.code,
+      message:ts.flattenDiagnosticMessageText(d.messageText,'\n')};
+  });
+}
+
+function ensureNew(path) {
+  if (existsSync(path)) throw Error('Output already exists: ' + path);
+}
+
+function scenario(pack, file) {
+  phase = 'scenario';
+  const r = run('java',['-jar',jar,'--pack',pack,'--scenario',file]);
+  let report;
+  try { report = JSON.parse(r.stdout); }
+  catch { throw Error(r.stderr || r.stdout || 'Missing scenario report'); }
+  return { ...report, phase, ok:r.status === 0 && report.ok === true };
+}
+
+let importTS;
+async function main() {
+  if (!op || op === 'help') return {ok:true,commands:['init NEW_DIR','mechanisms [NAME]',
+    'check PROJECT','build PROJECT NEW_PACK','verify PROJECT NEW_PACK','scenario PACK FILE.json','preview PACK SKILL NEW.html']};
+  if (op === 'preview' && args.length === 3) {
+    phase='preview';
+    const output=resolve(args[2]);
+    ensureNew(output);
+    const result=run('java',['-jar',jar,'--pack',resolve(args[0]),'--skill',args[1],'--format','html']);
+    if (result.status!==0) throw Error(result.stderr || 'Preview failed');
+    writeFileSync(output,result.stdout,{flag:'wx'});
+    return {ok:true,phase,output};
+  }
+  if (op === 'scenario' && args.length === 2) return scenario(...args.map(x=>resolve(x)));
+  if (op === 'mechanisms' && args.length <= 1) {
+    phase = 'catalog';
+    const {mechanismCatalog:cat} = await import(pathToFileURL(join(sdkDir,'index.js')));
+    const name=args[0];
+    if (name && !Object.hasOwn(cat.actions,name)) throw Error('Unknown action: '+name);
+    return {ok:true,version:cat.version,...(name?{name,...cat.actions[name]}:{actions:cat.actions})};
+  }
+  if (op === 'init' && args.length === 1) {
+    phase = 'init';
+    const dir = resolve(args[0]);
+    mkdirSync(dir);
+    cpSync(sdkDir,join(dir,'sdk'),{recursive:true,filter:f=>f===sdkDir || /\.(js|d\.ts)$/.test(f)});
+    writeFileSync(join(dir,'package.json'),'{"type":"module","private":true}\n');
+    for (const f of ['skill.mts','scenario.json']) cpSync(join(here,f),join(dir,f));
+    return {ok:true,project:dir,entry:join(dir,'skill.mts')};
+  }
+  // Invoked only by our parent process so a user's console.log cannot corrupt the JSON response.
+  if (op === '_emit' && args.length === 2 && process.env.TICKSTAGE_EMIT === '1') {
+    const {compilePack}=await import(pathToFileURL(join(sdkDir,'index.js')));
+    const source = await import(pathToFileURL(args[0]));
+    const files = compilePack(source.default);
+    for (const [path,contents] of Object.entries(files)) {
+      const file = join(args[1],path);
+      mkdirSync(dirname(file),{recursive:true});
+      writeFileSync(file,contents,{flag:'wx'});
+    }
+    return {ok:true};
+  }
+  if (!['check','build','verify'].includes(op) || args.length !== (op==='check'?1:2)) throw Error('Run node agent/agent.mjs help');
+  const project=resolve(args[0]), entry=join(project,'skill.mts');
+  const output=args[1] && resolve(args[1]);
+  if (output) ensureNew(output);
+  phase='typescript';
+  importTS=(await import(pathToFileURL(join(root,'sdk/node_modules/typescript/lib/typescript.js')))).default;
+  const diagnostics=typecheck(entry);
+  if (diagnostics.length) return {ok:false,phase,diagnostics};
+  const tmp=mkdtempSync(join(output?dirname(output):project,'.skill-'));
+  const pack=join(tmp,'pack');
+  try {
+    phase='sdk';
+    const worker=spawnSync(process.execPath,[fileURLToPath(import.meta.url),'_emit',entry,pack],
+      {encoding:'utf8',timeout:30000,env:{...process.env,TICKSTAGE_EMIT:'1'}});
+    if (worker.error) throw worker.error;
+    if (worker.status!==0) return {ok:false,phase,diagnostics:[{message:worker.stderr || worker.stdout || 'Skill module aborted'}]};
+    phase='compiler';
+    const result=run('java',['-jar',checker,'--pack',pack]);
+    if (result.status!==0) {
+      const lines=(result.stderr || result.stdout).replaceAll(pack+'/','').trim().split('\n');
+      return {ok:false,phase,diagnostics:lines.map(message=>{
+        const m=message.match(/^(.+?\.yml):(\d+):(\d+) (.*)$/);
+        return m ? {file:m[1],line:+m[2],column:+m[3],message:m[4]} : {message};
+      })};
+    }
+    let report;
+    if (op==='verify') {
+      report=scenario(pack,join(project,'scenario.json'));
+      if (!report.ok) return report;
+    }
+    if (output) {
+      phase='export';
+      ensureNew(output);
+      renameSync(pack,output);
+    }
+    return {ok:true,phase:output?'export':'compiler',output,report};
+  } finally { rmSync(tmp,{recursive:true,force:true}); }
+}
+
+try {
+  const result=await main();
+  if (!result.ok) process.exitCode=1;
+  process.stdout.write(JSON.stringify(result)+'\n');
+} catch (error) {
+  const worker=op==='_emit';
+  const message=worker ? error.stack : error.message;
+  if (worker) process.stderr.write(message+'\n');
+  else process.stdout.write(JSON.stringify({ok:false,phase,diagnostics:[{message}]})+'\n');
+  process.exitCode=2;
+}

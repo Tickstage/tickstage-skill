@@ -866,3 +866,37 @@ test("the Studio kit pins one archive, embeds two independent 3D replays and ref
   assert.notEqual(generate(stale).status, 0);
   assert.ok(!existsSync(stale));
 });
+
+test("high-level objectGroup generates a standalone pack accepted by the Java checker", t => {
+  const base = mkdtempSync(join(tmpdir(), "object-group-"));
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const root = join(base, "orbs");
+  const script = fileURLToPath(new URL("../examples/orbs-pack.ts", import.meta.url));
+  const generated = spawnSync(process.execPath, [script, root], { encoding: "utf8" });
+  assert.equal(generated.status, 0, generated.stderr);
+  const check = spawnSync("java", ["-jar", jar, "--pack", root], { encoding: "utf8" });
+  assert.equal(check.status, 0, check.stderr);
+  assert.match(check.stdout, /OK pack 4 /);
+  assert.match(check.stdout, /OK bindings 4 /);
+});
+
+test("every mechanism discovery example compiles with its dependencies in Java", async t => {
+  const { compilePack, mechanismCatalog } = await import("../src/index.ts");
+  const root = mkdtempSync(join(tmpdir(), "mechanisms-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const files = compilePack({
+    skills: Object.entries(mechanismCatalog.actions).map(([key, { example }]): Skill => ({
+      id: "demo:" + key.toLowerCase(), release: [example],
+      ...(key === "dash" ? { target: "aim" } : {}),
+      ...(key === "call" ? { fragments: { strike: [damage(2)] } } : {}),
+    })),
+    fragments: [{ id: "demo:strike", effects: [damage(2)] }],
+    statuses: [{ id: "chill", duration: "2s" }],
+    resources: { mana: { max: 100 } },
+  });
+  for (const dir of ["skills", "fragments", "statuses"]) mkdirSync(join(root, dir));
+  for (const [name, text] of Object.entries(files)) writeFileSync(join(root, name), text);
+  const check = spawnSync("java", ["-jar", jar, "--pack", root], { encoding: "utf8" });
+  assert.equal(check.status, 0, check.stderr);
+  assert.match(check.stdout, /OK pack 25 /);
+});

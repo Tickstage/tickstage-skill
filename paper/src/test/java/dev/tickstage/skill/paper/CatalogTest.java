@@ -48,6 +48,23 @@ class CatalogTest {
         assertNotSame(old.skills().get("bolt"), loader.load().skills().get("bolt"));
     }
 
+    @Test void apiOnlyZonesCannotBeReplacedOrExpiredEvenAfterReload(@TempDir Path root) throws IOException {
+        Files.writeString(root.resolve("bindings.yml"), "[]");
+        var folder = Files.createDirectory(root.resolve("skills"));
+        String zone = "target: self\nrelease: [{zone: {key: arena, at: caster, shape: cylinder, radius: 4, "
+                + "height: 3, limit: 4, duration: 4s, interval: 1s, onExpire: [{damage: 2}]}}]";
+        var boss = Files.writeString(folder.resolve("boss.yml"), "id: boss:field\n" + zone);
+        var loader = new SkillCatalog.Loader(folder, Map.of(), Set.of(), Set.of(), null, Set.of("boss:field"));
+        assertEquals(1, loader.load().skills().size());
+        var user = Files.writeString(folder.resolve("user.yml"), "id: player:replace\n" + zone);
+        assertTrue(assertThrows(IllegalArgumentException.class, loader::load).getMessage().contains("zone key"));
+        Files.writeString(boss, "id: boss:field\nrelease: [{damage: 2}]");
+        Files.writeString(user, "id: player:end\ntarget: self\nrelease: [{endZone: {key: arena, expire: true}}]");
+        assertTrue(assertThrows(IllegalArgumentException.class, loader::load).getMessage().contains("zone key"));
+        Files.writeString(user, "id: player:field\n" + zone.replace("arena", "other"));
+        assertEquals(2, loader.load().skills().size());
+    }
+
     @Test void oldCommandsAndOwnerDataCannotCrossAccessDomainsAfterReload(@TempDir Path root) throws IOException {
         var folder = Files.createDirectory(root.resolve("skills"));
         Files.writeString(root.resolve("bindings.yml"), "[]");

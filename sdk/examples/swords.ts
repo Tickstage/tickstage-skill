@@ -4,7 +4,7 @@ import { add, command, damage, defineSkill, pull, set, spawn, zone } from "../sr
 const group = "blades:swords";
 
 export const summonSwords = defineSkill({
-  id: "blades:summon_swords", name: "十二剑 · 起势", target: "self",
+  id: "blades:summon_swords", name: "十二剑 · 起势", target: "self", cooldown: "10s",
   release: [
     set("var.cast.power", "skill.level * 2"),
     spawn({

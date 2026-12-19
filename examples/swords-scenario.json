@@ -1,0 +1,26 @@
+{
+  "ticks": 200,
+  "actors": [
+    {"id":"hero","team":"blue","health":100,"at":[0,0,0]},
+    {"id":"dummy","team":"red","health":100,"at":[12,0,0],"hitbox":[0.6,1.8]}
+  ],
+  "steps": [
+    {"tick":0,"cast":{"actor":"hero","skill":"blades:summon_swords"}},
+    {"tick":0,"assert":{"actor":"hero","group":"blades:swords","objects":12,"state":"orbit"}},
+    {"tick":10,"move":{"actor":"hero","to":[1,0,0]}},
+    {"tick":20,"cast":{"actor":"hero","skill":"blades:line_swords"}},
+    {"tick":25,"assert":{"actor":"hero","group":"blades:swords","objects":12,"state":"formation"}},
+    {"tick":30,"cast":{"actor":"hero","skill":"blades:attack_swords","target":"dummy"}},
+    {"tick":40,"move":{"actor":"dummy","to":[12,0,1]}},
+    {"tick":95,"assert":{"actor":"hero","group":"blades:swords","objects":12,"state":"orbit","hits":12}},
+    {"tick":95,"assert":{"actor":"dummy","health":52}},
+    {"tick":96,"cast":{"actor":"hero","skill":"blades:attack_swords","target":"dummy"}},
+    {"tick":102,"cast":{"actor":"hero","skill":"blades:recall_swords"}},
+    {"tick":125,"assert":{"actor":"hero","group":"blades:swords","state":"orbit","hits":12}},
+    {"tick":128,"obstacle":{"min":[6,-2,-5],"max":[6.4,4,5]}},
+    {"tick":132,"cast":{"actor":"hero","skill":"blades:attack_swords","target":"dummy"}},
+    {"tick":190,"assert":{"actor":"hero","group":"blades:swords","objects":12,"state":"orbit","hits":12}},
+    {"tick":200,"assert":{"actor":"hero","group":"blades:swords","objects":0}},
+    {"tick":200,"assert":{"actor":"dummy","health":52}}
+  ]
+}

@@ -41,7 +41,15 @@ cp compiler/target/skill-check.jar "$root/examples/ExternalSkills.java" "$root/R
 # 保留 SDK 的默认预览器相对路径，解压后可直接用 node sdk/examples/preview.ts 回放。
 cp preview/target/skill-preview.jar "$tools/preview/target/"
 mkdir "$tools/sdk"
-cp -R sdk/src sdk/examples "$tools/sdk/"
+cp -R sdk/src sdk/examples sdk/dist "$tools/sdk/"
+cp -R "$root/agent" "$tools/agent"
+cp "$root/examples/swords-scenario.json" "$tools/agent/"
+cp "$root/preview/SCENARIOS.md" "$tools/"
+# Node 24 executes the project source directly. Include the checker and standard library for offline typing.
+ts="$tools/sdk/node_modules/typescript"
+mkdir -p "$ts/lib"
+cp sdk/node_modules/typescript/{LICENSE.txt,ThirdPartyNoticeText.txt,package.json} "$ts/"
+cp sdk/node_modules/typescript/lib/{typescript.js,lib*.d.ts} "$ts/lib/"
 # 编辑示例直接运行源码，供外部项目安装的编译版另装入 tgz。
 echo '{"type":"module","private":true}' > "$tools/sdk/package.json"
 (cd sdk && npm pack --ignore-scripts --silent --pack-destination "$tools")
@@ -113,6 +121,8 @@ mkdir "$stage/check-tools"
 (
   cd "$stage/check-tools"
   jar -xf "$out/TickstageSkill-Tools.zip"
+  node agent/check.mjs
+  node agent/agent.mjs scenario "$stage/check-Swords/plugins/TickstageSkill" agent/swords-scenario.json > swords-report.json || { head -c 2000 swords-report.json; exit 1; }
   node sdk/examples/preview.ts replay.html
   test -s replay.html
   # 以普通下游项目身份安装本地包，检查导出入口和编译后相对导入。
