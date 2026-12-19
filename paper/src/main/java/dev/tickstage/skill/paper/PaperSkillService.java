@@ -42,20 +42,38 @@ final class PaperSkillService implements TickstageSkillApi {
 
     @Override
     public Result cast(UUID caster, UUID target, String skillId, int level) {
+        return castInternal(caster, target, skillId, level, null);
+    }
+
+    @Override
+    public Result cast(UUID caster, UUID target, String skillId, int level, BooleanSupplier permit) {
+        return castInternal(caster, target, skillId, level, Objects.requireNonNull(permit));
+    }
+
+    private Result castInternal(UUID caster, UUID target, String skillId, int level, BooleanSupplier permit) {
         checkThread();
         if (engine == null) return Result.CLOSED;
         Skill skill = skillId == null ? null : catalog.get().get(skillId);
         if (skill == null) return Result.UNKNOWN_SKILL;
-        return translate(metrics.cast(caster, target, skill, level));
+        return translate(metrics.cast(caster, target, skill, level, permit));
     }
 
     @Override
     public Result castAt(UUID caster, GroundPoint point, String skillId, int level) {
+        return castInternal(caster, point, skillId, level, null);
+    }
+
+    @Override
+    public Result castAt(UUID caster, GroundPoint point, String skillId, int level, BooleanSupplier permit) {
+        return castInternal(caster, point, skillId, level, Objects.requireNonNull(permit));
+    }
+
+    private Result castInternal(UUID caster, GroundPoint point, String skillId, int level, BooleanSupplier permit) {
         checkThread();
         if (engine == null) return Result.CLOSED;
         Skill skill = skillId == null ? null : catalog.get().get(skillId);
         if (skill == null) return Result.UNKNOWN_SKILL;
-        return translate(metrics.castAt(caster, point, skill, level));
+        return translate(metrics.castAt(caster, point, skill, level, permit));
     }
 
     @Override
@@ -103,6 +121,12 @@ final class PaperSkillService implements TickstageSkillApi {
     public boolean interrupt(UUID caster) {
         checkOpen();
         return engine.interrupt(Objects.requireNonNull(caster));
+    }
+
+    @Override
+    public boolean cancel(UUID caster) {
+        checkOpen();
+        return engine.cancel(Objects.requireNonNull(caster));
     }
 
     @Override

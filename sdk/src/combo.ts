@@ -18,6 +18,10 @@ export function defineCombo(combo: Combo): Combo {
   return combo;
 }
 
+const bindingFields = new Set<string>([
+  "trigger", "material", "skill", "combo", "action", "cancel", "buffer",
+] satisfies (keyof InputBinding)[]);
+
 export function defineBindings(bindings: readonly InputBinding[]): readonly InputBinding[] {
   if (bindings.length > 256) throw new RangeError("Expected at most 256 input bindings");
   const seen = new Set<string>();
@@ -39,8 +43,10 @@ export function defineBindings(bindings: readonly InputBinding[]): readonly Inpu
       if (typeof binding.buffer !== "string") throw new RangeError("Expected a buffer duration");
       checkDuration(binding.buffer, 10);
     }
-    if (Object.hasOwn(binding, "class")) identifier(binding.class!);
-    const key = [binding.trigger, binding.material.toUpperCase(), binding.class].join(" ");
+    for (const field of Object.keys(binding)) {
+      if (!bindingFields.has(field)) throw new RangeError("Unknown binding field " + field);
+    }
+    const key = [binding.trigger, binding.material.toUpperCase()].join(" ");
     if (seen.has(key)) throw new RangeError("Duplicate binding " + key);
     seen.add(key);
   }

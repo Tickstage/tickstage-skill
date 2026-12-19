@@ -3,6 +3,7 @@ package dev.tickstage.skill.paper.api;
 import dev.tickstage.skill.core.geometry.GroundPoint;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 
 /**
  * Server-side service for trusted plugins. Obtain with
@@ -38,14 +39,23 @@ public interface TickstageSkillApi {
     Result cast(UUID caster, UUID target, String skillId, int level);
 
     /**
+     * Check the caller's authorization on admission and at each preparation boundary up to payment.
+     * The non-null permit must be synchronous, read-only and non-blocking on the server thread.
+     * False or a runtime exception denies activation without payment or cooldown. A previously
+     * accepted windup can therefore end without release. Released effects never recheck the permit.
+     */
+    Result cast(UUID caster, UUID target, String skillId, int level, BooleanSupplier permit);
+
+    /**
      * Supply a ground surface for a point skill, for example from a boss controller.
      * The caster need not face the point. Same-world, loaded terrain, reach, line of sight
      * and the upper collision surface are checked both at admission and before payment.
      * Null, inaccessible points and non-point skills return INVALID_TARGET.
      */
-    default Result castAt(UUID caster, GroundPoint point, String skillId, int level) {
-        return Result.INVALID_TARGET;
-    }
+    Result castAt(UUID caster, GroundPoint point, String skillId, int level);
+
+    /** Explicit point with the same authorization checks as the guarded cast overload. */
+    Result castAt(UUID caster, GroundPoint point, String skillId, int level, BooleanSupplier permit);
 
     default Result castAt(UUID caster, GroundPoint point, String skillId) {
         return castAt(caster, point, skillId, 1);
@@ -66,6 +76,12 @@ public interface TickstageSkillApi {
 
     /** True if an interruptible cast was stopped. */
     boolean interrupt(UUID caster);
+
+    /**
+     * Force-stop the active cast, including uninterruptible preparation or pending timeline steps.
+     * Returns false if idle. No refund or cooldown reset. Independent effects already spawned persist.
+     */
+    boolean cancel(UUID caster);
 
     /** Named zones are scoped to their caster and survive a catalog reload until ended. */
     boolean hasZone(UUID actor, String key);

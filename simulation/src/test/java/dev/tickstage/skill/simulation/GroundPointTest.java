@@ -105,6 +105,43 @@ class GroundPointTest {
         assertEquals(COOLDOWN, engine.castAt(actor, point, spell, 1));
     }
 
+    @Test void aRevokedGroundCastCannotPayOnEitherManualOrAutomaticRelease() {
+        var point = sim.pickGround(actor, 10).orElseThrow();
+        var spell = new Skill("charged", "charged", 10,
+                new Skill.Preparation(0, true, new Charge(1, 4, 2), sign), 10,
+                List.of(area), Map.of("mana", 10d), Skill.Target.POINT, 2, 3);
+        for (boolean manual : List.of(true, false)) {
+            long started = engine.currentTick();
+            assertEquals(ACCEPTED, engine.castAtChecked(actor, point, spell, 2,
+                    () -> engine.currentTick() == started));
+            sim.advance(1);
+            if (manual) assertEquals(NOT_AUTHORIZED, engine.release(actor));
+            sim.advance(4);
+            assertEquals(40, engine.balance(actor, "mana"));
+            assertEquals(0, engine.cooldownRemaining(actor, spell.id()));
+            assertEquals(0, engine.recoveryRemaining(actor));
+            assertEquals(0, engine.pendingTasks());
+            assertEquals(100, sim.health(enemy));
+        }
+    }
+
+    @Test void forcedCancellationStopsDelayedActionsButNotAnAlreadyPaidField() {
+        var point = sim.pickGround(actor, 10).orElseThrow();
+        var spell = skill(0, zone, new Action.Delay(3), area);
+        assertEquals(ACCEPTED, engine.castAtChecked(actor, point, spell, 1, () -> true));
+        assertTrue(engine.cancel(actor));
+        assertFalse(engine.cancel(actor));
+        assertTrue(engine.hasZone(actor, "field"));
+        assertEquals(33, engine.balance(actor, "mana"));
+        assertEquals(10, engine.cooldownRemaining(actor, spell.id()));
+        sim.advance(2);
+        assertTrue(sim.health(enemy) < 100);
+        double afterPulse = sim.health(enemy);
+        sim.advance(1);
+        assertEquals(afterPulse, sim.health(enemy));
+        assertEquals(0, engine.pendingTasks());
+    }
+
     @Test void explicitChargeRechecksTargetAndUsesTheAuthorizedLevelOnRelease() {
         var point = sim.pickGround(actor, 10).orElseThrow();
         sim.face(actor, 0, 1, 0);

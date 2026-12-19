@@ -12,7 +12,6 @@ import dev.tickstage.skill.core.combo.ComboEngine;
 import dev.tickstage.skill.core.resource.ResourceDefinition;
 import dev.tickstage.skill.core.resource.ResourcePool;
 import dev.tickstage.skill.core.resource.ResourcePort;
-import dev.tickstage.skill.paper.ClassSessions.Session;
 import dev.tickstage.skill.paper.api.TickstageFxApi;
 import dev.tickstage.skill.paper.api.TickstageSkillApi;
 import org.bukkit.command.Command;
@@ -57,7 +56,6 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
     private SkillFeedback feedback;
     private PassiveListener passives;
     private PlayerSkillLevels levels;
-    private ClassSessions classes;
     private ExternalParty externalParty;
     private ExternalActions actions;
     private ControlListener controls;
@@ -163,15 +161,11 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         feedback = new SkillFeedback(getServer(), engine, labels,
                 getConfig().getBoolean("feedback.action-bar", true));
         levels = new PlayerSkillLevels(getServer().getServicesManager(), getLogger(),
-                getConfig().getString("level-provider", ""));
+                getConfig().getString("level-provider", ""), System::nanoTime,
+                PlayerSkillLevels.apiOnly(getConfig().get("api-only-skills", List.of())));
         if (levels.selector() != null) getServer().getPluginManager().registerEvents(levels.selector(), this);
-        var source = new PlayerClasses(getServer().getServicesManager(), getLogger(),
-                getConfig().getString("class-provider", ""));
-        if (source.selector() != null) getServer().getPluginManager().registerEvents(source.selector(), this);
-        classes = new ClassSessions(source, getServer()::getPlayer, this::resetInputs);
-        classes.enable(!catalog.access().ids().isEmpty());
         passives = new PassiveListener(getServer(), casts, PaperCombatWorld::skillDamageActive, levels::level,
-                feedback::passive, classes);
+                feedback::passive);
         passives.reload(catalog.passives(), catalog.skills());
         getServer().getPluginManager().registerEvents(passives, this);
         controls = new ControlListener(engine);
@@ -182,7 +176,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         getServer().getServicesManager().register(TickstageSkillApi.class, service, this, ServicePriority.Normal);
         getServer().getPluginManager().registerEvents(this, this);
         getServer().getPluginManager().registerEvents(new SkillInputListener(
-                () -> catalog.bindings(), classes::read, this::activate), this);
+                () -> catalog.bindings(), this::activate), this);
         ticker = getServer().getScheduler().runTaskTimer(this, this::tick, 1, 1);
     }
 
@@ -203,7 +197,6 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         if (effects != null) effects.audience().invalidate();
         if (passives != null) passives.close();
         if (levels != null) levels.close();
-        if (classes != null) classes.close();
         if (actions != null) actions.close();
         if (externalParty != null) {
             externalParty.close();
@@ -262,7 +255,6 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         UUID id = entity.getUniqueId();
         if (entity instanceof Player) {
             engine.detach(id);
-            classes.forget(id);
             resetInputs(id);
         } else {
             passives.forget(id);
@@ -282,15 +274,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
             return true;
         }
         switch (action) {
-            case "list" -> sender.sendMessage("已加载技能 " + visible(sender, false));
-            case "class" -> {
-                if (args.length != 1 || !(sender instanceof Player player)) return false;
-                if (catalog.access().ids().isEmpty()) sender.sendMessage("当前技能包未区分职业");
-                else {
-                    var session = selection(player, sender);
-                    if (session != null) sender.sendMessage(session.id() == null ? "尚未选择职业" : "当前职业 " + session.id());
-                }
-            }
+            case "list" -> sender.sendMessage("已加载技能 " + catalog.skills().keySet());
             case "reload" -> reloadSkills(sender);
             case "effects" -> sender.sendMessage("已加载 Studio 特效 " + catalog.effects().keySet());
             case "damage" -> {
@@ -333,11 +317,8 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
             }
             case "resources" -> {
                 if (!(sender instanceof Player player)) return false;
-                var session = selection(player, sender);
-                if (session == null) return true;
                 boolean any = false;
                 for (String key : resources.keySet()) {
-                    if (!catalog.access().showsResource(session.id(), key)) continue;
                     any = true;
                     double value;
                     try {
@@ -362,7 +343,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
             }
             case "combo" -> {
                 if (!(sender instanceof Player player) || args.length != 2) return false;
-                combo(player, args[1], false, selection(player, sender));
+                combo(player, args[1], false);
             }
             case "cast" -> {
                 if (args.length < 2 || args.length > 3) return false;
@@ -383,30 +364,13 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
                 name, stats.count(), unit, stats.p50(), stats.p95(), stats.p99(), stats.max());
     }
 
-    private Session selection(Player player, CommandSender sender) {
-        var session = classes.read(player);
-        if (session == null) sender.sendMessage("无法确认职业，请检查标签或职业服务");
-        return session;
-    }
-
-    private java.util.Collection<String> visible(CommandSender sender, boolean combo) {
-        var ids = combo ? catalog.combos().keySet() : catalog.skills().keySet();
-        var access = catalog.access();
-        if (!(sender instanceof Player player) || access.ids().isEmpty()) return ids;
-        var session = classes.read(player);
-        if (session == null) return List.of();
-        return ids.stream().filter(id -> combo ? access.allowsCombo(session.id(), id)
-                : access.allowsSkill(session.id(), id)).toList();
-    }
-
-    private boolean activate(Player player, Binding input, Session session) {
-        if (input.bufferTicks() == 0) return dispatch(player, input, session);
-        if (input.combo() && !catalog.access().allowsCombo(session.id(), input.skill())) return false;
+    private boolean activate(Player player, Binding input) {
+        if (input.bufferTicks() == 0) return dispatch(player, input);
         var inventory = player.getInventory();
         return buffered.press(player.getUniqueId(), input, inventory.getHeldItemSlot(),
                 inventory.getItemInMainHand().getType().name(),
                 input.combo() ? catalog.combos().get(input.skill()) : null,
-                (id, offer) -> cast(player, player, id, null, true, offer, session));
+                (id, offer) -> cast(player, player, id, null, true, offer));
     }
 
     private void replay(UUID actor, BufferedBindings.Intent intent) {
@@ -414,21 +378,19 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
             Player player = getServer().getPlayer(actor);
             if (player == null || !player.isOnline() || player.isDead() || !player.hasPermission(USE)) return;
             var inventory = player.getInventory();
-            var session = classes.resume(player);
-            if (session == null) return;
             var input = intent.binding();
             int step = input.combo() ? combos.pendingStep(actor, catalog.combos().get(input.skill()), 0) : 0;
             if (intent.matches(inventory.getHeldItemSlot(), inventory.getItemInMainHand().getType().name(), step))
-                dispatch(player, input, session);
+                dispatch(player, input);
         } catch (RuntimeException error) {
             getLogger().log(java.util.logging.Level.WARNING, "预输入执行失败，已丢弃 " + actor, error);
         }
     }
 
-    private boolean dispatch(Player player, Binding input, Session session) {
+    private boolean dispatch(Player player, Binding input) {
         return switch (input.operation()) {
-            case SKILL -> cast(player, player, input.skill(), null, true, null, session);
-            case COMBO -> combo(player, input.skill(), true, session);
+            case SKILL -> cast(player, player, input.skill(), null, true, null);
+            case COMBO -> combo(player, input.skill(), true);
             case RELEASE -> release(player, true);
             case INTERRUPT -> interrupt(player, true);
         };
@@ -436,6 +398,10 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
 
     private boolean release(Player player, boolean bound) {
         UUID actor = player.getUniqueId();
+        if (levels.apiExclusive(engine.activeSkillId(actor))) {
+            if (!bound) player.sendMessage("该技能由外部插件控制");
+            return false;
+        }
         if (bound && engine.chargeTicks(actor) < 0) return false;
         var result = casts.release(actor);
         if (!bound || result != CastResult.ACCEPTED && result != CastResult.TOO_EARLY)
@@ -445,7 +411,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
 
     private boolean interrupt(Player player, boolean bound) {
         UUID actor = player.getUniqueId();
-        if (!engine.interrupt(actor)) {
+        if (levels.apiExclusive(engine.activeSkillId(actor)) || !engine.interrupt(actor)) {
             if (!bound) player.sendMessage("没有可打断的施法");
             return false;
         }
@@ -453,28 +419,22 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         return true;
     }
 
-    private boolean combo(Player player, String id, boolean boundInput, Session session) {
-        if (session == null) return false;
+    private boolean combo(Player player, String id, boolean boundInput) {
         var combo = catalog.combos().get(id);
         if (combo == null) {
             player.sendMessage("未知连招 " + id);
             return false;
         }
-        if (!catalog.access().allowsCombo(session.id(), id)) {
-            player.sendMessage("当前职业无法使用该连招");
-            return false;
-        }
         return combos.trigger(player.getUniqueId(), combo,
-                skill -> cast(player, player, skill, null, boundInput, null, session));
+                skill -> cast(player, player, skill, null, boundInput, null));
     }
 
     private boolean cast(CommandSender sender, LivingEntity caster, String id, String targetName, boolean boundInput) {
-        var session = caster instanceof Player player ? selection(player, sender) : ClassSessions.SHARED;
-        return session != null && cast(sender, caster, id, targetName, boundInput, null, session);
+        return cast(sender, caster, id, targetName, boundInput, null);
     }
 
     private boolean cast(CommandSender sender, LivingEntity caster, String id, String targetName,
-                         boolean boundInput, LongPredicate offer, Session session) {
+                         boolean boundInput, LongPredicate offer) {
         Skill skill = catalog.skills().get(id);
         if (skill == null) {
             sender.sendMessage("未知技能 " + id);
@@ -484,8 +444,8 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
             sender.sendMessage("找不到施法者");
             return false;
         }
-        if (caster instanceof Player && !skill.allowsClass(session.id())) {
-            sender.sendMessage("当前职业无法使用该技能");
+        if (levels.apiExclusive(skill.id())) {
+            sender.sendMessage("该技能由外部插件控制");
             return false;
         }
         if (skill.needsNoEntity() && targetName != null) {
@@ -513,11 +473,13 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
             sender.sendMessage(level == 0 ? "尚未解锁 " + skill.name() : "暂时无法确认技能等级");
             return false;
         }
-        var result = casts.cast(actor, target == null ? null : target.getUniqueId(), skill, level, classes.guard(actor, session));
+        var result = casts.cast(actor, target == null ? null : target.getUniqueId(), skill, level,
+                caster instanceof Player player ? () -> player.isOnline()
+                        && sender.hasPermission(sender == caster ? USE : ADMIN)
+                        && levels.level(actor, skill) >= level : null);
         if (result == CastResult.RECOVERING && offer != null && offer.test(engine.recoveryRemaining(actor)))
             return false;
-        boolean displayed = sender == caster && caster instanceof Player && feedback.show(actor, skill, result,
-                catalog.access().showsResource(session.id(), "mana"));
+        boolean displayed = sender == caster && caster instanceof Player && feedback.show(actor, skill, result);
         if (boundInput && displayed) return result == CastResult.ACCEPTED;
         if (result == CastResult.INVALID_TARGET && skill.pointTarget()) {
             sender.sendMessage("请瞄准范围内无遮挡的地面");
@@ -631,7 +593,6 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
             if (ready.task().state() == FutureTask.State.SUCCESS) {
                 catalog = ready.task().resultNow();
                 catalog.warnAboutCombos(getLogger()::warning);
-                classes.enable(!catalog.access().ids().isEmpty());
                 passives.reload(catalog.passives(), catalog.skills());
                 combos.clear();
                 buffered.clear();
@@ -658,13 +619,13 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         boolean admin = sender.hasPermission(ADMIN);
         if (!sender.hasPermission(USE)) return List.of();
         var choices = switch (args.length) {
-            case 1 -> admin ? List.of("list", "class", "effects", "combo", "cast", "release", "interrupt", "resources", "reload", "castas", "performance", "actions", "attributes", "damage")
-                            : List.of("list", "class", "effects", "combo", "cast", "release", "interrupt", "resources");
+            case 1 -> admin ? List.of("list", "effects", "combo", "cast", "release", "interrupt", "resources", "reload", "castas", "performance", "actions", "attributes", "damage")
+                            : List.of("list", "effects", "combo", "cast", "release", "interrupt", "resources");
             case 2 -> switch (args[0].toLowerCase(Locale.ROOT)) {
                 case "damage" -> admin ? List.of("watch", "clear") : List.<String>of();
                 case "actions" -> admin ? List.of("export") : List.<String>of();
-                case "combo" -> visible(sender, true);
-                case "cast" -> visible(sender, false);
+                case "combo" -> catalog.combos().keySet();
+                case "cast" -> catalog.skills().keySet();
                 default -> List.<String>of();
             };
             case 3 -> switch (args[0].toLowerCase(Locale.ROOT)) {

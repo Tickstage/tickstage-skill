@@ -622,45 +622,18 @@ test("the checker recognizes zone boundaries and validates Studio zone reference
   }
 });
 
-test("the Java checker links both classes and rejects incompatible bindings and combo steps", t => {
-  const base = mkdtempSync(join(tmpdir(), "class-pack-cli-"));
+test("the Java checker links the standalone frostward example", t => {
+  const base = mkdtempSync(join(tmpdir(), "frostward-pack-cli-"));
   t.after(() => rmSync(base, { recursive: true, force: true }));
-  const root = join(base, "classes");
-  const script = fileURLToPath(new URL("../examples/classes.ts", import.meta.url));
+  const root = join(base, "frostward");
+  const script = fileURLToPath(new URL("../examples/frostward.ts", import.meta.url));
   const generated = spawnSync(process.execPath, [script, root], { encoding: "utf8" });
   assert.equal(generated.status, 0, generated.stderr);
-  const check = () => spawnSync("java", ["-jar", jar, "--pack", root], { encoding: "utf8" });
-  const valid = check();
+  const valid = spawnSync("java", ["-jar", jar, "--pack", root], { encoding: "utf8" });
   assert.equal(valid.status, 0, valid.stderr);
-  assert.match(valid.stdout, /OK pack 10 /);
-  assert.match(valid.stdout, /OK passives 2 /);
-  assert.match(valid.stdout, /OK bindings 9 /);
-
-  const key = { trigger: "right_click", material: "IRON_SWORD" };
-  const file = join(root, "bindings.yml");
-  writeFileSync(file, JSON.stringify([
-    { ...key, skill: "emberblade:rush" },
-    { ...key, class: "frostward", skill: "frostward:circle" },
-  ]));
-  const fallback = check();
-  assert.equal(fallback.status, 0, fallback.stderr);
-  for (const invalid of [
-    { class: "absent", skill: "emberblade:rush" },
-    { class: "frostward", skill: "emberblade:rush" },
-    { class: "frostward", combo: "emberblade:assault" },
-  ]) {
-    writeFileSync(file, JSON.stringify([{ ...key, ...invalid }]));
-    const result = check();
-    assert.equal(result.status, 1, result.stdout);
-    assert.match(result.stderr, /bindings\.yml/);
-  }
-  writeFileSync(file, "[]");
-  writeFileSync(join(root, "combos", "emberblade~assault.yml"), JSON.stringify({
-    id: "emberblade:assault", steps: [{ skill: "emberblade:rush" }, { skill: "frostward:circle" }],
-  }));
-  const incompatible = check();
-  assert.equal(incompatible.status, 1, incompatible.stdout);
-  assert.match(incompatible.stderr, /emberblade:assault/);
+  assert.match(valid.stdout, /OK pack 4 /);
+  assert.match(valid.stdout, /OK passives 1 /);
+  assert.match(valid.stdout, /OK bindings 3 /);
 });
 
 const previewJar = fileURLToPath(new URL("../../preview/target/skill-preview.jar", import.meta.url));

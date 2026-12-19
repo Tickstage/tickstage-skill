@@ -2,6 +2,7 @@ package dev.tickstage.skill.paper;
 
 import dev.tickstage.skill.core.Action;
 import dev.tickstage.skill.core.CombatWorld;
+import dev.tickstage.skill.core.Charge;
 import dev.tickstage.skill.core.DamageRequest;
 import dev.tickstage.skill.core.DamageResult;
 import dev.tickstage.skill.core.Formula;
@@ -22,6 +23,9 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BooleanSupplier;
+import java.util.function.Function;
 
 import static dev.tickstage.skill.paper.api.TickstageSkillApi.Result.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -69,6 +73,102 @@ class PaperSkillServiceTest {
     private final TickstageSkillApi api = service;
 
     @AfterEach void close() { engine.close(); }
+
+    @Test void guardedCastsRejectExceptionsReentryAndRevokedAuthorizationBeforePayment() {
+        var metrics = new CastMetrics(engine, 8);
+        var guarded = new PaperSkillService(engine, () -> catalog, () -> primary, metrics);
+        catalog.put("bolt", new Skill("bolt", "Bolt", 8, 1, false, 4,
+                List.of(new Action.Damage(Formula.compile("1"), "physical")), Map.of("mana", 4d)));
+        catalog.put("circle", new Skill("circle", "Circle", 8, new Skill.Preparation(1, false, null, null),
+                4, List.of(new Action.Fx("lightning_arc", Action.Fx.Anchor.POINT)), Map.of("mana", 4d),
+                Skill.Target.POINT, 0, 1));
+        for (boolean point : List.of(false, true)) {
+            String id = point ? "circle" : "bolt";
+            Function<BooleanSupplier, TickstageSkillApi.Result> attempt =
+                    permit -> point ? guarded.castAt(caster, fixed, id, 1, permit)
+                            : guarded.cast(caster, target, id, 1, permit);
+            assertThrows(NullPointerException.class, () -> attempt.apply(null));
+            assertEquals(NOT_AUTHORIZED, attempt.apply(() -> false));
+            assertEquals(NOT_AUTHORIZED, attempt.apply(() -> { throw new IllegalStateException("unavailable"); }));
+            var allowed = new AtomicBoolean(true);
+            assertEquals(ACCEPTED, attempt.apply(() -> {
+                assertEquals(BUSY, attempt.apply(() -> true));
+                return allowed.get();
+            }));
+            allowed.set(false);
+            engine.tick();
+            assertEquals(0, engine.activeCasts());
+            assertEquals(0, api.cooldownRemaining(caster, id));
+            assertEquals(10, api.balance(caster, "mana"));
+            assertNull(rendered);
+            assertEquals(0, submissions);
+        }
+        assertEquals(10, metrics.attempts());
+        assertEquals(2, metrics.accepted());
+    }
+
+    @Test void manualAndAutomaticChargeReleaseRecheckTheCaller() {
+        catalog.put("charge", new Skill("charge", "Charge", 8, 0, false, 4,
+                List.of(new Action.Damage(Formula.compile("1"), "physical")),
+                Map.of("mana", 4d), false, new Charge(0, 2, 2), 0));
+        for (boolean manual : List.of(true, false)) {
+            var allowed = new AtomicBoolean(true);
+            assertEquals(ACCEPTED, api.cast(caster, target, "charge", 1, allowed::get));
+            allowed.set(false);
+            if (manual) assertEquals(NOT_AUTHORIZED, api.release(caster));
+            else { engine.tick(); engine.tick(); }
+            assertEquals(0, engine.activeCasts());
+            assertEquals(0, api.cooldownRemaining(caster, "charge"));
+            assertEquals(10, api.balance(caster, "mana"));
+            assertEquals(0, submissions);
+        }
+    }
+
+    @Test void forcedCancelStopsUninterruptibleCastsAndScheduledStepsWithoutRefund() {
+        var hit = new Action.Damage(Formula.compile("1"), "physical");
+        catalog.put("burst", new Skill("burst", "Burst", 8, 1, false, 5,
+                List.of(hit, new Action.Delay(1), hit), Map.of("mana", 4d)));
+        assertEquals(ACCEPTED, api.cast(caster, target, "burst"));
+        assertEquals("burst", engine.activeSkillId(caster));
+        assertFalse(api.interrupt(caster));
+        assertTrue(api.cancel(caster));
+        assertNull(engine.activeSkillId(caster));
+        assertFalse(api.cancel(caster));
+        assertEquals(10, api.balance(caster, "mana"));
+        assertEquals(0, engine.pendingTasks());
+        assertEquals(ACCEPTED, api.cast(caster, target, "burst"));
+        engine.tick();
+        assertEquals(1, submissions);
+        assertTrue(api.cancel(caster));
+        assertEquals(0, engine.pendingTasks());
+        assertEquals(6, api.balance(caster, "mana"));
+        assertEquals(5, api.cooldownRemaining(caster, "burst"));
+        engine.tick();
+        assertEquals(1, submissions);
+    }
+
+    @Test void releasedZoneSurvivesCancellationOfItsRemainingTimeline() {
+        catalog.put("field", new dev.tickstage.skill.compiler.SkillCompiler().compile("field", """
+                id: field
+                target: self
+                release:
+                  - zone:
+                      key: rune
+                      radius: 5
+                      duration: 20t
+                      interval: 10t
+                      onExpire: [{damage: 2}]
+                  - delay: 2t
+                  - endZone: rune
+                """));
+        assertEquals(ACCEPTED, api.cast(caster, "field"));
+        assertTrue(api.cancel(caster));
+        engine.tick();
+        engine.tick();
+        assertTrue(api.hasZone(caster, "rune"));
+        assertTrue(api.endZone(caster, "rune", true));
+        assertEquals(1, submissions);
+    }
 
     @Test void explicitGroundCastsUseTheSharedMetricsAndRespectThreadAndServiceLifetimes() {
         var compiler = new dev.tickstage.skill.compiler.SkillCompiler();
@@ -246,6 +346,7 @@ class PaperSkillServiceTest {
         assertThrows(IllegalStateException.class, api::skillIds);
         assertThrows(IllegalStateException.class, () -> api.maxLevel("flash"));
         assertThrows(IllegalStateException.class, () -> api.interrupt(caster));
+        assertThrows(IllegalStateException.class, () -> api.cancel(caster));
         assertThrows(IllegalStateException.class, () -> api.balance(caster, "mana"));
         assertThrows(IllegalStateException.class, () -> api.stacks(caster, target, "mark"));
         assertThrows(IllegalStateException.class, () -> api.cooldownRemaining(caster, "flash"));

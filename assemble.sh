@@ -32,9 +32,12 @@ mvn -B -ntp "$@" verify
   npm run build
   npm run test:java
 )
+# 只用实际交付的插件 JAR 编译外部调用示例，防止源码可用而打包遗漏公开类型。
+mkdir -p "$stage/consumer"
+javac --release 21 -proc:none -cp paper/target/TickstageSkill.jar -d "$stage/consumer" "$root/examples/ExternalSkills.java"
 tools="$stage/Tools"
 mkdir -p "$tools/preview/target" "$tools/replays"
-cp compiler/target/skill-check.jar "$tools/"
+cp compiler/target/skill-check.jar "$root/examples/ExternalSkills.java" "$root/README.md" "$tools/"
 # 保留 SDK 的默认预览器相对路径，解压后可直接用 node sdk/examples/preview.ts 回放。
 cp preview/target/skill-preview.jar "$tools/preview/target/"
 mkdir "$tools/sdk"
@@ -93,7 +96,6 @@ bundle() {
 
 bundle Play - gale_style
 bundle Emberblade emberblade emberblade:assault
-bundle Classes classes emberblade:assault
 bundle Storm pack storm:pair
 archive Tools
 mkdir "$stage/check-tools"
@@ -112,5 +114,6 @@ mkdir "$stage/check-tools"
   '
 )
 # 任一构建或联测失败时保留之前的整套产物。
+rm -f "$root/target/dist/TickstageSkill-Classes.zip"
 mv "$out"/*.zip "$root/target/dist/"
-echo "已生成独立新服包 Play、Emberblade、Classes、Storm 和离线工具包 Tools，目录 $root/target/dist"
+echo "已生成独立新服包 Play、Emberblade、Storm 和离线工具包 Tools，目录 $root/target/dist"

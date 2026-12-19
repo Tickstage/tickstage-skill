@@ -55,10 +55,8 @@ class SkillFeedbackTest {
         return value.toString();
     }
 
-    @Test void doesNotFallBackToManaUsedOnlyByOtherClasses() {
-        assertTrue(feedback.show(actor, instant, CastResult.ACCEPTED, false));
-        assertFalse(messages.getLast().contains("法力"));
-        assertTrue(feedback.show(actor, instant, CastResult.ACCEPTED, true));
+    @Test void fallsBackToManaForFreeSkills() {
+        assertTrue(feedback.show(actor, instant, CastResult.ACCEPTED));
         assertTrue(messages.getLast().contains("法力"));
     }
 

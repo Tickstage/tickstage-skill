@@ -1,9 +1,7 @@
 import { damage, endZone, fx, heal, status, zone, type Skill } from "../src/index.ts";
-import { emberblade } from "./emberblade-pack.ts";
 import { writePack } from "./write-pack.ts";
 
-// 同一把铁剑。烬刃右键突进再横斩，霜卫右键开阵，潜行右键引爆，换手键格挡。
-// 两个被动分别需要 tickstage.skill.passive.emberblade:edge 和 tickstage.skill.passive.frostward:resolve。
+// 铁剑右键开阵，潜行右键引爆，换手键格挡。受伤触发霜愈需 tickstage.skill.passive.frostward:resolve。
 const circle = "frostward:circle";
 const bind = "frostward:bind";
 const shield = "frostward:shield";
@@ -31,25 +29,18 @@ const frostward: Skill[] = [
   },
 ];
 
-writePack("example:classes", {
-  ...emberblade,
-  skills: [
-    ...emberblade.skills.map(skill => ({ ...skill, classes: ["emberblade"] })),
-    ...frostward.map(skill => ({ ...skill, classes: ["frostward"] })),
-  ],
+writePack("example:frostward", {
+  skills: frostward,
   statuses: [
-    ...emberblade.statuses,
     { id: bind, duration: "10t", controls: ["root"] },
     { id: shield, duration: "2s", controls: ["block_projectiles"] },
   ],
   bindings: [
-    ...emberblade.bindings.map(binding => ({ ...binding, class: "emberblade" })),
-    { class: "frostward", material: "IRON_SWORD", trigger: "right_click", skill: circle, cancel: true },
-    { class: "frostward", material: "IRON_SWORD", trigger: "sneak_right_click", skill: "frostward:shatter", cancel: true },
-    { class: "frostward", material: "IRON_SWORD", trigger: "swap_hand", skill: "frostward:guard", cancel: true },
+    { material: "IRON_SWORD", trigger: "right_click", skill: circle, cancel: true },
+    { material: "IRON_SWORD", trigger: "sneak_right_click", skill: "frostward:shatter", cancel: true },
+    { material: "IRON_SWORD", trigger: "swap_hand", skill: "frostward:guard", cancel: true },
   ],
   passives: [
-    ...emberblade.passives,
     { id: "frostward:resolve", trigger: "damaged", skill: "frostward:mend" },
   ],
 });

@@ -38,9 +38,7 @@ class PassiveListenerTest {
             "tickstage.skill.passive.counter", "tickstage.skill.passive.strike"));
     private final List<UUID> targets = new ArrayList<>();
     private boolean primary = true, alive = true, online = true, canTarget = true, dealing;
-    private Set<String> tags = Set.of();
     private final Player player = proxy(Player.class, (p, method, args) -> switch (method.getName()) {
-        case "getScoreboardTags" -> tags;
         case "hasPermission" -> permissions.contains(args[0]);
         case "getUniqueId" -> actor;
         case "isOnline", "isValid" -> online;
@@ -104,31 +102,35 @@ class PassiveListenerTest {
         listener.damage(hit(player, enemy, DamageCause.ENTITY_ATTACK, 1, false));
     }
 
-    @Test void classIsCheckedWhenCapturingAndAgainWhenExecutingAPassive() {
-        var source = new PlayerClasses(new org.bukkit.plugin.SimpleServicesManager(),
-                java.util.logging.Logger.getAnonymousLogger(), "");
-        var sessions = new ClassSessions(source, server::getPlayer, ignored -> {});
-        sessions.enable(true);
-        var metrics = new CastMetrics(engine, 8);
-        var gated = new PassiveListener(server, metrics, () -> dealing, (id, skill) -> level,
-                (actor, skill) -> {}, sessions);
-        var strike = new Skill("attack", "Attack", 8, skills.get("attack").preparation(), 0,
-                List.of(new Action.Fx("attack")), Map.of(), Skill.Target.ENEMY, 0, 1, Set.of("ember", "fire"));
-        gated.reload(List.of(rules.getFirst()), Map.of("attack", strike));
-        var event = hit(player, enemy, DamageCause.ENTITY_ATTACK, 1, false);
-        gated.damage(event);
-        tags = Set.of("tskill.class.ember");
-        gated.tick();
-        gated.damage(event);
-        tags = Set.of("tskill.class.fire");
-        gated.tick();
-        assertEquals(0, metrics.attempts());
-        gated.damage(event);
-        gated.tick();
-        assertEquals(1, metrics.accepted());
+    @Test void lockedWhenCapturedCannotActivateAfterUnlock() {
+        level = 0;
+        melee();
+        level = 1;
+        listener.tick();
+        assertTrue(targets.isEmpty());
+        melee();
+        listener.tick();
         assertEquals(List.of(other), targets);
-        gated.close();
-        sessions.close();
+    }
+
+    @Test void losingLevelOrPassivePermissionDuringWindupDoesNotSpendCooldown() {
+        var strike = new Skill("attack", "Attack", 8, 1, true, 20,
+                List.of(new Action.Fx("attack")), Map.of(), false, null, 0, 2);
+        listener.reload(List.of(rules.getFirst()), Map.of("attack", strike));
+        level = 2;
+        melee();
+        listener.tick();
+        assertTrue(engine.preparing(actor, "attack"));
+        level = 1;
+        engine.tick();
+        assertEquals(0, engine.cooldownRemaining(actor, "attack"));
+        melee();
+        listener.tick();
+        assertTrue(engine.preparing(actor, "attack"));
+        permissions.remove("tickstage.skill.passive.strike");
+        engine.tick();
+        assertEquals(0, engine.cooldownRemaining(actor, "attack"));
+        assertTrue(targets.isEmpty());
     }
 
     @Test void sharedWindowIncludesDispatchedPassivesAndApiCallsExactlyOnce() {

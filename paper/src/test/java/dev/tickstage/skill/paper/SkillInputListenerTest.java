@@ -18,7 +18,7 @@ import static org.bukkit.event.Event.Result.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class SkillInputListenerTest {
-    private final SkillInputListener listener = new SkillInputListener(() -> InputBindings.EMPTY, p -> fail(), (p, b, s) -> fail());
+    private final SkillInputListener listener = new SkillInputListener(() -> InputBindings.EMPTY, (p, b) -> fail());
     private final UUID player = UUID.randomUUID();
 
     @Test void materialSnapshotLoadsWithoutServerAndDefaultConfigurationIsEmpty(@TempDir Path dir) throws Exception {
@@ -36,25 +36,6 @@ class SkillInputListenerTest {
         assertThrows(IllegalArgumentException.class, () -> InputBindings.load(config, Set.of(), items));
         assertThrows(IllegalArgumentException.class, () -> InputBindings.load(config, skills, Set.of()));
         assertThrows(IOException.class, () -> InputBindings.load(dir.resolve("missing.yml"), skills, items));
-    }
-
-    @Test void classBindingTakesPriorityAndOnlyMissingKeysUseSharedFallback() {
-        var keys = new dev.tickstage.skill.compiler.BindingCompiler().compileOffline("inputs", """
-                - {trigger: right_click, material: iron_sword, class: ember, skill: flame}
-                - {trigger: right_click, material: iron_sword, class: frost, skill: ice}
-                - {trigger: right_click, material: iron_sword, skill: basic}
-                - {trigger: swap_hand, material: iron_sword, class: ember, action: release}
-                """, Set.of("flame", "ice", "basic"), Set.of());
-        var inputs = new InputBindings(keys);
-        assertTrue(inputs.hasInput(SWAP_HAND, "IRON_SWORD"));
-        assertFalse(inputs.hasInput(LEFT_CLICK, "IRON_SWORD"));
-        assertEquals("flame", inputs.lookup(RIGHT_CLICK, "IRON_SWORD", "ember").skill());
-        assertEquals("ice", inputs.lookup(RIGHT_CLICK, "IRON_SWORD", "frost").skill());
-        assertEquals("basic", inputs.lookup(RIGHT_CLICK, "IRON_SWORD", "unknown").skill());
-        assertEquals("basic", inputs.lookup(RIGHT_CLICK, "IRON_SWORD", null).skill());
-        assertNull(inputs.lookup(SWAP_HAND, "IRON_SWORD", "frost"));
-        assertThrows(IllegalArgumentException.class, () -> new SkillCatalog(java.util.Map.of(), inputs,
-                java.util.Map.of(), java.util.Map.of(), java.util.List.of()));
     }
 
     @Test void airClicksIgnoreAbsentBlockButRespectDeniedItemAndMainHandOnly() {

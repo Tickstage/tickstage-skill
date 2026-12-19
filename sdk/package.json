@@ -24,7 +24,7 @@
     "example:emberblade": "node examples/emberblade.ts",
     "example:studio": "node examples/studio.ts",
     "example:preview": "node examples/preview.ts",
-    "example:classes": "node examples/classes.ts",
+    "example:frostward": "node examples/frostward.ts",
     "test:java": "node --test test/compiler.integration.ts",
     "build": "tsc -p tsconfig.build.json",
     "prepack": "npm run build"

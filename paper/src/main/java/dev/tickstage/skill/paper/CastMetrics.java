@@ -67,9 +67,14 @@ final class CastMetrics {
     }
 
     CastResult castAt(UUID actor, GroundPoint point, Skill skill, int level) {
+        return castAt(actor, point, skill, level, null);
+    }
+
+    CastResult castAt(UUID actor, GroundPoint point, Skill skill, int level, BooleanSupplier permit) {
         long start = System.nanoTime();
         try {
-            return casts.count(engine.castAt(actor, point, skill, level));
+            return casts.count(permit == null ? engine.castAt(actor, point, skill, level)
+                    : engine.castAtChecked(actor, point, skill, level, permit));
         } finally {
             record(start, casts);
         }

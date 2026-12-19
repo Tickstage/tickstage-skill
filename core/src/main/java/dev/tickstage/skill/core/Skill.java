@@ -11,18 +11,7 @@ import java.util.regex.Pattern;
 
 /** Immutable and shareable by casts, even across a registry reload. */
 public record Skill(String id, String name, double range, Preparation preparation, int cooldownTicks,
-                    List<Action> release, Map<String, Double> cost, Target target, int recoveryTicks, int maxLevel,
-                    Set<String> classes) {
-    public Skill(String id, String name, double range, Preparation preparation, int cooldownTicks,
-                 List<Action> release, Map<String, Double> cost, Target target, int recoveryTicks, int maxLevel) {
-        this(id, name, range, preparation, cooldownTicks, release, cost, target, recoveryTicks, maxLevel, Set.of());
-    }
-
-    /** An empty set marks a shared skill. null means the player has no class. */
-    public boolean allowsClass(String classId) {
-        return classes.isEmpty() || classId != null && classes.contains(classId);
-    }
-
+                    List<Action> release, Map<String, Double> cost, Target target, int recoveryTicks, int maxLevel) {
     public enum Target { SELF, ENEMY, ALLY, AIM, POINT }
 
     public boolean pointTarget() { return target == Target.POINT; }
@@ -83,8 +72,6 @@ public record Skill(String id, String name, double range, Preparation preparatio
 
     public Skill {
         checkId(id);
-        classes = Set.copyOf(classes);
-        classes.forEach(Skill::checkId);
         Formula.checkLevel(maxLevel);
         if (name.isBlank() || name.length() > 128) throw new IllegalArgumentException("Invalid name");
         checkRange(range);

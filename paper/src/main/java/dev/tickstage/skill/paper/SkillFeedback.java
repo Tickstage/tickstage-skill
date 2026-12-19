@@ -49,13 +49,9 @@ final class SkillFeedback {
 
     /** True when the initial message reached the HUD, including one-shot notices. */
     boolean show(UUID actor, Skill skill, CastResult result) {
-        return show(actor, skill, result, true);
-    }
-
-    boolean show(UUID actor, Skill skill, CastResult result, boolean showManaFallback) {
         if (!enabled || (result != CastResult.ACCEPTED && result != CastResult.COOLDOWN
                 && result != CastResult.INSUFFICIENT_RESOURCE)) return false;
-        var notice = new Notice(actor, skill, result, resource(skill, showManaFallback));
+        var notice = new Notice(actor, skill, result, resource(skill, true));
         viewers.putLast(actor, notice);
         if (viewers.size() > MAX_VIEWERS) viewers.pollFirstEntry();
         update(notice);

@@ -2,7 +2,7 @@ import { defineBindings, defineCombo } from "./combo.ts";
 import { definePassives, defineResources, defineStatus } from "./definitions.ts";
 import { checkExtension } from "./extension.ts";
 import { checkDefinition, checkReference, checkScope, localDefinition, type Scope } from "./fragment.ts";
-import { checkPackClasses, identifier } from "./validation.ts";
+import { checkPackReferences, identifier } from "./validation.ts";
 import type { Condition, Formula } from "./condition.ts";
 import type {
   Action, Area, AreaTarget, Chain, Combo, Cue, DamageOptions, Duration, Fragment, Fx, FxAnchor, Immediate, InputBinding, Motion, Passive,
@@ -20,16 +20,14 @@ export function defineSkill(skill: Skill): Skill {
   return checkedSkill(skill);
 }
 
+const skillFields = new Set<string>([
+  "id", "name", "maxLevel", "target", "cast", "charge", "recovery", "cooldown", "cost", "release", "marks", "fragments",
+] satisfies (keyof Skill)[]);
+
 function checkedSkill(skill: Skill, shared?: ReadonlyMap<string, Fragment>): Skill {
   const { maxLevel = 1, target } = skill;
-  if (Object.hasOwn(skill, "classes")) {
-    if (!Array.isArray(skill.classes) || !skill.classes.length) throw new RangeError("Expected non-empty classes");
-    const seen = new Set<string>();
-    for (const id of skill.classes) {
-      identifier(id);
-      if (seen.has(id)) throw new RangeError("Duplicate class " + id);
-      seen.add(id);
-    }
+  for (const key of Object.keys(skill)) {
+    if (!skillFields.has(key)) throw new RangeError("Unknown skill field " + key);
   }
   if (target !== undefined && target !== "self" && target !== "aim" && target !== "point") {
     if (typeof target !== "object" || target === null || Array.isArray(target) ||
@@ -317,6 +315,6 @@ export function compilePack(pack: SkillPack): Readonly<Record<string, string>> {
   if (pack.resources && Object.keys(pack.resources).length) files["resources.yml"] = serializeResources(pack.resources);
   if (pack.passives !== undefined) files["passives.yml"] = serializePassives(pack.passives);
   if (pack.bindings !== undefined) files["bindings.yml"] = serializeBindings(pack.bindings);
-  checkPackClasses(pack);
+  checkPackReferences(pack);
   return Object.freeze(files);
 }

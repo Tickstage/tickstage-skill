@@ -5,6 +5,8 @@ import dev.tickstage.skill.paper.api.SkillLevelProvider;
 import org.bukkit.plugin.ServicesManager;
 
 import java.util.UUID;
+import java.util.Set;
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.function.LongSupplier;
 import java.util.logging.Level;
@@ -16,6 +18,7 @@ final class PlayerSkillLevels {
     private final Logger logger;
     private final String providerId;
     private final LongSupplier nanos;
+    private final Set<String> apiOnly;
     private boolean closed, reading, reentered, warned;
     private long lastWarning;
 
@@ -24,6 +27,11 @@ final class PlayerSkillLevels {
     }
 
     PlayerSkillLevels(ServicesManager services, Logger logger, String providerId, LongSupplier nanos) {
+        this(services, logger, providerId, nanos, Set.of());
+    }
+
+    PlayerSkillLevels(ServicesManager services, Logger logger, String providerId, LongSupplier nanos, Set<String> apiOnly) {
+        this.apiOnly = Set.copyOf(apiOnly);
         this.logger = logger;
         this.providerId = providerId;
         this.nanos = nanos;
@@ -31,9 +39,27 @@ final class PlayerSkillLevels {
                 : new NamedService<>(services, logger, SkillLevelProvider.class, providerId, SkillLevelProvider::id);
     }
 
+    static Set<String> apiOnly(Object value) {
+        if (!(value instanceof List<?> ids))
+            throw new IllegalArgumentException("api-only-skills 必须是技能 ID 列表");
+        var result = new java.util.HashSet<String>();
+        for (var id : ids) {
+            if (!(id instanceof String key))
+                throw new IllegalArgumentException("api-only-skills 仅接受字符串 ID");
+            Skill.checkId(key);
+            result.add(key);
+        }
+        return Set.copyOf(result);
+    }
+
+    boolean apiExclusive(String skillId) {
+        return skillId != null && apiOnly.contains(skillId);
+    }
+
     /** 0 means locked. -1 means the requested level could not be verified. */
     int level(UUID player, Skill skill) {
         if (closed) return -1;
+        if (apiExclusive(skill.id())) return 0;
         if (service == null) return 1;
         if (reading) {
             reentered = true;

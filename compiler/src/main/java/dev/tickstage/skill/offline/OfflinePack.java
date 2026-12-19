@@ -3,7 +3,6 @@ package dev.tickstage.skill.offline;
 import dev.tickstage.skill.compiler.ActionCatalog;
 import dev.tickstage.skill.compiler.AttributeSources;
 import dev.tickstage.skill.compiler.BindingCompiler;
-import dev.tickstage.skill.compiler.ClassAccess;
 import dev.tickstage.skill.compiler.ComboCompiler;
 import dev.tickstage.skill.compiler.ComboTiming;
 import dev.tickstage.skill.compiler.DefinitionFiles;
@@ -219,16 +218,10 @@ public record OfflinePack(Map<String, Skill> skills, Map<String, ResourceDefinit
                 for (var combo : sequences.values())
                     for (var warning : ComboTiming.warnings(combo, skills)) out.println("WARN " + warning);
             }
-            var access = ClassAccess.link(skills, sequences);
             if (combos != null) out.println("OK combos " + sequences.size() + " " + combos);
             if (bindings != null) {
                 var inputs = new BindingCompiler().compileOffline(bindings.toString(), read(bindings),
                         skills.keySet(), sequences.keySet());
-                try {
-                    access.validateBindings(inputs);
-                } catch (IllegalArgumentException error) {
-                    throw new IllegalArgumentException(bindings + " " + error.getMessage(), error);
-                }
                 out.println("OK bindings " + inputs.size() + " " + bindings);
                 out.println(ITEMS);
             }

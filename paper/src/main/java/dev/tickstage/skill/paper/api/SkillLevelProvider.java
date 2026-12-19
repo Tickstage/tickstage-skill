@@ -13,7 +13,9 @@ public interface SkillLevelProvider {
 
     /**
      * Return zero for a locked skill, or the player's current level from 1 to the skill's maximum.
-     * Throw if the level is unavailable. Invalid levels and exceptions prevent activation.
+     * The host checks again before payment. A lower level revokes the pending cast,
+     * a higher one does not upgrade it. Throw if the level is unavailable.
+     * Invalid levels and exceptions prevent activation.
      */
     int level(UUID player, String skillId);
 }

@@ -147,9 +147,18 @@ public final class SkillEngine implements AutoCloseable {
 
     /** Cast at a specific surface without rotating the caster. The host still verifies reachability. */
     public CastResult castAt(UUID caster, GroundPoint point, Skill skill, int level) {
+        return beginAt(caster, point, skill, level, null);
+    }
+
+    /** Explicit ground target with the same pre-payment policy as castChecked. */
+    public CastResult castAtChecked(UUID caster, GroundPoint point, Skill skill, int level, BooleanSupplier permit) {
+        return beginAt(caster, point, skill, level, Objects.requireNonNull(permit));
+    }
+
+    private CastResult beginAt(UUID caster, GroundPoint point, Skill skill, int level, BooleanSupplier permit) {
         if (dispatch.closed()) return CastResult.CLOSED;
         if (point == null || !skill.pointTarget()) return CastResult.INVALID_TARGET;
-        return begin(caster, null, point, skill, level, null);
+        return begin(caster, null, point, skill, level, permit);
     }
 
     private CastResult begin(UUID caster, UUID target, GroundPoint point, Skill skill, int level,
@@ -188,6 +197,12 @@ public final class SkillEngine implements AutoCloseable {
     }
 
     public long recoveryRemaining(UUID actor) { return cooldowns.remaining(actor, RECOVERY, now); }
+
+    /** The current preparation or timeline, excluding independent effects. Null when idle. */
+    public String activeSkillId(UUID caster) {
+        Cast cast = active.get(caster);
+        return cast == null ? null : cast.skill.id();
+    }
 
     public boolean preparing(UUID actor, String skillId) {
         var cast = active.get(actor);
@@ -253,9 +268,11 @@ public final class SkillEngine implements AutoCloseable {
     }
 
     /** Force cancellation even for uninterruptible casts. Retains cooldowns. */
-    public void cancel(UUID actor) {
+    public boolean cancel(UUID actor) {
         Cast cast = active.get(actor);
-        if (cast != null) finish(cast);
+        if (cast == null) return false;
+        finish(cast);
+        return true;
     }
 
     /** Death, disconnect or world change invalidates effects but must not reset cooldowns. */

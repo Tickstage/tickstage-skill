@@ -36,23 +36,6 @@ class SkillEngineTest {
         return new Skill("spark", "Spark", 5, windup, true, cooldown, List.of(actions));
     }
 
-    @Test void classMembershipIsImmutableAndLegacySkillsAreShared() {
-        var shared = skill(0, 0, HIT);
-        assertTrue(shared.allowsClass(null));
-        assertTrue(shared.allowsClass("cleric"));
-        var ids = new HashSet<>(List.of("rpg:mage", "cleric"));
-        var heal = new Skill("heal", "Heal", 1, shared.preparation(), 0, List.of(FLASH),
-                Map.of(), Skill.Target.SELF, 0, 1, ids);
-        ids.clear();
-        assertTrue(heal.allowsClass("rpg:mage"));
-        assertTrue(heal.allowsClass("cleric"));
-        assertFalse(heal.allowsClass("fighter"));
-        assertFalse(heal.allowsClass(null));
-        assertThrows(UnsupportedOperationException.class, () -> heal.classes().clear());
-        assertThrows(IllegalArgumentException.class, () -> new Skill("bad", "Bad", 1, shared.preparation(), 0,
-                List.of(FLASH), Map.of(), Skill.Target.SELF, 0, 1, Set.of("*")));
-    }
-
     @Test void revokedAccessStopsWindupAndManualOrAutomaticChargeWithoutSpending() {
         var pools = new ResourcePool(Map.of("mana", new ResourceDefinition(20, 20, 0)));
         try (var guarded = new SkillEngine(world, pools)) {

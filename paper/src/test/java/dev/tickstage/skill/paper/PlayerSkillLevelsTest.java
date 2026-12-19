@@ -43,6 +43,23 @@ class PlayerSkillLevelsTest {
     private boolean enabled = true;
     private IntSupplier read = () -> 3;
 
+    @Test void apiOnlyDeniedEvenWithNoProviderOrAnExplicitGrant() {
+        register("demo");
+        var ids = PlayerSkillLevels.apiOnly(List.of("bolt"));
+        for (var provider : List.of("", "levels")) {
+            var access = new PlayerSkillLevels(services, logger, provider, System::nanoTime, ids);
+            assertEquals(0, access.level(player, skill));
+            assertTrue(access.apiExclusive("bolt"));
+            assertFalse(access.apiExclusive(null));
+            assertFalse(access.apiExclusive("other"));
+            access.close();
+        }
+        assertEquals(0, calls);
+        assertThrows(IllegalArgumentException.class, () -> PlayerSkillLevels.apiOnly("bolt"));
+        assertThrows(IllegalArgumentException.class, () -> PlayerSkillLevels.apiOnly(List.of(1)));
+        assertThrows(IllegalArgumentException.class, () -> PlayerSkillLevels.apiOnly(List.of("bad ID")));
+    }
+
     @BeforeEach void captureWarnings() {
         logger.setUseParentHandlers(false);
         logger.addHandler(new Handler() {
