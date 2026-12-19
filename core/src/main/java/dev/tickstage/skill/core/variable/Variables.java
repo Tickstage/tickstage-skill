@@ -114,6 +114,13 @@ public final class Variables {
         return new Variables(new Owner(owner.frame.copy()), cast.copy(), object == null ? null : object.copy());
     }
 
+    /** Publish the validated release prefix only after the host has committed its resource payment.
+     * Preserve the owner frame identity shared with live objects. */
+    public void commitWritesFrom(Variables staged) {
+        owner.frame.data = staged.owner.frame.copy().data;
+        cast.data = staged.cast.copy().data;
+    }
+
     private Frame frame(Key key) {
         return switch (key.scope()) {
             case CAST -> cast;

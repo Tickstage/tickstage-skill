@@ -1,6 +1,6 @@
 import { operand, type Formula } from "./condition.ts";
 import { checkScope } from "./fragment.ts";
-import type { ObjectSpawn, ObjectCommand, VariableKey, VariableWrite } from "./types.ts";
+import type { ObjectMotion, ObjectSpawn, ObjectCommand, VariableKey, VariableWrite } from "./types.ts";
 import { checkDuration, identifier } from "./validation.ts";
 
 function mapping(value: unknown, keys?: string[]) {
@@ -11,8 +11,31 @@ function mapping(value: unknown, keys?: string[]) {
   if (keys && Object.keys(value).some(key => !keys.includes(key))) throw new RangeError("Unknown field");
 }
 
+const motionBounds: Record<keyof ObjectMotion, readonly [number, number]> = {
+  radius: [0.1, 12], height: [-8, 8], spin: [-90, 90], speed: [0.05, 4],
+  range: [1, 48], collision: [0, 1], damage: [0, 10000], stagger: [0, 20],
+};
+
+function checkMotion(motion: ObjectMotion, initial: string, verbs: [string, string][]) {
+  const keys = Object.keys(motionBounds) as (keyof ObjectMotion)[];
+  mapping(motion, keys);
+  for (const key of keys) {
+    const [min, max] = motionBounds[key];
+    const value = motion[key];
+    if (!Object.hasOwn(motion, key) || !Number.isFinite(value) || value < min || value > max ||
+        (key === "stagger" && !Number.isInteger(value))) {
+      throw new RangeError("Invalid motion." + key);
+    }
+  }
+  if (initial !== "orbit" && initial !== "guard") throw new RangeError("Moving objects must start in orbit or guard");
+  for (const [, state] of verbs) {
+    if (!["orbit", "guard", "formation", "seek", "return"].includes(state))
+      throw new RangeError("Unknown motion state " + state);
+  }
+}
+
 export function spawn(spec: ObjectSpawn) {
-  mapping(spec, ["group", "lifetime", "initial", "verbs", "count"]);
+  mapping(spec, ["group", "lifetime", "initial", "verbs", "count", "motion"]);
   identifier(spec.group);
   identifier(spec.initial);
   checkDuration(spec.lifetime);
@@ -26,6 +49,7 @@ export function spawn(spec: ObjectSpawn) {
     identifier(verb);
     identifier(state);
   }
+  if (spec.motion !== undefined) checkMotion(spec.motion, spec.initial, verbs);
   return { spawn: spec };
 }
 

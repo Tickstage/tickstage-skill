@@ -32,6 +32,9 @@ export function defineStatus(definition: StatusDefinition): StatusDefinition {
     if (typeof amount === "string" && /\bparam\./.test(amount)) {
       throw new RangeError("Status damage cannot reference fragment parameters");
     }
+    if (typeof amount === "string" && /\bvar\./.test(amount)) {
+      throw new RangeError("Status damage cannot reference runtime variables");
+    }
     if (typeof amount === "string" && /\bskill\.level\b/.test(amount)) {
       throw new RangeError("Status damage cannot reference skill.level");
     }

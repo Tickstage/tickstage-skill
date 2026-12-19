@@ -91,6 +91,13 @@ public final class SkillEngine implements AutoCloseable {
         flights = space == null ? null : new ProjectileEngine(space, this::projectileContact);
     }
 
+    private void objectImpact(UUID owner, UUID target, String skill, double amount, long id) {
+        if (projectileContact(target) != ProjectileEngine.Contact.HIT) return;
+        effects.objectImpact(owner, target, skill, amount,
+                () -> objects.current(id) && dispatch.current(owner, owner, target)
+                        && world.active(owner) && world.active(target));
+    }
+
     private ProjectileEngine.Contact projectileContact(UUID victim) {
         if (controls.size() == 0) return ProjectileEngine.Contact.HIT;
         if (controlled(victim, Control.REFLECT_PROJECTILES)) return ProjectileEngine.Contact.REFLECT;
@@ -266,6 +273,7 @@ public final class SkillEngine implements AutoCloseable {
             statuses.tick();
             zones.tick();
             objects.tick();
+            objects.move(world, this::objectImpact);
             if (flights != null) flights.tick();
             var due = schedule.get(now);
             // A callback can remove other entries, including all remaining work.
@@ -405,18 +413,31 @@ public final class SkillEngine implements AutoCloseable {
                         return CastResult.EXTENSION_UNAVAILABLE;
                     }
                 }
+                if (cast.permit != null) {
+                    try {
+                        if (!cast.permit.getAsBoolean() || !cast.running()) return CastResult.NOT_AUTHORIZED;
+                    } catch (RuntimeException failure) {
+                        report(cast.caster, cast.skill.id(), failure);
+                        return CastResult.NOT_AUTHORIZED;
+                    }
+                }
                 // Recheck at the payment boundary. Other actors may have filled the world during windup.
                 Action operation = cast.skill.plan().objectAction;
+                if (operation instanceof Action.Spawn spawn && spawn.spec().motion() != null) {
+                    if (space == null) return CastResult.COMBAT_UNAVAILABLE;
+                    cast.spawnCenter = space.position(cast.caster).orElse(null);
+                    if (cast.spawnCenter == null || !cast.running()) return CastResult.INVALID_CASTER;
+                }
                 // Command dispatch scans the owner's index, including unrelated groups.
                 int work = operation instanceof Action.Spawn spawn ? spawn.count()
                         : operation instanceof Action.Command ? objects.size(cast.caster) : 0;
-                if (work > objectBudget - objectWork ||
+                if ((!preparing && work > objectBudget - objectWork) ||
                         operation instanceof Action.Spawn spawn && !objects.canSpawn(cast.caster, spawn.count())) {
                     objectRejections++;
                     return CastResult.CAPACITY;
                 }
                 if (operation instanceof Action.Command command
-                        && !objects.canCommand(cast.caster, command.group(), command.verb()))
+                        && !objects.canCommand(cast.caster, command.group(), command.verb(), cast.target))
                     return CastResult.NO_OBJECT;
                 boolean needsParty = cast.claim.needsParty;
                 if (operation instanceof Action.EndZone end) {
@@ -425,12 +446,23 @@ public final class SkillEngine implements AutoCloseable {
                 }
                 if (needsParty && (!world.areas().allied(cast.caster, cast.caster) || !cast.running()))
                     return CastResult.PARTY_UNAVAILABLE;
-                if (cast.permit != null) {
+                // A leading set/add sequence can fail on arithmetic or the shared owner key limit.
+                // Evaluate it once against isolated frames, without mutating live state on rejection.
+                Variables staged = null;
+                if (!preparing && cast.skill.release().getFirst() instanceof Action.Write) {
+                    staged = cast.power.variables().copy();
+                    var prefix = effects.batch(cast.caster, cast.caster, cast.target, cast.skill.id(), cast,
+                            new Power(cast.power.level(), 1, staged), null, cast.point);
                     try {
-                        if (!cast.permit.getAsBoolean() || !cast.running()) return CastResult.NOT_AUTHORIZED;
-                    } catch (RuntimeException failure) {
-                        report(cast.caster, cast.skill.id(), failure);
-                        return CastResult.NOT_AUTHORIZED;
+                        while (cast.index < cast.skill.release().size()
+                                && cast.skill.release().get(cast.index) instanceof Action.Write write) {
+                            prefix.apply(write);
+                            if (!prefix.getAsBoolean()) return CastResult.INVALID_CASTER;
+                            cast.index++;
+                        }
+                    } catch (RuntimeException error) {
+                        report(cast.caster, cast.skill.id(), error);
+                        return CastResult.VARIABLE_ERROR;
                     }
                 }
                 try {
@@ -462,6 +494,7 @@ public final class SkillEngine implements AutoCloseable {
                     }
                     cast.power = new Power(cast.power.level(), charge.scale(now - cast.chargeStart), cast.power.variables());
                 }
+                if (staged != null) cast.power.variables().commitWritesFrom(staged);
                 objectWork += work;
                 cast.released = true;
                 releases++;
@@ -550,6 +583,7 @@ public final class SkillEngine implements AutoCloseable {
         Power power;
         Aim aim;
         GroundPoint point;
+        Vec3 spawnCenter;
         int index;
         int iteration;
         Set<UUID> excluded;
@@ -635,9 +669,9 @@ public final class SkillEngine implements AutoCloseable {
                     }
                     case Action.Spawn spawn -> {
                         if (!objects.spawn(caster, spawn.spec(), spawn.count(),
-                                power.variables() == null ? new Variables() : power.variables())) return;
+                                power.variables() == null ? new Variables() : power.variables(), skill.id(), spawnCenter)) return;
                     }
-                    case Action.Command cmd -> objects.command(caster, cmd.group(), cmd.verb());
+                    case Action.Command cmd -> objects.command(caster, cmd.group(), cmd.verb(), target);
                     case Action.EndZone end -> zones.end(caster, end.key(), end.expire());
                     case Action.Zone zone -> {
                         claim.createZone();

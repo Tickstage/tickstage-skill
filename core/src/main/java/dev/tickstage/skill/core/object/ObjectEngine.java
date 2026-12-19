@@ -1,6 +1,8 @@
 package dev.tickstage.skill.core.object;
 
 import dev.tickstage.skill.core.variable.Variables;
+import dev.tickstage.skill.core.CombatWorld;
+import dev.tickstage.skill.core.projectile.Vec3;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -29,6 +31,7 @@ public final class ObjectEngine implements AutoCloseable {
         final ObjectSpec spec;
         final Variables frame;
         String state;
+        Flight flight;
 
         Instance(long id, UUID owner, ObjectSpec spec, long now, Variables frame) {
             this.id = id;
@@ -40,13 +43,26 @@ public final class ObjectEngine implements AutoCloseable {
             this.state = spec.initial();
         }
 
-        String transition(String group, String verb) {
+        String transition(String group, String verb, UUID target) {
             if (!spec.group().equals(group)) return null;
             String next = spec.verbs().get(verb);
+            if (flight != null && "seek".equals(next) && (target == null || owner.equals(target))) return null;
+            if (flight != null && flight.guarding) {
+                // Recalling during the automatic return still has to disarm the next acquisition.
+                // Likewise, a manual attack overrides the automatic target even during pursuit.
+                if ("guard".equals(next)) return null;
+                if ("return".equals(next) || "seek".equals(next)) return next;
+            }
             return state.equals(next) ? null : next;
         }
     }
 
+    @FunctionalInterface
+    public interface Impact {
+        void hit(UUID owner, UUID target, String skill, double amount, long objectId);
+    }
+
+    private final Map<Long, Instance> moving = new LinkedHashMap<>();
     private final int maxObjects, maxPerOwner;
     private final Consumer<ObjectEvent> listener;
     private final Map<Long, Instance> active = new LinkedHashMap<>();
@@ -87,7 +103,7 @@ public final class ObjectEngine implements AutoCloseable {
         for (var item : owned) {
             if (item.spec.group().equals(group))
                 result.add(new ObjectSnapshot(item.id, owner, group, item.state, item.created, item.expires,
-                        item.frame.castSnapshot(), item.frame.objectSnapshot()));
+                        item.frame.castSnapshot(), item.frame.objectSnapshot(), item.flight == null ? null : item.flight.path.position()));
         }
         return List.copyOf(result);
     }
@@ -109,12 +125,21 @@ public final class ObjectEngine implements AutoCloseable {
 
     /** Cast variables are captured by value. Object variables start empty on each new instance. */
     public boolean spawn(UUID owner, ObjectSpec spec, int count, Variables variables) {
+        return spawn(owner, spec, count, variables, null, null);
+    }
+
+    public boolean spawn(UUID owner, ObjectSpec spec, int count, Variables variables, String skill, Vec3 center) {
         if (!canSpawn(owner, count)) return false;
+        if (spec.motion() != null && (center == null || skill == null)) return false;
         Objects.requireNonNull(spec);
         Objects.requireNonNull(variables);
         var owned = byOwner.computeIfAbsent(owner, ignored -> new LinkedHashSet<>());
         for (int i = 0; i < count; i++) {
             var item = new Instance(++lastId, owner, spec, now, variables.forObject());
+            if (spec.motion() != null) {
+                item.flight = new Flight(skill, spec.motion(), i, count, center, now, "guard".equals(spec.initial()));
+                moving.put(item.id, item);
+            }
             active.put(item.id, item);
             owned.add(item);
             deadlines.add(item);
@@ -134,20 +159,32 @@ public final class ObjectEngine implements AutoCloseable {
     }
 
     public boolean canCommand(UUID owner, String group, String verb) {
+        return canCommand(owner, group, verb, null);
+    }
+
+    public boolean canCommand(UUID owner, String group, String verb, UUID target) {
         var owned = byOwner.get(owner);
         if (closed || delivering || owned == null) return false;
-        for (var item : owned) if (item.transition(group, verb) != null) return true;
+        for (var item : owned) if (item.transition(group, verb, target) != null) return true;
         return false;
     }
 
     /** Returns the number of actual changes. Missing verbs and repeating the current state are no-ops. */
     public int command(UUID owner, String group, String verb) {
+        return command(owner, group, verb, null);
+    }
+
+    public int command(UUID owner, String group, String verb, UUID target) {
         var owned = byOwner.get(owner);
         if (closed || delivering || owned == null) return 0;
         int changed = 0;
         for (var item : owned) {
-            String next = item.transition(group, verb);
+            String next = item.transition(group, verb, target);
             if (next == null) continue;
+            if (item.flight != null) {
+                item.flight.guarding = "guard".equals(next);
+                item.flight.enter(now, "seek".equals(next) ? target : null);
+            }
             item.state = next;
             notifyLater(item, Kind.STATE_CHANGED, verb);
             changed++;
@@ -163,6 +200,61 @@ public final class ObjectEngine implements AutoCloseable {
             terminate(deadlines.first(), Kind.EXPIRED);
         deliver();
     }
+
+    /** Snapshot the work list because damage callbacks can detach an owner or close the engine. */
+    public void move(CombatWorld world, Impact impact) {
+        if (closed || delivering || moving.isEmpty()) return;
+        for (var item : List.copyOf(moving.values())) {
+            if (!active.containsKey(item.id)) continue;
+            var flight = item.flight;
+            try {
+                var center = world.projectileWorld().position(item.owner).orElse(null);
+                if (center == null || !world.active(item.owner)) {
+                    dissolve(item.owner, item.id);
+                    continue;
+                }
+                var outcome = flight.advance(world, item.owner, center, item.state, now - item.created, now);
+                if (!active.containsKey(item.id)) continue;
+                switch (outcome) {
+                    case MOVED -> {
+                        // Scan once per second at 20 TPS. Global IDs spread even single-object groups
+                        // across ticks; the selected flight starts on the next tick, never twice now.
+                        if (item.state.equals("guard") && now % 20 == item.id % 20) {
+                            var enemy = world.nearestEnemy(item.owner, item.owner, flight.spec.range(),
+                                    java.util.Set.of(item.owner));
+                            if (enemy.isPresent() && active.containsKey(item.id) && item.state.equals("guard")) {
+                                flight.enter(now, enemy.get());
+                                item.state = "seek";
+                                notifyLater(item, Kind.STATE_CHANGED, null);
+                                deliver();
+                            }
+                        }
+                        continue;
+                    }
+                    case STUCK -> { dissolve(item.owner, item.id); continue; }
+                    case ARRIVED -> {
+                        item.state = flight.guarding ? "guard" : "orbit";
+                        notifyLater(item, Kind.ARRIVED, null);
+                    }
+                    case HIT, BLOCKED, LOST -> {
+                        item.state = "return";
+                        if (outcome == Flight.Outcome.HIT) notifyLater(item, Kind.HIT, null);
+                        if (outcome == Flight.Outcome.BLOCKED) notifyLater(item, Kind.BLOCKED, null);
+                    }
+                }
+                flight.enter(now, null);
+                notifyLater(item, Kind.STATE_CHANGED, null);
+                deliver();
+                if (outcome == Flight.Outcome.HIT && active.containsKey(item.id) && flight.spec.damage() > 0)
+                    impact.hit(item.owner, flight.victim, flight.skill, flight.spec.damage(), item.id);
+            } catch (RuntimeException error) {
+                dissolve(item.owner, item.id);
+                world.projectileWorld().onProjectileError(item.owner, item.id, error);
+            }
+        }
+    }
+
+    public boolean current(long id) { return active.containsKey(id); }
 
     public boolean dissolve(UUID owner, long objectId) {
         var item = active.get(objectId);
@@ -184,6 +276,7 @@ public final class ObjectEngine implements AutoCloseable {
         closed = true;
         for (var item : active.values()) notifyLater(item, Kind.DISSOLVED, null);
         active.clear();
+        moving.clear();
         byOwner.clear();
         deadlines.clear();
         deliver();
@@ -191,6 +284,7 @@ public final class ObjectEngine implements AutoCloseable {
 
     private void terminate(Instance item, Kind reason) {
         active.remove(item.id);
+        moving.remove(item.id);
         deadlines.remove(item);
         var owned = byOwner.get(item.owner);
         owned.remove(item);

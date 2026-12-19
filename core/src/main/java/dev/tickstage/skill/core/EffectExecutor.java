@@ -60,6 +60,11 @@ final class EffectExecutor {
         };
     }
 
+    void objectImpact(UUID owner, UUID target, String skill, double amount, BooleanSupplier current) {
+        if (current.getAsBoolean())
+            damage.apply(new DamageRequest(owner, target, skill, amount, "physical"), current);
+    }
+
     void statusDamage(StatusInstance status, Action.Damage hit, boolean periodic) {
         UUID caster = status.source(), target = status.target();
         String id = status.definition().id();

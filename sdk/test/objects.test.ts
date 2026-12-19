@@ -1,22 +1,60 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { summonSwords, recallSwords } from "../examples/swords.ts";
+import { summonSwords, attackSwords, recallSwords, lineSwords, blackHole } from "../examples/swords.ts";
 import {
-  add, command, compare, compilePack, damage, defineFragment, defineSkill, serialize, set, spawn,
+  add, command, compare, compilePack, damage, defineFragment, defineSkill, defineStatus, serialize, set, spawn,
   type ObjectSpawn, type VariableKey,
 } from "../src/index.ts";
 
 const spec: ObjectSpawn = { group: "swords", count: 12, lifetime: "10s", initial: "hover", verbs: { recall: "return" } };
 
-test("twelve swords compile to two portable YAML documents", () => {
-  const files = compilePack({ skills: [summonSwords, recallSwords] });
-  assert.deepEqual(JSON.parse(files["skills/summon_swords.yml"]).release, [
+const motion = { radius: 2.4, height: 1.6, spin: 6, speed: 0.8, range: 32, collision: 0.22, damage: 4, stagger: 2 };
+const moving = { ...spec, group: "blades:swords", initial: "orbit", verbs: { attack: "seek", recall: "return", line: "formation" }, motion };
+
+test("twelve swords use a namespaced group with attack, recall and formation commands", () => {
+  const files = compilePack({ skills: [summonSwords, attackSwords, recallSwords, lineSwords, blackHole] });
+  const skill = (kind: string) => JSON.parse(files["skills/blades~" + kind + "_swords.yml"]);
+  assert.deepEqual(skill("summon").release, [
     { set: { key: "var.cast.power", value: "skill.level * 2" } },
-    { spawn: spec }, { add: { key: "var.owner.summons", value: 1 } },
+    { spawn: moving }, { add: { key: "var.owner.summons", value: 1 } },
   ]);
-  assert.deepEqual(JSON.parse(files["skills/recall_swords.yml"]).release, [
-    { command: { group: "swords", verb: "recall" } },
-  ]);
+  for (const verb of ["attack", "recall", "line"]) {
+    assert.deepEqual(skill(verb).release, [{ command: { group: moving.group, verb } }]);
+  }
+});
+
+test("gravity pulls enemies in a caster-centered zone before the final hit", () => {
+  const { zone } = JSON.parse(serialize(blackHole)).release[0];
+  assert.equal(zone.at, "caster");
+  assert.equal(zone.target, "enemies");
+  assert.equal(zone.interval, zone.onPulse[0].pull.duration);
+  assert.equal(zone.onPulse[0].pull.distance, 1);
+  assert.equal(zone.onExpire[0].damage.amount, 6);
+});
+
+test("moving objects validate every required field, state, scalar bound and unit", () => {
+  for (const key of Object.keys(motion) as (keyof typeof motion)[]) {
+    for (const n of [undefined, NaN, Infinity, -Infinity, "1"]) {
+      assert.throws(() => spawn({ ...moving, motion: { ...motion, [key]: n } }), /motion/);
+    }
+  }
+  for (const bad of [
+    { radius: 0 }, { radius: 12.1 }, { height: -9 }, { height: 9 }, { speed: 0 }, { speed: 5 },
+    { spin: -91 }, { spin: 91 }, { range: 0 }, { range: 49 }, { collision: -1 }, { collision: 1.1 },
+    { damage: -1 }, { damage: 10001 }, { stagger: 0.5 }, { stagger: -1 }, { stagger: 21 }, { extra: 1 },
+  ]) assert.throws(() => spawn({ ...moving, motion: { ...motion, ...bad } }));
+  assert.throws(() => spawn({ ...moving, initial: "seek" }), /orbit/);
+  assert.throws(() => spawn({ ...moving, verbs: { move: "orbiting" } }), /state/);
+  assert.doesNotThrow(() => spawn({ ...moving, verbs: { a: "orbit", b: "formation", ...moving.verbs },
+    motion: { radius: 0.1, height: -8, spin: -90, speed: 0.05, range: 1, collision: 0, damage: 0, stagger: 0 } }));
+});
+
+test("detached status damage cannot read runtime variables", () => {
+  for (const damage of ["var.cast.x", "2 * var.owner.bonus", "var.object.hits + 1"]) {
+    const status = { id: "mark", duration: "5s" } as const;
+    assert.throws(() => defineStatus({ ...status, pulse: { interval: "1s", damage } }), /variables/);
+    assert.throws(() => defineStatus({ ...status, onFull: { damage: { amount: damage } } }), /variables/);
+  }
 });
 
 test("object helpers and raw release actions apply the same limits", () => {

@@ -111,6 +111,9 @@ public record Skill(String id, String name, double range, Preparation preparatio
     /** Costs and all resource reads and writes, including nested actions and conditions. */
     public Set<String> referencedResources() { return plan().resources; }
 
+    /** Includes reads from nested conditions and effects as well as top-level writes. */
+    public boolean usesOwnerVariables() { return plan().owner; }
+
     ReleasePlan plan() { return (ReleasePlan) release; }
 
     /** Target-independent bounds, also applied to shared fragments before they are linked. */
@@ -229,7 +232,11 @@ public record Skill(String id, String name, double range, Preparation preparatio
         int steps = 0;
         for (Action action : release) {
             steps += switch (action) {
-                case Action.Spawn spawn -> spawn.count();
+                case Action.Spawn spawn -> {
+                    if (spawn.spec().motion() != null && spawn.spec().motion().damage() > 0)
+                        dependencies.implicit.addAll(dev.tickstage.skill.core.combat.DamagePipeline.builtinAttributes("physical"));
+                    yield spawn.count();
+                }
                 case Action.Write write -> {
                     dependencies.variable(write.key());
                     dependencies.formula(write.value());

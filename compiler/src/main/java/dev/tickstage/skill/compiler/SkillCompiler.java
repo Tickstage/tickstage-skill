@@ -646,14 +646,28 @@ public final class SkillCompiler {
         }
     }
 
+    private static dev.tickstage.skill.core.object.movement.MotionSpec objectMotion(YamlValue value) {
+        if (value == null) return null;
+        var f = value.fields("radius", "height", "spin", "speed", "range", "collision", "damage", "stagger");
+        try {
+            return new dev.tickstage.skill.core.object.movement.MotionSpec(
+                    bounded(f.require("radius"), 12, false), offset(f.require("height"), 8),
+                    offset(f.require("spin"), 90), bounded(f.require("speed"), 4, false),
+                    bounded(f.require("range"), 48, false), bounded(f.require("collision"), 1, true),
+                    bounded(f.require("damage"), 10000, true), f.require("stagger").integer(0, 20));
+        } catch (IllegalArgumentException invalid) {
+            throw value.error(invalid.getMessage());
+        }
+    }
+
     private static Action.Spawn spawn(YamlValue body) {
-        var fields = body.fields("group", "initial", "verbs", "lifetime", "count");
+        var fields = body.fields("group", "initial", "verbs", "lifetime", "count", "motion");
         var verbs = new LinkedHashMap<String, String>();
         fields.require("verbs").fields(SkillCompiler::identifier).values()
                 .forEach((key, state) -> verbs.put(key, identifier(state)));
         if (verbs.size() > 32) throw body.error("At most 32 object verbs");
         var spec = new ObjectSpec(identifier(fields.require("group")), ticks(fields.require("lifetime"), 1),
-                identifier(fields.require("initial")), verbs);
+                identifier(fields.require("initial")), verbs, objectMotion(fields.get("motion")));
         return new Action.Spawn(spec, fields.require("count").integer(1, 64));
     }
 

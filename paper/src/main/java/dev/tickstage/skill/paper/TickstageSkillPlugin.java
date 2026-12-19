@@ -157,7 +157,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         combat = new PaperCombatWorld(getServer(), getLogger(), bridge, effects,
                 playback, this::syncControls, enemyCastersTargetPlayers, party, actions);
         engine = new SkillEngine(combat, accounts, limits);
-        getServer().getPluginManager().registerEvents(new ActorRemovalListener(engine::forget), this);
+        getServer().getPluginManager().registerEvents(new ActorRemovalListener(engine::forget, engine::detach), this);
         casts = new CastMetrics(engine, SAMPLE_WINDOW);
         var labels = new java.util.HashMap<String, String>();
         resources.forEach((id, definition) -> labels.put(id, definition.name() != null
@@ -503,6 +503,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         return switch (result) {
             case ACCEPTED -> success;
             case COOLDOWN -> "技能冷却中";
+            case VARIABLE_ERROR -> "变量写入失败，请检查数值和变量数量";
             case NO_OBJECT -> "没有可控制的技能对象";
             case NO_ZONE -> "没有可结束的区域";
             case NOT_CHARGING -> "没有正在蓄力的技能";

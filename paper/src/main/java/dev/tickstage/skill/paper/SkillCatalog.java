@@ -60,7 +60,12 @@ record SkillCatalog(Map<String, Skill> skills, InputBindings bindings, Map<Strin
 
     /** Capture the platform registries on the main thread. The loader never consults a live server. */
     record Loader(Path folder, Map<String, ResourceDefinition> resources, Set<String> items,
-                  Set<String> mapped, PlaybackLibrary library, Set<String> apiOnly) {
+                  Set<String> mapped, PlaybackLibrary library, Set<String> apiOnly, ApiOnly.StateDomains history) {
+        Loader(Path folder, Map<String, ResourceDefinition> resources, Set<String> items,
+               Set<String> mapped, PlaybackLibrary library, Set<String> apiOnly) {
+            this(folder, resources, items, mapped, library, apiOnly, new ApiOnly.StateDomains());
+        }
+
         Loader {
             resources = Map.copyOf(resources);
             items = Set.copyOf(items);
@@ -76,7 +81,7 @@ record SkillCatalog(Map<String, Skill> skills, InputBindings bindings, Map<Strin
             Path file = folder.resolveSibling("passives.yml");
             List<Passive> rules = Files.notExists(file) ? List.of()
                     : new PassiveCompiler().compile(file.toString(), DefinitionFiles.read(file), skills);
-            ApiOnly.validate(apiOnly, skills.keySet(), combos.values(), rules, bindings.values());
+            ApiOnly.validate(apiOnly, skills, combos.values(), rules, bindings.values(), history);
             return new SkillCatalog(skills, bindings, effects, combos, rules);
         }
     }

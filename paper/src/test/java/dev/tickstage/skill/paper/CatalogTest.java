@@ -48,6 +48,29 @@ class CatalogTest {
         assertNotSame(old.skills().get("bolt"), loader.load().skills().get("bolt"));
     }
 
+    @Test void oldCommandsAndOwnerDataCannotCrossAccessDomainsAfterReload(@TempDir Path root) throws IOException {
+        var folder = Files.createDirectory(root.resolve("skills"));
+        Files.writeString(root.resolve("bindings.yml"), "[]");
+        var boss = Files.writeString(folder.resolve("boss.yml"), """
+                id: boss:summon
+                target: self
+                release:
+                  - set: {key: var.owner.n, value: 1}
+                  - spawn: {group: swords, count: 12, lifetime: 5s, initial: hover, verbs: {recall: return}}
+                """);
+        var user = Files.writeString(folder.resolve("user.yml"), "id: boss:user\nrelease: [{damage: 1}]");
+        var loader = new SkillCatalog.Loader(folder, Map.of(), Set.of(), Set.of(), null, Set.of("boss:summon"));
+        assertEquals(2, loader.load().skills().size());
+        Files.writeString(boss, "id: boss:summon\nrelease: [{damage: 2}]");
+        loader.load();
+        Files.writeString(user, "id: user\ntarget: self\nrelease: [{command: {group: swords, verb: recall}}]");
+        assertTrue(assertThrows(IllegalArgumentException.class, loader::load).getMessage().contains("object group"));
+        Files.writeString(user, "id: boss:user\nrelease: [{damage: var.owner.n}]");
+        assertTrue(assertThrows(IllegalArgumentException.class, loader::load).getMessage().contains("owner namespace"));
+        Files.writeString(user, "id: player:user\nrelease: [{damage: var.owner.n}]");
+        assertEquals(2, loader.load().skills().size());
+    }
+
     @Test void freshDefaultsFormACompletePackAndNeverOverwriteAnExistingServer(@TempDir Path root) throws IOException {
         for (String name : SkillCatalog.missingDefaults(root)) {
             var file = root.resolve(name);

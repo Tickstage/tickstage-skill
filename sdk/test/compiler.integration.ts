@@ -622,7 +622,7 @@ test("the checker recognizes zone boundaries and validates Studio zone reference
   }
 });
 
-test("Java accepts the generated summon and recall pair with two independent bindings", t => {
+test("Java accepts the generated summon, attack, formation, recall black hole and sentinel skills with seven bindings", t => {
   const base = mkdtempSync(join(tmpdir(), "swords-pack-cli-"));
   t.after(() => rmSync(base, { recursive: true, force: true }));
   const root = join(base, "swords");
@@ -631,8 +631,8 @@ test("Java accepts the generated summon and recall pair with two independent bin
   assert.equal(generated.status, 0, generated.stderr);
   const valid = spawnSync("java", ["-jar", jar, "--pack", root], { encoding: "utf8" });
   assert.equal(valid.status, 0, valid.stderr);
-  assert.match(valid.stdout, /OK pack 2 /);
-  assert.match(valid.stdout, /OK bindings 2 /);
+  assert.match(valid.stdout, /OK pack 7 /);
+  assert.match(valid.stdout, /OK bindings 7 /);
 });
 
 test("the Java checker links the standalone frostward example", t => {

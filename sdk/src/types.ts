@@ -108,7 +108,20 @@ export type RepeatEffect = Immediate | { projectile: Projectile };
 export type TimelineEffect = RepeatEffect | { area: Area } | { dash: Motion };
 export type Cue = { at: string; effects: readonly TimelineEffect[] };
 export type Chain = { maxTargets: number; radius: number; interval: Duration; effects: readonly Immediate[] };
+/** Distances in blocks, speed in blocks/tick, spin in degrees/tick, stagger in ticks. */
+export interface ObjectMotion {
+  radius: number;
+  height: number;
+  spin: number;
+  speed: number;
+  range: number;
+  collision: number;
+  damage: number;
+  stagger: number;
+}
+
 export interface ObjectSpawn {
+  motion?: ObjectMotion;
   group: string;
   lifetime: Duration;
   initial: string;

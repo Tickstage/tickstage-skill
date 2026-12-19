@@ -13,7 +13,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
-/** Projectiles sweep an axis-aligned box against point actors and solid obstacles. */
+/** Projectiles sweep an axis-aligned box against actor bounds and solid obstacles. */
 public final class SimulationProjectiles implements ProjectileWorld {
     public record Trail(long tick, UUID owner, Vec3 from, Vec3 to) {}
 
@@ -72,6 +72,14 @@ public final class SimulationProjectiles implements ProjectileWorld {
         return active(actor) ? Optional.of(simulation.point(actor)) : Optional.empty();
     }
 
+    @Override public boolean obstructed(UUID owner, Vec3 from, Vec3 to, double radius) {
+        if (!Double.isFinite(radius) || radius < 0) throw new IllegalArgumentException("Invalid radius");
+        for (var box : obstacles) {
+            if (box.expand(radius).intersect(from, to).isPresent()) return true;
+        }
+        return false;
+    }
+
     @Override
     public Optional<Collision> trace(UUID owner, Vec3 from, Vec3 to, double radius, Set<UUID> excluded) {
         if (!Double.isFinite(radius) || radius < 0) throw new IllegalArgumentException("Invalid radius");
@@ -80,7 +88,7 @@ public final class SimulationProjectiles implements ProjectileWorld {
 
             void offer(UUID id, Vec3 point) {
                 if (excluded.contains(id)) return;
-                var contact = new Aabb(point, point).expand(radius).intersect(from, to);
+                var contact = simulation.projectileBounds(id, point).expand(radius).intersect(from, to);
                 if (contact.isEmpty()) return;
                 double fraction = contact.getAsDouble();
                 if (best != null && fraction > best.fraction()) return;
@@ -96,7 +104,7 @@ public final class SimulationProjectiles implements ProjectileWorld {
             if (contact.isPresent() && (first.best == null || contact.getAsDouble() < first.best.fraction()))
                 first.best = Collision.block(contact.getAsDouble());
         }
-        simulation.visitEnemies(owner, from, to, radius, first::offer);
+        simulation.visitEnemies(owner, from, to, radius + simulation.maxHalfWidth(), first::offer);
         return Optional.ofNullable(first.best);
     }
 

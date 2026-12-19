@@ -101,7 +101,10 @@ public final class SkillValidation {
                 }
                 // A different skill may have created the caster's named zone.
                 case Action.Write write -> checkReferences(source, write.value().attributes(), write.value().resources());
-                case Action.Spawn ignored -> {}
+                case Action.Spawn spawn -> {
+                    if (spawn.spec().motion() != null && spawn.spec().motion().damage() > 0 && !damageType.test("physical"))
+                        throw new IllegalArgumentException(source + " 不支持的伤害类型 physical");
+                }
                 case Action.Command ignored -> {}
                 case Action.EndZone ignored -> {}
                 case Action.Motion ignored -> {}

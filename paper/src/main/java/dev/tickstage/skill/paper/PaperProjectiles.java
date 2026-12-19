@@ -77,6 +77,13 @@ final class PaperProjectiles implements ProjectileWorld {
         return Optional.empty();
     }
 
+    @Override public boolean obstructed(UUID owner, Vec3 from, Vec3 to, double radius) {
+        var caster = combat.living(owner);
+        if (caster == null) return true;
+        var bounds = new BoundingBox(from.x(), from.y(), from.z(), to.x(), to.y(), to.z()).expand(radius + EPSILON);
+        return terrain(caster.getWorld(), bounds, from, to, radius) <= 1;
+    }
+
     private Collision segment(LivingEntity caster, Vec3 from, Vec3 to, double radius, Set<UUID> excluded) {
         World world = caster.getWorld();
         // Bukkit broad-phase overlap is strict, whereas Aabb includes touching faces.

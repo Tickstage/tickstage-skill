@@ -16,6 +16,11 @@ public interface ProjectileWorld {
     /** Closest eligible contact, with terrain winning ties. Excludes owner and previous hits. */
     Optional<Collision> trace(UUID owner, Vec3 from, Vec3 to, double radius, Set<UUID> excluded);
 
+    /** Return trips test terrain only, never damage or stop on another entity. */
+    default boolean obstructed(UUID owner, Vec3 from, Vec3 to, double radius) {
+        return trace(owner, from, to, radius, Set.of()).filter(hit -> hit.target() == null).isPresent();
+    }
+
     default void trail(UUID owner, Vec3 from, Vec3 to) {}
 
     default void onProjectileError(UUID owner, long id, RuntimeException error) {

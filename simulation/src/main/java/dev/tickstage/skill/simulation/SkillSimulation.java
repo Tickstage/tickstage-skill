@@ -14,6 +14,7 @@ import dev.tickstage.skill.core.ExtensionSignature;
 
 import dev.tickstage.skill.core.combat.Attributes;
 import dev.tickstage.skill.core.combat.DamagePipeline;
+import dev.tickstage.skill.core.projectile.Aabb;
 import dev.tickstage.skill.core.projectile.Vec3;
 import dev.tickstage.skill.core.resource.ResourceDefinition;
 import dev.tickstage.skill.core.resource.ResourcePool;
@@ -24,12 +25,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.UUID;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
 /**
- * In-memory test world for one SkillEngine. Actors are points with teams and health.
+ * In-memory test world for one SkillEngine. Actors default to points and can opt into projectile hitboxes.
  * Obstacles affect projectiles and area queries. There are no vanilla invulnerability frames. Callers control
  * movement between ticks. Event accessors return snapshots in execution order.
  */
@@ -61,6 +63,7 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
         final Map<String, Double> attributes = new HashMap<>();
         double health;
         Vec3 position;
+        Vec3 halfExtents;
         Vec3 facing = new Vec3(1, 0, 0);
 
         Actor(UUID id, String team, double health, Vec3 position) {
@@ -123,6 +126,9 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
     private static final int INDEX_THRESHOLD = 64;
     private final Map<UUID, Actor> actors = new HashMap<>();
     private SpatialIndex<Actor> index;
+    // Horizontal broad phase indexes centers. Track multiplicity so removing the widest actor
+    // immediately shrinks subsequent projectile scans, including after a resize.
+    private final TreeMap<Double, Integer> halfWidths = new TreeMap<>();
     private final List<Hit> hits = new ArrayList<>();
     private final List<Heal> heals = new ArrayList<>();
     private final List<Fx> effects = new ArrayList<>();
@@ -201,7 +207,9 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
         engine.forget(id);
         stopAnchored(id);
         Actor removed = actors.remove(id);
-        if (removed == null || index == null) return;
+        if (removed == null) return;
+        removeWidth(removed);
+        if (index == null) return;
         // Avoid repeatedly rebuilding the index as actors join and leave near the threshold.
         if (actors.size() < INDEX_THRESHOLD / 2) index = null;
         else index.remove(removed, removed.position);
@@ -211,6 +219,30 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
         Actor actor = actors.get(id);
         if (actor == null) throw new IllegalArgumentException("Unknown actor " + id);
         return actor;
+    }
+
+    /** Centered projectile collision box, in blocks. Pass (0, 0) to restore a point.
+     * Range, area, aim and team queries still use the actor's center. */
+    public void setHitbox(UUID id, double width, double height) {
+        Actor actor = actor(id);
+        boolean point = width == 0 && height == 0;
+        if (!point && (!(width > 0 && height > 0) || !Double.isFinite(width) || !Double.isFinite(height)))
+            throw new IllegalArgumentException("Expected positive finite hitbox dimensions or (0, 0)");
+        removeWidth(actor);
+        actor.halfExtents = point ? null : new Vec3(width / 2, height / 2, width / 2);
+        if (!point) halfWidths.merge(actor.halfExtents.x(), 1, Integer::sum);
+    }
+
+    private void removeWidth(Actor actor) {
+        if (actor.halfExtents != null)
+            halfWidths.computeIfPresent(actor.halfExtents.x(), (width, count) -> count == 1 ? null : count - 1);
+    }
+
+    double maxHalfWidth() { return halfWidths.isEmpty() ? 0 : halfWidths.lastKey(); }
+
+    Aabb projectileBounds(UUID id, Vec3 center) {
+        Vec3 half = halfWidths.isEmpty() ? null : actor(id).halfExtents;
+        return half == null ? new Aabb(center, center) : new Aabb(center.subtract(half), center.add(half));
     }
 
     /** Team changes take effect on the next selection, without disturbing spatial membership. */

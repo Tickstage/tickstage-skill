@@ -147,7 +147,7 @@ public record OfflinePack(Map<String, Skill> skills, Map<String, ResourceDefinit
             if (config != null) {
                 var yaml = read(config);
                 var aliases = AttributeSources.configuredAliases(config.toString(), yaml);
-                if (pack != null) exclusive = ApiOnly.parse(config.toString(), yaml);
+                exclusive = ApiOnly.parse(config.toString(), yaml);
                 checks = checks.withAttributes(key -> builtinAttribute(key) || aliases.contains(key));
                 out.println("OK config " + config);
             } else {
@@ -232,7 +232,7 @@ public record OfflinePack(Map<String, Skill> skills, Map<String, ResourceDefinit
                 out.println("OK bindings " + inputs.size() + " " + bindings);
                 out.println(ITEMS);
             }
-            ApiOnly.validate(exclusive, skills.keySet(), sequences.values(), rules, inputs.values());
+            ApiOnly.validate(exclusive, skills, sequences.values(), rules, inputs.values());
         } catch (IllegalArgumentException | IOException error) {
             err.println(error.getMessage());
             result = 1;

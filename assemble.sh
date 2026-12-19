@@ -97,6 +97,17 @@ bundle() {
 bundle Play - gale_style
 bundle Emberblade emberblade emberblade:assault
 bundle Storm pack storm:pair
+# Compile the exact SDK output and replay the scripted flight against the packaged engine.
+mkdir -p "$stage/Swords/plugins"
+node sdk/examples/swords-pack.ts "$stage/Swords/plugins/TickstageSkill"
+cp paper/target/TickstageSkill.jar "$stage/Swords/plugins/"
+cp paper/src/main/resources/config.yml "$stage/Swords/plugins/TickstageSkill/"
+archive Swords
+mkdir "$stage/check-Swords"
+(cd "$stage/check-Swords" && jar -xf "$out/TickstageSkill-Swords.zip")
+java -jar "$tools/skill-check.jar" --pack "$stage/check-Swords/plugins/TickstageSkill"
+cp "$root/examples/SwordTrace.java" "$tools/"
+java -cp "$tools/preview/target/skill-preview.jar" "$tools/SwordTrace.java" "$stage/check-Swords/plugins/TickstageSkill" > "$tools/replays/swords.tsv" 2> "$tools/replays/swords.log" || { cat "$tools/replays/swords.log" >&2; exit 1; }
 archive Tools
 mkdir "$stage/check-tools"
 (
@@ -116,4 +127,4 @@ mkdir "$stage/check-tools"
 # 任一构建或联测失败时保留之前的整套产物。
 rm -f "$root/target/dist/TickstageSkill-Classes.zip"
 mv "$out"/*.zip "$root/target/dist/"
-echo "已生成独立新服包 Play、Emberblade、Storm 和离线工具包 Tools，目录 $root/target/dist"
+echo "已生成独立新服包 Play、Emberblade、Storm、Swords 和离线工具包 Tools，目录 $root/target/dist"

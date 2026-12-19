@@ -28,6 +28,28 @@ class CheckTest {
         return Files.writeString(temp.resolve(file), yaml).toString();
     }
 
+    @Test void rejectIndirectCommandsAndSharedOwnerReadsAcrossAccessDomains() throws IOException {
+        Files.createDirectory(temp.resolve("skills"));
+        String cfg = write("config.yml", "api-only-skills: [boss:summon]");
+        String boss = write("skills/boss.yml", """
+                id: boss:summon
+                target: self
+                release:
+                  - set: {key: var.owner.x, value: 1}
+                  - spawn: {group: swords, count: 1, lifetime: 1s, initial: hover, verbs: {recall: return}}
+                """);
+        String user = write("skills/user.yml", "id: user\ntarget: self\nrelease: [{command: {group: swords, verb: recall}}]");
+        assertEquals(1, run("--pack", temp.toString()));
+        assertTrue(stderr.toString().contains("object group"), stderr::toString);
+        assertEquals(1, run("--config", cfg, boss, user));
+        assertTrue(stderr.toString().contains("object group"), stderr::toString);
+        write("skills/user.yml", "id: boss:user\nrelease: [{damage: var.owner.x}]");
+        assertEquals(1, run("--pack", temp.toString()));
+        assertTrue(stderr.toString().contains("owner namespace"), stderr::toString);
+        write("config.yml", "api-only-skills: [boss:summon, boss:user]");
+        assertEquals(0, run("--pack", temp.toString()), stderr::toString);
+    }
+
     @Test void exclusiveIdsMustResolveAndCannotBeBoundByTheHost() throws IOException {
         Files.createDirectory(temp.resolve("skills"));
         write("skills/demo.yml", "id: spell\nrelease: [{damage: 2}]");

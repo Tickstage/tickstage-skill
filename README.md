@@ -4,7 +4,7 @@
 
 ## 独立使用
 
-在 Paper 1.21.11 新服根目录解压 Play、Emberblade、Storm 中的一个包。不要覆盖已有服务器。Play 预先启用示例按键和被动，单独安装 JAR 时默认关闭。给测试玩家授予 `tickstage.skill.use`，用 `/tskill list` 查看技能，按 bindings.yml 操作。被动还需授予相应的 `tickstage.skill.passive.<规则ID>`。不配置等级服务时，普通技能按 1 级使用。资源由本地账户管理。
+在 Paper 1.21.11 新服根目录解压 Play、Emberblade、Storm、Swords 中的一个包。不要覆盖已有服务器。Play 预先启用示例按键和被动，单独安装 JAR 时默认关闭。给测试玩家授予 `tickstage.skill.use`，用 `/tskill list` 查看技能，按 bindings.yml 操作。被动还需授予相应的 `tickstage.skill.passive.<规则ID>`。不配置等级服务时，普通技能按 1 级使用。资源由本地账户管理。
 
 ## 让外部插件提供等级
 
@@ -28,10 +28,16 @@ api-only-skills: [ember_bolt]
 
 ## 跨施法技能对象
 
-在源码 sdk 目录运行 `npm run example:swords -- /tmp/swords-demo`，或从 Tools 根目录运行 `node sdk/examples/swords-pack.ts /tmp/swords-demo`，使用不存在的新输出目录。示例用铁剑右键生成 12 个独立对象，潜行右键向自己仍存活的对象发出 recall。当前版本只变更逻辑状态，不生成可见模型或移动轨迹。
+在源码 sdk 目录运行 `npm run example:swords -- /tmp/swords-demo`，或从 Tools 根目录运行 `node sdk/examples/swords-pack.ts /tmp/swords-demo`，使用不存在的新输出目录。也可以直接解压 Swords 到独立新服。铁剑右键召唤十二剑，潜行左键列阵，瞄准敌人左键错峰追击，潜行右键提前召回，换手键发动引力黑洞。烈焰棒右键使三个浮游对象进入自动警戒，潜行右键解除。警戒对象每 20 刻错峰搜索最近的敌人，本体出击，命中后自动归队，不额外生成弹丸。Paper 通过现有粒子轨迹显示运动，未绑定剑模型。
+
+Tools 中的 replays/swords.tsv 和 swords.log 来自 SwordTrace.java 对交付包的逐刻模拟。可在 Tools 目录运行 `java -cp preview/target/skill-preview.jar SwordTrace.java <技能包目录>`，重现移动目标、主动召回和障碍物测试。离线测试可以通过 setHitbox 设置以坐标为中心的实体宽高，默认仍是点。Paper 使用实际包围盒和方块碰撞形状，真实伤害还受无敌帧等规则影响。
+
+运动参数 motion 使用格和 tick，spin 为度/刻，speed 为格/刻，stagger 为相邻对象发射间隔。orbit 和 formation 负责跟随，seek 沿每刻的线段检测最近碰撞，return 只检查地形，连续 20 刻被阻挡则解散。guard 负责自动索敌。区域更新之后先处理对象过期，再按创建顺序移动，然后处理独立投射物与到期施法。
 
 - 每个技能的 release 最多包含一次 spawn 或 command，前面只能有 set、add。推荐用 self 目标。每次可生成 1 到 64 个对象，寿命为 1 到 72000 tick。对象按施法者和完整组名隔离，建议使用带包名前缀的组名。旧对象使用创建时的指令表。
 - command 只改变支持该指令且需要切换状态的对象。没有匹配对象时返回 NO_OBJECT，不扣费，不启动冷却。前摇结束会再次检查。离场、死亡和关闭引擎会清理对象，取消原施法不会追溯销毁已生成对象。
-- var.cast.x 只属于一次施法，var.owner.x 在同一施法者、同一技能 ID 命名空间内共享，无前缀的技能共享默认空间，离场清除。变量名使用小写字母开头，后续可含小写字母、数字和下划线，总长最多 32。每个作用域最多存 64 个非零数，读取缺失键得到 0，写 0 释放位置，绝对值上限 10 亿。超界写入会导致动作执行失败。对象创建时复制施法变量，每个对象有独立的数值存储。对象变量仅供对象引擎使用。
+- var.cast.x 只属于一次施法，var.owner.x 在同一施法者、同一技能 ID 命名空间内共享，无前缀的技能共享默认空间，离场清除。变量名使用小写字母开头，后续可含小写字母、数字和下划线，总长最多 32。每个作用域最多存 64 个非零数，读取缺失键得到 0，写 0 释放位置，绝对值上限 10 亿。前置 set/add 先试算，失败返回 VARIABLE_ERROR，不扣费、不进冷却。已释放后的写入失败会终止后续动作，不退款。对象创建时复制施法变量，每个对象有独立的数值存储。对象变量仅供对象引擎使用。
 - 通过 limits.objects、objects-per-owner、object-work-per-tick 限制总数、每人数量及每刻创建和指令工作量。容量不足时拒绝整次操作。SkillSimulation.objectEvents() 可读出逐对象生命周期记录。宿主可将 ObjectEvents 作为 SkillEngine 的监听器，在每刻结束后用 drain 限量读取，dropped() 报告观测队列溢出。观测事件不驱动战斗结算。
 - config.yml 中的 api-only-skills 必须引用现有技能，禁止从玩家绑定、连招和被动引用这些 ID。修改该配置后重启。重载时按启动设置检查新目录，失败时保留上一版。
+
+玩家技能与 API 独占技能不能共享对象组或同时使用同一 owner 变量命名空间。已发布的这两类标识在重载时保留访问归属，改变归属需重启。

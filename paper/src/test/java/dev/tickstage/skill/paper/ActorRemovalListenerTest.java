@@ -29,14 +29,14 @@ class ActorRemovalListenerTest {
         return type.cast(Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[]{type}, handler));
     }
 
-    @Test void ignoresPlayersDisplaysUnloadsAndAlreadyHandledDeathsBeforeReadingAnId() {
-        var listener = new ActorRemovalListener(id -> fail("Unexpected removal " + id));
+    @Test void ignoresPlayersDisplaysAndAlreadyHandledDeathsBeforeReadingAnId() {
+        var listener = new ActorRemovalListener(id -> fail("Unexpected removal " + id), id -> fail("Unexpected detach " + id));
         InvocationHandler unexpected = (p, method, args) -> fail(method.toString());
         for (var type : List.of(Player.class, ItemDisplay.class, Projectile.class)) {
             Entity entity = proxy(type, unexpected);
             listener.removed(new EntityRemoveEvent(entity, PLUGIN));
         }
-        for (var cause : List.of(UNLOAD, DEATH, PLAYER_QUIT)) {
+        for (var cause : List.of(DEATH, PLAYER_QUIT)) {
             listener.removed(new EntityRemoveEvent(proxy(Husk.class, unexpected), cause));
         }
     }
@@ -51,7 +51,7 @@ class ActorRemovalListenerTest {
         var skill = new Skill("test", "Test", 8, 0, true, 100, List.of(new Action.Delay(10), new Action.Fx("spark")),
                 Map.of("mana", 5d), true, null, 0);
         try (var engine = new SkillEngine(world, pool)) {
-            var listener = new ActorRemovalListener(engine::forget);
+            var listener = new ActorRemovalListener(engine::forget, engine::detach);
             for (var cause : List.of(PLUGIN, DESPAWN, OUT_OF_WORLD, TRANSFORMATION, DISCARD, EXPLODE)) {
                 var id = UUID.randomUUID();
                 var mob = proxy(Husk.class, (p, method, args) -> {
@@ -62,7 +62,8 @@ class ActorRemovalListenerTest {
                 listener.removed(new EntityRemoveEvent(mob, UNLOAD));
                 assertEquals(20, engine.balance(id, "mana"));
                 assertEquals(100, engine.cooldownRemaining(id, "test"));
-                assertEquals(1, engine.activeCasts());
+                assertEquals(0, engine.activeCasts());
+                assertEquals(0, engine.pendingTasks());
                 listener.removed(new EntityRemoveEvent(mob, cause));
                 assertEquals(25, engine.balance(id, "mana"));
                 assertEquals(0, engine.cooldownRemaining(id, "test"));
