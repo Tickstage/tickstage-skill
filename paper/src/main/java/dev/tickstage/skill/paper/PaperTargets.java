@@ -25,13 +25,15 @@ enum PaperTargets implements Predicate<Entity> {
                 || (player.isOnline() && player.getGameMode() != GameMode.SPECTATOR));
     }
 
-    static boolean allowed(LivingEntity caster, LivingEntity target) {
+    boolean allowed(LivingEntity caster, LivingEntity target) {
         if (!usable(target) || caster.equals(target) || caster.getWorld() != target.getWorld()
                 || target.isInvulnerable()) return false;
         if (target instanceof Player player) {
             GameMode mode = player.getGameMode();
-            return (mode == GameMode.SURVIVAL || mode == GameMode.ADVENTURE) && player.getWorld().getPVP()
-                    && (!(caster instanceof Player source) || source.hasPermission(TickstageSkillPlugin.ADMIN));
+            if (mode != GameMode.SURVIVAL && mode != GameMode.ADVENTURE) return false;
+            if (caster instanceof Player source)
+                return player.getWorld().getPVP() && source.hasPermission(TickstageSkillPlugin.ADMIN);
+            return this == PLAYERS && caster instanceof Enemy;
         }
         return target instanceof Enemy;
     }

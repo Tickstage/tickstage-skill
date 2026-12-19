@@ -6,7 +6,13 @@ import dev.tickstage.skill.core.geometry.AreaShape;
 import dev.tickstage.skill.core.geometry.AreaTarget;
 import dev.tickstage.skill.core.projectile.Aim;
 import dev.tickstage.skill.core.projectile.Vec3;
+import dev.tickstage.skill.compiler.AttributeSources;
+import dev.tickstage.skill.core.combat.Attributes;
 import org.bukkit.GameMode;
+import org.bukkit.damage.DamageSource;
+import org.bukkit.event.entity.EntityDamageByEntityEvent;
+import org.bukkit.event.entity.EntityDamageEvent;
+import org.bukkit.plugin.SimpleServicesManager;
 import org.bukkit.Location;
 import org.bukkit.Server;
 import org.bukkit.World;
@@ -66,12 +72,17 @@ class PaperTargetsTest {
         final UUID id = UUID.randomUUID();
         final LivingEntity entity;
         World dimension = world;
+        Runnable received = () -> fail("Unexpected damage");
         GameMode mode = GameMode.SURVIVAL;
         boolean valid = true, dead, invulnerable, admin, online = true;
 
         Actor(Class<? extends LivingEntity> type, int z) {
             entity = proxy(type, (p, method, args) -> switch (method.getName()) {
                 case "getUniqueId" -> id;
+                case "getHealth" -> 20d;
+                case "getAbsorptionAmount" -> 0d;
+                case "getNoDamageTicks", "getMaximumNoDamageTicks" -> 0;
+                case "damage" -> { received.run(); yield null; }
                 case "getWorld" -> dimension;
                 case "getGameMode" -> mode;
                 case "isValid" -> valid;
@@ -172,7 +183,14 @@ class PaperTargetsTest {
         assertNoPlayer();
         player.dimension = world;
         pvp = false;
-        assertNoPlayer();
+        assertTrue(enabled.canTarget(monster.id, monster.id, player.id, 5));
+        assertFalse(disabled.canTarget(monster.id, monster.id, player.id, 5));
+        assertSame(player.entity, PaperCombatWorld.aim(monster.entity, 5, true));
+        assertEquals(List.of(player.id), area(enabled, monster));
+        assertEquals(player.id, trace(enabled, monster, Set.of()));
+        assertEquals(player.id, enabled.nearestEnemy(monster.id, monster.id, 5, Set.of()).orElseThrow());
+        var neutral = new Actor(LivingEntity.class, 4);
+        assertFalse(enabled.canTarget(neutral.id, neutral.id, player.id, 5));
     }
 
     private void assertNoPlayer() {
@@ -207,7 +225,8 @@ class PaperTargetsTest {
         player.mode = GameMode.ADVENTURE;
         assertEquals(List.of(player.id), query.aimed(monster.id, aim, shape, 8, true, AreaTarget.MOB_PLAYERS));
         pvp = false;
-        assertTrue(query.aimed(monster.id, aim, shape, 8, true, AreaTarget.MOB_PLAYERS).isEmpty());
+        assertEquals(List.of(player.id), query.aimed(monster.id, aim, shape, 8, true, AreaTarget.MOB_PLAYERS));
+        assertTrue(query.aimed(player.id, aim, shape, 8, true, AreaTarget.MOB_PLAYERS).isEmpty());
     }
 
     @Test void warningFollowsBothEdgesAndArcForEveryFacing() {
@@ -222,5 +241,33 @@ class PaperTargetsTest {
                         / point.length() / Math.hypot(direction.x(), direction.z()), 1e-8);
             }
         }
+    }
+
+    @SuppressWarnings("removal")
+    @Test void enemyDamageStillRunsThroughNativeCancellationWithPvpDisabled() {
+        pvp = false;
+        var logger = java.util.logging.Logger.getAnonymousLogger();
+        var bridge = new CombatBridge(new SimpleServicesManager(), logger, AttributeSources.combat("config", ""), null);
+        var watch = bridge.watch();
+        watch.start(monster.id);
+        var source = proxy(DamageSource.class, (p, m, args) -> monster.entity);
+        player.received = () -> {
+            var event = new EntityDamageByEntityEvent(monster.entity, player.entity,
+                    EntityDamageEvent.DamageCause.ENTITY_ATTACK, source, 6);
+            event.setCancelled(true);
+            watch.damage(event);
+        };
+        for (boolean global : List.of(false, true)) {
+            var host = new PaperCombatWorld(server, logger, bridge, null, null, null, global);
+            var pipeline = host.damagePipeline(new Attributes((id, key) -> 0));
+            pipeline.apply(new DamageRequest(monster.id, player.id, "strike", 6, "raw", 1, 0, !global));
+            assertTrue(watch.describe().getLast().contains("MONITOR 观测到取消"));
+        }
+        assertTrue(watch.describe().getFirst().contains("取消 2"));
+        player.received = () -> fail("Unauthorized native damage");
+        var host = new PaperCombatWorld(server, logger, bridge, null, null, null);
+        assertEquals(DamageResult.unknown(), host.damage(new DamageRequest(monster.id, player.id, "strike", 6, "raw")));
+        player.invulnerable = true;
+        assertEquals(DamageResult.unknown(), host.damage(new DamageRequest(monster.id, player.id, "strike", 6, "raw", 1, 0, true)));
     }
 }

@@ -32,6 +32,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
 import java.util.function.Consumer;
 
 public final class SkillEngine implements AutoCloseable {
@@ -228,29 +229,42 @@ public final class SkillEngine implements AutoCloseable {
     }
 
     public CastResult cast(UUID caster, UUID target, Skill skill, int level) {
-        return begin(caster, target, null, skill, level, null);
+        return begin(caster, target, null, skill, level, null, ignored -> true);
     }
 
     public CastResult castChecked(UUID caster, UUID target, Skill skill, int level, BooleanSupplier permit) {
-        return begin(caster, target, null, skill, level, Objects.requireNonNull(permit));
+        return castChecked(caster, target, skill, level, permit, ignored -> true);
+    }
+
+    public CastResult castChecked(UUID caster, UUID target, Skill skill, int level, BooleanSupplier permit,
+                                  Predicate<UUID> recipientPermit) {
+        return begin(caster, target, null, skill, level, Objects.requireNonNull(permit),
+                Objects.requireNonNull(recipientPermit));
     }
 
     public CastResult castAt(UUID caster, GroundPoint point, Skill skill, int level) {
-        return beginAt(caster, point, skill, level, null);
+        return beginAt(caster, point, skill, level, null, ignored -> true);
     }
 
     public CastResult castAtChecked(UUID caster, GroundPoint point, Skill skill, int level, BooleanSupplier permit) {
-        return beginAt(caster, point, skill, level, Objects.requireNonNull(permit));
+        return castAtChecked(caster, point, skill, level, permit, ignored -> true);
     }
 
-    private CastResult beginAt(UUID caster, GroundPoint point, Skill skill, int level, BooleanSupplier permit) {
+    public CastResult castAtChecked(UUID caster, GroundPoint point, Skill skill, int level, BooleanSupplier permit,
+                                  Predicate<UUID> recipientPermit) {
+        return beginAt(caster, point, skill, level, Objects.requireNonNull(permit),
+                Objects.requireNonNull(recipientPermit));
+    }
+
+    private CastResult beginAt(UUID caster, GroundPoint point, Skill skill, int level, BooleanSupplier permit,
+                               Predicate<UUID> recipientPermit) {
         if (dispatch.closed()) return CastResult.CLOSED;
         if (point == null || !skill.pointTarget()) return CastResult.INVALID_TARGET;
-        return begin(caster, null, point, skill, level, permit);
+        return begin(caster, null, point, skill, level, permit, recipientPermit);
     }
 
     private CastResult begin(UUID caster, UUID target, GroundPoint point, Skill skill, int level,
-                             BooleanSupplier permit) {
+                             BooleanSupplier permit, Predicate<UUID> recipientPermit) {
         if (dispatch.closed()) return CastResult.CLOSED;
         Objects.requireNonNull(skill);
         if (level < 1 || level > skill.maxLevel())
@@ -273,7 +287,7 @@ public final class SkillEngine implements AutoCloseable {
             claim.release();
             return CastResult.COMBAT_UNAVAILABLE;
         }
-        Cast cast = new Cast(caster, target, skill, claim, level, permit);
+        Cast cast = new Cast(caster, target, skill, claim, level, permit, recipientPermit);
         cast.point = point;
         active.put(caster, cast);
         latest.putLast(caster, cast.handle);
@@ -401,6 +415,13 @@ public final class SkillEngine implements AutoCloseable {
             return stopped + objects.clearOwned(owner) + zones.clearOwned(owner)
                     + (flights == null ? 0 : flights.clearOwned(owner)) + effects.stopFx(owner, 0);
         } finally { dispatch.leave(); }
+    }
+
+    public boolean interruptCast(CastHandle handle) {
+        if (handle == null || !handle.belongsTo(identity) || dispatch.closed()
+                || handle.phase != CastStatus.Phase.PREPARING) return false;
+        Cast cast = active.get(handle.owner());
+        return cast != null && cast.handle == handle && cast.due > 0 && !cast.released && interrupt(handle.owner());
     }
 
     public boolean interrupt(UUID caster) {
@@ -722,6 +743,7 @@ public final class SkillEngine implements AutoCloseable {
         boolean failed;
         final Reservations.Claim claim;
         final BooleanSupplier permit;
+        final Predicate<UUID> recipientPermit;
         long due;
         boolean released;
         long chargeStart = -1;
@@ -735,9 +757,11 @@ public final class SkillEngine implements AutoCloseable {
         Set<UUID> excluded;
         UUID previous;
 
-        Cast(UUID caster, UUID target, Skill skill, Reservations.Claim claim, int level, BooleanSupplier permit) {
+        Cast(UUID caster, UUID target, Skill skill, Reservations.Claim claim, int level, BooleanSupplier permit,
+             Predicate<UUID> recipientPermit) {
             handle = new CastHandle(identity, caster, skill.id(), now);
             this.permit = permit;
+            this.recipientPermit = recipientPermit;
             if (skill.plan().variables) {
                 String id = skill.id();
                 String namespace = id.contains(":") ? id.substring(0, id.indexOf(':')) : "";
@@ -792,6 +816,14 @@ public final class SkillEngine implements AutoCloseable {
             due = now + ticks;
             schedule.computeIfAbsent(due, ignored -> new LinkedHashSet<>()).add(this);
             pending++;
+        }
+
+        @Override public boolean permitsRecipient(UUID victim) {
+            try {
+                return running() && recipientPermit.test(victim) && running();
+            } catch (RuntimeException | LinkageError failure) {
+                return false;
+            }
         }
 
         boolean authorized() {
@@ -865,6 +897,7 @@ public final class SkillEngine implements AutoCloseable {
                         for (var victim : targets) {
                             if (!alive(caster)) return;
                             if (!alive(victim)) continue;
+                            if (area.target() == AreaTarget.MOB_PLAYERS && !permitsRecipient(victim)) continue;
                             effects.batch(caster, center, victim, skill.id(), this, power, area.target(), point)
                                     .run(area.effects());
                         }

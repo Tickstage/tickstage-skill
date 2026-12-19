@@ -36,7 +36,7 @@ final class PaperMotion implements MotionWorld {
         if (!server.isPrimaryThread() || !combat.active(caster) || !combat.active(target)
                 || !(server.getEntity(caster) instanceof LivingEntity source)
                 || !(server.getEntity(target) instanceof LivingEntity victim)
-                || !PaperCombatWorld.permitted(source, victim)) return Optional.empty();
+                || !combat.validHit(source, victim)) return Optional.empty();
         if (kind != MotionSpec.Kind.DASH && (!(victim instanceof Enemy) || victim instanceof Player))
             return Optional.empty();
         var a = center(source);

@@ -100,7 +100,7 @@ final class PaperCombatWorld implements CombatWorld {
         Location eye = caster.getEyeLocation();
         var hit = caster.getWorld().rayTrace(eye, eye.getDirection(), range,
                 FluidCollisionMode.NEVER, true, 0.15,
-                entity -> targets.test(entity) && PaperTargets.allowed(caster, (LivingEntity) entity));
+                entity -> targets.test(entity) && targets.allowed(caster, (LivingEntity) entity));
         return hit != null && hit.getHitEntity() instanceof LivingEntity victim ? victim : null;
     }
 
@@ -136,15 +136,17 @@ final class PaperCombatWorld implements CombatWorld {
         return living(actor) != null;
     }
 
-    static boolean permitted(LivingEntity caster, LivingEntity target) {
-        return PaperTargets.usable(caster) && PaperTargets.allowed(caster, target);
-    }
-
-    private boolean validHit(LivingEntity caster, LivingEntity target) {
+    boolean validHit(LivingEntity caster, LivingEntity target) {
         if (caster == null) return false;
         var targets = automatic(caster);
         if (targets == PaperTargets.PLAYERS && !targets.test(target)) return false;
-        return PaperTargets.allowed(caster, target);
+        return targets.allowed(caster, target);
+    }
+
+    private boolean validDamage(LivingEntity caster, LivingEntity target, DamageRequest request) {
+        if (!request.mobPlayers()) return validHit(caster, target);
+        return caster instanceof org.bukkit.entity.Enemy && target instanceof Player
+                && PaperTargets.PLAYERS.allowed(caster, target);
     }
 
     @Override
@@ -165,9 +167,10 @@ final class PaperCombatWorld implements CombatWorld {
         Location center = origin.getLocation();
         UUID best = null;
         double distance = radius * radius;
-        for (var enemy : origin.getWorld().getNearbyLivingEntities(center, radius, automatic(source))) {
+        var targets = automatic(source);
+        for (var enemy : origin.getWorld().getNearbyLivingEntities(center, radius, targets)) {
             UUID id = enemy.getUniqueId();
-            if (excluded.contains(id) || !PaperTargets.allowed(source, enemy)) continue;
+            if (excluded.contains(id) || !targets.allowed(source, enemy)) continue;
             double d = center.distanceSquared(enemy.getLocation());
             if (d > distance || (d == distance && best != null && id.compareTo(best) >= 0)) continue;
             if (!origin.hasLineOfSight(enemy)) continue;
@@ -244,7 +247,7 @@ final class PaperCombatWorld implements CombatWorld {
     @Override
     public DamageResult damage(DamageRequest request) {
         var caster = living(request.caster());
-        if (!(server.getEntity(request.target()) instanceof LivingEntity victim) || !validHit(caster, victim))
+        if (!(server.getEntity(request.target()) instanceof LivingEntity victim) || !validDamage(caster, victim, request))
             return DamageResult.unknown();
         skillDamageDepth++;
         try {

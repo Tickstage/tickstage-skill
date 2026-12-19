@@ -9,6 +9,7 @@ import java.util.Objects;
 import java.util.StringJoiner;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
 
 final class CastMetrics {
     private final SkillEngine engine;
@@ -55,18 +56,24 @@ final class CastMetrics {
     }
 
     CastResult cast(UUID actor, UUID target, Skill skill, int level, BooleanSupplier permit) {
+        return cast(actor, target, skill, level, permit, ignored -> true);
+    }
+
+    CastResult cast(UUID actor, UUID target, Skill skill, int level, BooleanSupplier permit,
+                    Predicate<UUID> recipientPermit) {
         long start = System.nanoTime();
         try {
-            return casts.count(engine.castChecked(actor, target, skill, level, permit));
+            return casts.count(engine.castChecked(actor, target, skill, level, permit, recipientPermit));
         } finally {
             record(start, casts);
         }
     }
 
-    CastResult castAt(UUID actor, GroundPoint point, Skill skill, int level, BooleanSupplier permit) {
+    CastResult castAt(UUID actor, GroundPoint point, Skill skill, int level, BooleanSupplier permit,
+                      Predicate<UUID> recipientPermit) {
         long start = System.nanoTime();
         try {
-            return casts.count(engine.castAtChecked(actor, point, skill, level, permit));
+            return casts.count(engine.castAtChecked(actor, point, skill, level, permit, recipientPermit));
         } finally {
             record(start, casts);
         }

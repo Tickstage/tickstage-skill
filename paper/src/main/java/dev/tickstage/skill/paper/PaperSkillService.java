@@ -15,6 +15,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.function.Consumer;
 
@@ -58,42 +59,56 @@ final class PaperSkillService implements TickstageSkillApi {
 
     @Override
     public Result cast(UUID caster, UUID target, String skillId, int level, BooleanSupplier permit) {
+        return cast(caster, target, skillId, level, permit, ignored -> true);
+    }
+
+    private Result cast(UUID caster, UUID target, String skillId, int level, BooleanSupplier permit,
+                        Predicate<UUID> recipientPermit) {
         Objects.requireNonNull(permit);
         checkThread();
         if (engine == null) return Result.CLOSED;
         if (events.delivering()) return Result.BUSY;
         Skill skill = skillId == null ? null : catalog.get().get(skillId);
         if (skill == null) return Result.UNKNOWN_SKILL;
-        return translate(metrics.cast(caster, target, skill, level, permit));
+        return translate(metrics.cast(caster, target, skill, level, permit, recipientPermit));
     }
 
     @Override
     public Result castAt(UUID caster, GroundPoint point, String skillId, int level, BooleanSupplier permit) {
+        return castAt(caster, point, skillId, level, permit, ignored -> true);
+    }
+
+    private Result castAt(UUID caster, GroundPoint point, String skillId, int level, BooleanSupplier permit,
+                        Predicate<UUID> recipientPermit) {
         Objects.requireNonNull(permit);
         checkThread();
         if (engine == null) return Result.CLOSED;
         if (events.delivering()) return Result.BUSY;
         Skill skill = skillId == null ? null : catalog.get().get(skillId);
         if (skill == null) return Result.UNKNOWN_SKILL;
-        return translate(metrics.castAt(caster, point, skill, level, permit));
+        return translate(metrics.castAt(caster, point, skill, level, permit, recipientPermit));
     }
 
     @Override
-    public TrackedCast castTracked(UUID caster, UUID target, String skillId, int level, BooleanSupplier permit) {
+    public TrackedCast castTracked(UUID caster, UUID target, String skillId, int level, BooleanSupplier permit,
+                                   Predicate<UUID> recipientPermit) {
+        Objects.requireNonNull(recipientPermit);
         checkThread();
         var current = engine;
         if (current == null) return new TrackedCast(Result.CLOSED, null);
         return ledger.track(() -> current.lastCast(caster),
-                () -> tracked(current, caster, cast(caster, target, skillId, level, permit)));
+                () -> tracked(current, caster, cast(caster, target, skillId, level, permit, recipientPermit)));
     }
 
     @Override
-    public TrackedCast castAtTracked(UUID caster, GroundPoint point, String skillId, int level, BooleanSupplier permit) {
+    public TrackedCast castAtTracked(UUID caster, GroundPoint point, String skillId, int level, BooleanSupplier permit,
+                                   Predicate<UUID> recipientPermit) {
+        Objects.requireNonNull(recipientPermit);
         checkThread();
         var current = engine;
         if (current == null) return new TrackedCast(Result.CLOSED, null);
         return ledger.track(() -> current.lastCast(caster),
-                () -> tracked(current, caster, castAt(caster, point, skillId, level, permit)));
+                () -> tracked(current, caster, castAt(caster, point, skillId, level, permit, recipientPermit)));
     }
 
     private static TrackedCast tracked(SkillEngine current, UUID caster, Result result) {
@@ -147,6 +162,11 @@ final class PaperSkillService implements TickstageSkillApi {
 
     @Override public DamageHistory damageHistory(CastHandle handle) {
         return status(handle) == null ? null : ledger.snapshot(handle.id());
+    }
+
+    @Override public boolean interruptCast(CastHandle handle) {
+        checkThread();
+        return engine != null && !events.delivering() && engine.interruptCast(handle);
     }
 
     @Override public boolean clearCast(CastHandle handle) {

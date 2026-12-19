@@ -31,6 +31,7 @@ final class EffectExecutor {
     interface Source {
         boolean running();
         boolean permitsHealing();
+        default boolean permitsRecipient(UUID victim) { return false; }
     }
 
     private record PlaybackKey(UUID owner, long castId, String skill) {}
@@ -147,7 +148,10 @@ final class EffectExecutor {
             return dispatch.current(caster, origin, target) && (source == null || source.running());
         }
 
-        @Override public boolean getAsBoolean() { return current(); }
+        @Override public boolean getAsBoolean() {
+            if (selection != AreaTarget.MOB_PLAYERS) return current();
+            return current() && source != null && source.permitsRecipient(target) && current();
+        }
 
         private boolean permitted() {
             return selection == null || selection == AreaTarget.ENEMIES
@@ -223,7 +227,8 @@ final class EffectExecutor {
         private void hit(Action.Damage hit) {
             double amount = hit.amount().evaluateWith(values, caster, target, power.level) * power.scale;
             if (amount <= 0 || !current() || !world.active(caster) || !world.active(target) || !current()) return;
-            var result = damage.apply(new DamageRequest(caster, target, id, amount, hit.type(), power.castId, 0), this);
+            var result = damage.apply(new DamageRequest(caster, target, id, amount, hit.type(), power.castId, 0,
+                    selection == AreaTarget.MOB_PLAYERS), this);
             if (result.outcome() != DamageResult.Outcome.APPLIED || result.healthLost() <= 0) return;
             if (!dispatch.current(caster) || !world.active(caster) || source != null && !source.running()) return;
             if (hit.lifeSteal() > 0) world.heal(caster, caster, result.healthLost() * hit.lifeSteal());

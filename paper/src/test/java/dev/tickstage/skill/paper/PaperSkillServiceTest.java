@@ -580,4 +580,37 @@ class PaperSkillServiceTest {
         assertEquals("", api.targetType("wave"));
         assertEquals(-1, api.range("wave", 1));
     }
+
+    @Test void interruptOnlyStopsTheMatchingInterruptiblePreparation() {
+        var acts = List.<Action>of(new Action.Delay(3), new Action.Damage(Formula.compile("1"), "physical"));
+        catalog.put("wave", new Skill("wave", "Wave", 8, 1, true, 0, acts));
+        catalog.put("fixed", new Skill("fixed", "Fixed", 8, 1, false, 0, acts));
+        var old = api.castTracked(caster, target, "wave", 1).handle();
+        assertEquals(1, engine.clearSkills(Set.of("wave")));
+        var active = api.castTracked(caster, target, "wave", 1).handle();
+        assertFalse(api.interruptCast(null));
+        assertFalse(api.interruptCast(old));
+        assertFalse(api.clearCast(old));
+        try (var other = new SkillEngine(world)) {
+            var replacement = new PaperSkillService(other, () -> catalog, () -> true);
+            var foreign = replacement.castTracked(caster, target, "wave", 1).handle();
+            assertFalse(api.interruptCast(foreign));
+            assertFalse(replacement.interruptCast(active));
+        }
+        assertTrue(api.interruptCast(active));
+        assertEquals(Phase.INTERRUPTED, api.status(active).phase());
+        assertFalse(api.interruptCast(active));
+        var fixedCast = api.castTracked(caster, target, "fixed", 1).handle();
+        assertFalse(api.interruptCast(fixedCast));
+        assertTrue(api.clearCast(fixedCast));
+        var released = api.castTracked(caster, target, "wave", 1).handle();
+        engine.tick();
+        assertEquals(Phase.RELEASED, api.status(released).phase());
+        assertFalse(api.interruptCast(released));
+        assertTrue(api.clearCast(released));
+        for (int i = 0; i < 5; i++) engine.tick();
+        assertEquals(0, submissions);
+        service.close();
+        assertFalse(api.interruptCast(active));
+    }
 }

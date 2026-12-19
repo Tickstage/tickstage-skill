@@ -99,10 +99,11 @@ final class PaperProjectiles implements ProjectileWorld {
         double wall = terrain(world, bounds, from, to, radius);
         if (wall == 0) return Collision.block(0);
         Collision best = null;
-        for (var entity : world.getNearbyEntities(bounds, combat.automatic(caster))) {
+        var targets = combat.automatic(caster);
+        for (var entity : world.getNearbyEntities(bounds, targets)) {
             var enemy = (LivingEntity) entity;
             UUID id = enemy.getUniqueId();
-            if (excluded.contains(id) || !PaperTargets.allowed(caster, enemy)) continue;
+            if (excluded.contains(id) || !targets.allowed(caster, enemy)) continue;
             var contact = box(enemy.getBoundingBox()).expand(radius).intersect(from, to);
             if (contact.isEmpty()) continue;
             double t = contact.getAsDouble();

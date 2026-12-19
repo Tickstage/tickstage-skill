@@ -99,7 +99,7 @@ final class PaperAreas implements AreaQuery {
         for (var entity : world.getNearbyEntities(bounds, filter)) {
             var candidate = (LivingEntity) entity;
             boolean allowed = friendly ? PaperParty.allows(source, candidate, members, recipients == AreaTarget.PARTY)
-                    : PaperTargets.allowed(source, candidate);
+                    : filter.allowed(source, candidate);
             if (allowed) nearest.offer(candidate.getUniqueId(), point(candidate));
         }
         return nearest.result();

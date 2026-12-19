@@ -148,11 +148,11 @@ class PaperAimedAreasTest {
         assertEquals(3, partyReads);
     }
 
-    @Test void enemyCastersRespectPlayerProtectionAndPvp() {
+    @Test void optedInEnemyCastersRespectPlayerProtectionInBothWorldModes() {
         var monster = new Actor(Enemy.class, 2, 1.4, 2);
         var player = new Actor(Player.class, 4, 2, 2);
         var cone = new AreaShape.Cone(5, 1);
-        assertTrue(areas.aimed(monster.id, EAST, cone, 4, false, ENEMIES).isEmpty());
+        assertEquals(List.of(player.id), areas.aimed(monster.id, EAST, cone, 4, false, ENEMIES));
         pvp = true;
         assertEquals(List.of(player.id), areas.aimed(monster.id, EAST, cone, 4, false, ENEMIES));
         player.mode = GameMode.CREATIVE;

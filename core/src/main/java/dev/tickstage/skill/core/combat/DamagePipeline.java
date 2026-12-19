@@ -75,7 +75,7 @@ public final class DamagePipeline {
         if (amount == 0) return complete(request, 0, new DamageResult(DamageResult.Outcome.IMMUNE, 0));
         if (!current.getAsBoolean()) return complete(request, 0, new DamageResult(DamageResult.Outcome.CANCELLED, 0));
         var resolved = amount == request.amount() ? request : new DamageRequest(
-                request.caster(), request.target(), request.skillId(), amount, request.type(), request.castId(), request.objectId());
+                request.caster(), request.target(), request.skillId(), amount, request.type(), request.castId(), request.objectId(), request.mobPlayers());
         return complete(request, amount, Objects.requireNonNull(committer.commit(resolved)));
     }
 

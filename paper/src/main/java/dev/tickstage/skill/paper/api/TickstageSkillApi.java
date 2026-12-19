@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
 import java.util.function.Consumer;
 
 public interface TickstageSkillApi {
@@ -46,13 +47,23 @@ public interface TickstageSkillApi {
         }
     }
 
-    TrackedCast castTracked(UUID caster, UUID target, String skillId, int level, BooleanSupplier permit);
+    default TrackedCast castTracked(UUID caster, UUID target, String skillId, int level, BooleanSupplier permit) {
+        return castTracked(caster, target, skillId, level, permit, ignored -> true);
+    }
+
+    TrackedCast castTracked(UUID caster, UUID target, String skillId, int level, BooleanSupplier permit,
+                              Predicate<UUID> recipientPermit);
 
     default TrackedCast castTracked(UUID caster, UUID target, String skillId, int level) {
         return castTracked(caster, target, skillId, level, () -> true);
     }
 
-    TrackedCast castAtTracked(UUID caster, GroundPoint point, String skillId, int level, BooleanSupplier permit);
+    default TrackedCast castAtTracked(UUID caster, GroundPoint point, String skillId, int level, BooleanSupplier permit) {
+        return castAtTracked(caster, point, skillId, level, permit, ignored -> true);
+    }
+
+    TrackedCast castAtTracked(UUID caster, GroundPoint point, String skillId, int level, BooleanSupplier permit,
+                              Predicate<UUID> recipientPermit);
 
     default TrackedCast castAtTracked(UUID caster, GroundPoint point, String skillId, int level) {
         return castAtTracked(caster, point, skillId, level, () -> true);
@@ -91,6 +102,8 @@ public interface TickstageSkillApi {
     }
 
     DamageHistory damageHistory(CastHandle handle);
+
+    boolean interruptCast(CastHandle handle);
 
     boolean clearCast(CastHandle handle);
 
