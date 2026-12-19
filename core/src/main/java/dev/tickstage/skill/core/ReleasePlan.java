@@ -11,13 +11,11 @@ import java.util.AbstractList;
 import java.util.List;
 import java.util.RandomAccess;
 
-/** Immutable release list. Compute admission requirements once, without retaining old catalog versions. */
 final class ReleasePlan extends AbstractList<Action> implements RandomAccess {
     private final List<Action> actions;
     final List<ExtensionSignature> extensions;
     final Set<String> explicitAttributes, builtinAttributes, casterResources, resources;
 
-    /** Collected during the existing bounded action walk. Never queries the host or a live actor. */
     static final class Dependencies {
         final Map<String, ExtensionSignature> contracts = new LinkedHashMap<>();
         final Set<String> explicit = new HashSet<>();

@@ -9,7 +9,6 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 
-/** Immutable per-stack modifiers and optional damage actions. A zero interval disables pulses. */
 public record StatusDefinition(String id, int durationTicks, int maxStacks, Refresh refresh,
                                List<Modifier> modifiers, int intervalTicks,
                                Action.Damage periodic, Action.Damage onFull, Set<Control> controls) {

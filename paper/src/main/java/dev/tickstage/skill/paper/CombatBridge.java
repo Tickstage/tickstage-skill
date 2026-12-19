@@ -22,7 +22,6 @@ import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.logging.Logger;
 
-/** Main-thread bridge. Resolve registrations only at startup and when this service changes. */
 final class CombatBridge {
     private final Mode mode;
     private final DamageWatch watch = new DamageWatch();
@@ -95,7 +94,6 @@ final class CombatBridge {
         return source == null ? local.get(actor, key) : routes.read(actor, key, source, local);
     }
 
-    /** The host's committer rechecks targeting before routing delegated hits to submit. */
     DamagePipeline pipeline(Attributes attributes, DamagePipeline.Committer commit) {
         DamagePipeline.Committer checked = request -> {
             if (!available()) throw new IllegalStateException("战斗服务不可用");

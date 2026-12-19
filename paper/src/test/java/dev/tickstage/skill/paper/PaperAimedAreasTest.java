@@ -47,7 +47,6 @@ class PaperAimedAreasTest {
             var start = (Location) args[0];
             assertSame(p, start.getWorld());
             assertEquals(new Vector(EYE.x(), EYE.y(), EYE.z()), start.toVector());
-            // Block only the straight-ahead ray.
             yield ((Vector) args[1]).getZ() == 0 ? new RayTraceResult(start.toVector()) : null;
         }
         default -> throw new AssertionError(method);
@@ -97,7 +96,7 @@ class PaperAimedAreasTest {
 
     @Test void sectorUsesCapturedEyeHeightAndDirectionAndTestsCandidateCenters() {
         var front = new Actor(Enemy.class, 5, 2, 2);
-        new Actor(Enemy.class, 4, 1.4, 2); // The body overlaps, its center does not.
+        new Actor(Enemy.class, 4, 1.4, 2);
         new Actor(Enemy.class, 1, 2, 2);
         new Actor(Enemy.class, 2, 2, 4);
         var sector = new AreaShape.Sector(3, .25, 60);

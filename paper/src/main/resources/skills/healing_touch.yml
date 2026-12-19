@@ -1,6 +1,5 @@
 id: healing_touch
 name: 愈合之触
-# 瞄准另一名队友，或 /tskill cast healing_touch 玩家名。前摇期间失去目标不扣法力。
 target: {type: ally, range: 16}
 cost: {mana: 10}
 cooldown: 5s

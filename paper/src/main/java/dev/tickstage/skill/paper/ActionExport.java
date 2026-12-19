@@ -8,7 +8,6 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 
-/** Only the frozen declarations leave the server thread. Readers always see a complete snapshot. */
 final class ActionExport {
     private ActionExport() {}
 

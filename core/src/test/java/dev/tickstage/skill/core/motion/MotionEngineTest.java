@@ -286,7 +286,6 @@ class MotionEngineTest implements MotionWorld {
         assertTrue(engine.start(A, d, PUSH));
         assertTrue(engine.start(A, e, DASH_FOUR));
         assertEquals(Set.of(A, e), others);
-        // C is in the middle of A's list. The replacement is now linked to B.
         assertTrue(engine.start(B, C, PUSH));
         assertTrue(engine.stop(B));
         engine.forget(A);

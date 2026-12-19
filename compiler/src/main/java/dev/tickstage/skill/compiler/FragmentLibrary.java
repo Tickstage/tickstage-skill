@@ -12,7 +12,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/** Each load or skill compilation owns its graph traversal. Only the sealed catalog is shared. */
 final class FragmentLibrary {
     record Fragment(List<Action> actions, Set<String> topLevelKeys, int depth, int cost) {}
     record Catalog(Map<String, Fragment> ready, Map<String, FragmentTemplate> templates, SkillValidation validation) {
@@ -55,7 +54,6 @@ final class FragmentLibrary {
         return new Catalog(Map.copyOf(compiled), Map.copyOf(templates), validation);
     }
 
-    /** Check a definition in isolation. Target restrictions belong to the receiving skill. */
     static void validate(YamlValue at, String label, List<Action> actions, SkillValidation validation) {
         try {
             Skill.checkRelease(actions);
@@ -79,7 +77,6 @@ final class FragmentLibrary {
         }
         var bound = definition.bind(call, caller, compiler, validation);
         var result = compile(definition, call.at(), bound);
-        // Only the initial graph walk can discover an uncached no-argument dependency.
         if (loading && call.args().isEmpty()) compiled.put(id, result);
         return result;
     }

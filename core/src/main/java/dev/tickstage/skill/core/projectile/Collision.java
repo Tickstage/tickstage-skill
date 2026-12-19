@@ -3,7 +3,6 @@ package dev.tickstage.skill.core.projectile;
 import java.util.Objects;
 import java.util.UUID;
 
-/** Fraction along the queried segment, with null target for terrain. */
 public record Collision(double fraction, UUID target) {
     public Collision {
         if (!(fraction >= 0 && fraction <= 1)) throw new IllegalArgumentException("Expected fraction in [0,1]");

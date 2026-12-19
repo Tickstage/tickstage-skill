@@ -12,14 +12,12 @@ import java.util.UUID;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
 
-/** Single-threaded, driven by the host at 20 ticks per second. */
 public final class ProjectileEngine implements AutoCloseable {
     public enum Contact { HIT, BLOCK, REFLECT }
 
     private final ProjectileWorld world;
     private final Function<UUID, Contact> defense;
     private final Map<Long, Flight> flights = new LinkedHashMap<>();
-    // Each flight has exactly one owner. Link siblings directly to avoid per-shot set entries.
     private final Map<UUID, Flight> byOwner = new HashMap<>();
     private Flight[] snapshot = new Flight[0];
     private long lastId;
@@ -30,13 +28,11 @@ public final class ProjectileEngine implements AutoCloseable {
         this(world, actor -> Contact.HIT);
     }
 
-    /** Resolve entity defenses before counting a hit. Terrain always stops the flight. */
     public ProjectileEngine(ProjectileWorld world, Function<UUID, Contact> defense) {
         this.world = Objects.requireNonNull(world);
         this.defense = Objects.requireNonNull(defense);
     }
 
-    /** Target may be null. Each hit receives the current owner and the actor contacted. */
     public long launch(UUID owner, UUID target, Vec3 origin, Vec3 direction, ProjectileSpec spec,
                        BiConsumer<UUID, UUID> onHit) {
         return launch(owner, target, origin, direction, spec, onHit, 0);
@@ -65,7 +61,6 @@ public final class ProjectileEngine implements AutoCloseable {
         return Optional.of(new ProjectileState(id, f.owner, f.target, f.position, f.direction, f.age, f.distance));
     }
 
-    /** Redirect towards the previous owner, preserving age, travelled distance and hit history. */
     public boolean reflect(long id, UUID newOwner, Vec3 direction) {
         Flight f = flights.get(id);
         if (f == null) return false;
@@ -75,7 +70,6 @@ public final class ProjectileEngine implements AutoCloseable {
         if (!newOwner.equals(f.owner)) {
             unindex(f);
             f.owner = newOwner;
-            // A transferred projectile is not part of either owner's cast, even after a second reflection.
             f.castId = 0;
             index(f);
         }
@@ -118,14 +112,13 @@ public final class ProjectileEngine implements AutoCloseable {
         if (castId <= 0) return 0;
         int count = 0;
         for (Flight f = byOwner.get(owner); f != null; ) {
-            Flight next = f.next; // cancel unlinks both siblings, even inside a hit callback.
+            Flight next = f.next;
             if (f.castId == castId && cancel(f.id)) count++;
             f = next;
         }
         return count;
     }
 
-    /** Reflection transfers actor ownership, but the onHit program still belongs to its skill. */
     public int clearSkills(Set<String> ids) {
         int removed = 0;
         for (var it = flights.values().iterator(); it.hasNext(); ) {
@@ -144,7 +137,7 @@ public final class ProjectileEngine implements AutoCloseable {
         int count = 0;
         while (flight != null) {
             flights.remove(flight.id);
-            flight.cancelled = true; // May still be in the current tick's snapshot.
+            flight.cancelled = true;
             flight = flight.next;
             count++;
         }
@@ -165,7 +158,6 @@ public final class ProjectileEngine implements AutoCloseable {
         if (closed || ticking || flights.isEmpty()) return;
         int count = flights.size();
         if (snapshot.length < count) snapshot = new Flight[Math.max(count, snapshot.length * 2)];
-        // Only the initial flights run. Keep a local reference in case a callback closes the engine.
         var batch = flights.values().toArray(snapshot);
         ticking = true;
         try {
@@ -230,11 +222,9 @@ public final class ProjectileEngine implements AutoCloseable {
             try {
                 world.onProjectileError(owner, id, error);
             } catch (RuntimeException ignored) {
-                // Diagnostics must not interrupt unrelated flights.
             }
         }
 
-        // Defensive reflections are limited to one. Explicit redirects keep their original semantics.
         void returnToOwner(UUID defender, int version) {
             if (reflectedByDefense) {
                 cancel(id);
@@ -271,7 +261,6 @@ public final class ProjectileEngine implements AutoCloseable {
                     direction = direction.turnTowards(aim.get().subtract(position), spec.turnDegreesPerTick());
             }
 
-            // Compensate accumulated roundoff so e.g. ten 0.1-block steps reach one block.
             double stride = spec.speed() / 20 - roundingError;
             double endDistance = Math.min(spec.range(), distance + stride);
             roundingError = (endDistance - distance) - stride;

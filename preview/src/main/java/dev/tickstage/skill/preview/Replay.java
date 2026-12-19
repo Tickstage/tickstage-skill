@@ -19,7 +19,6 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.UUID;
 
-/** Replay a skill or a timed combo using the same engine as Paper. All distances are in blocks. */
 final class Replay {
     record Definition(String id, String name, int level, String target, int windup,
                       int chargeMin, int chargeMax, int cooldown, int recovery) {

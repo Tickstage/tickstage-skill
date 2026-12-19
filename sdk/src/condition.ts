@@ -20,7 +20,6 @@ export function balance(id: string, actor: Target = "caster"): string {
   return lookup(actor, "resource", id);
 }
 
-/** Reference an argument of the enclosing fragment in a numeric expression. */
 export function param<const K extends string>(name: K): `param.${K}` {
   if (typeof name !== "string" || !/^[a-z][a-z0-9_]{0,31}$/.test(name)) {
     throw new RangeError("Invalid fragment parameter " + name);
@@ -28,7 +27,6 @@ export function param<const K extends string>(name: K): `param.${K}` {
   return `param.${name}`;
 }
 
-// Check the Java arithmetic grammar without evaluating user expressions.
 export function operand(value: Formula): string {
   if (typeof value !== "number" && typeof value !== "string") throw new TypeError("Invalid operand");
   const text = String(value).trim();

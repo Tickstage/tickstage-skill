@@ -13,7 +13,6 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
-/** Projectiles sweep an axis-aligned box against actor bounds and solid obstacles. */
 public final class SimulationProjectiles implements ProjectileWorld {
     public record Trail(long tick, UUID owner, Vec3 from, Vec3 to) {}
 
@@ -30,7 +29,6 @@ public final class SimulationProjectiles implements ProjectileWorld {
     int trailCount() { return trails.size(); }
     public List<Trail> trails() { return List.copyOf(trails); }
 
-    /** Only the nearest collision counts. Hitting a wall cannot select terrain behind it. */
     Optional<Vec3> surface(Vec3 from, Vec3 to) {
         if (to.y() >= from.y()) return Optional.empty();
         double first = Double.POSITIVE_INFINITY;
@@ -94,7 +92,6 @@ public final class SimulationProjectiles implements ProjectileWorld {
                 if (contact.isEmpty()) return;
                 double fraction = contact.getAsDouble();
                 if (best != null && fraction > best.fraction()) return;
-                // Terrain wins equal distances, then actor spawn order.
                 if (best != null && fraction == best.fraction()
                         && (best.target() == null || id.compareTo(best.target()) >= 0)) return;
                 best = Collision.hit(fraction, id);

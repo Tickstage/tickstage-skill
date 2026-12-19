@@ -1,6 +1,5 @@
 package dev.tickstage.skill.core;
 
-/** Charge starts after windup. Releasing at min gives base power; max auto-releases. */
 public record Charge(int minTicks, int maxTicks, double maxScale) {
     public Charge {
         Skill.checkTicks(minTicks, 0);

@@ -7,7 +7,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 
-/** Engine-thread only. Only modifiers are cached, never the world's live value. */
 public final class Attributes {
     @FunctionalInterface
     public interface Base {
@@ -21,7 +20,6 @@ public final class Attributes {
         this.base = Objects.requireNonNull(base);
     }
 
-    /** Returns (live base + sum of additions) times the product of all multipliers. */
     public double get(UUID actor, String key) {
         Objects.requireNonNull(actor);
         Objects.requireNonNull(key);
@@ -29,7 +27,6 @@ public final class Attributes {
         return apply(value, total(actor, key));
     }
 
-    /** One live base read with the same aggregation and rounding as ordinary formula evaluation. */
     public record Reading(double base, double addition, double multiplier, double value) {}
 
     public Reading inspect(UUID actor, String key) {
@@ -50,10 +47,6 @@ public final class Attributes {
         return total == null ? value : finite((value + total.add()) * total.multiplier());
     }
 
-    /**
-     * A nonblank source owns one group. Repeated keys stack within and across groups.
-     * Replacing a group is atomic, and an empty list removes it.
-     */
     public void replace(UUID actor, String source, List<Modifier> modifiers) {
         checkSource(actor, source);
         var copy = List.copyOf(modifiers);
@@ -93,7 +86,6 @@ public final class Attributes {
     }
 
     private static final class State {
-        // Stable iteration order keeps floating point aggregation reproducible.
         final Map<String, List<Modifier>> sources = new LinkedHashMap<>();
         final Map<String, Modifier> totals = new HashMap<>();
 

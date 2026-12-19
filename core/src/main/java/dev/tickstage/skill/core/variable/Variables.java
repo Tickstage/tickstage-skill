@@ -8,11 +8,6 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
-/**
- * Engine-thread numeric state. Missing names read as zero. A zero write releases the slot.
- * Every cast has a private frame; objects copy the cast values at spawn and own a second frame.
- * Only the owner frame is shared, and its lifetime and namespace belong to the host.
- */
 public final class Variables {
     public static final int MAX_KEYS = 64;
     public static final double MAX_VALUE = 1_000_000_000d;
@@ -109,13 +104,10 @@ public final class Variables {
         return object == null || object.data == null ? Map.of() : Map.copyOf(object.data);
     }
 
-    /** Isolate even owner variables, for a full value snapshot. */
     public Variables copy() {
         return new Variables(new Owner(owner.frame.copy()), cast.copy(), object == null ? null : object.copy());
     }
 
-    /** Publish the validated release prefix only after the host has committed its resource payment.
-     * Preserve the owner frame identity shared with live objects. */
     public void commitWritesFrom(Variables staged) {
         owner.frame.data = staged.owner.frame.copy().data;
         cast.data = staged.cast.copy().data;
@@ -140,7 +132,6 @@ public final class Variables {
         frame.put(key.name(), frame.get(key.name()) + delta);
     }
 
-    /** Delegate all host reads without storing a mutable current-cast pointer on the world. */
     public Formula.Context bind(Formula.Context world) {
         Objects.requireNonNull(world);
         return new Formula.Context() {

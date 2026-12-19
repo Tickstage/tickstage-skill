@@ -8,7 +8,6 @@ import org.bukkit.entity.Player;
 
 import java.util.function.Predicate;
 
-/** Reusable entity-index filters. Explicit player targets have a separate permission check. */
 enum PaperTargets implements Predicate<Entity> {
     MONSTERS, PLAYERS;
 
@@ -26,7 +25,6 @@ enum PaperTargets implements Predicate<Entity> {
                 || (player.isOnline() && player.getGameMode() != GameMode.SPECTATOR));
     }
 
-    /** All callers pass a live caster. Recheck every target at selection and damage submission. */
     static boolean allowed(LivingEntity caster, LivingEntity target) {
         if (!usable(target) || caster.equals(target) || caster.getWorld() != target.getWorld()
                 || target.isInvulnerable()) return false;

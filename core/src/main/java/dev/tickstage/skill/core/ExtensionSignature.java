@@ -2,7 +2,6 @@ package dev.tickstage.skill.core;
 
 import java.util.Set;
 
-/** A namespaced action with exact sets of numeric arguments and literal string options. */
 public record ExtensionSignature(String id, Set<String> args, Set<String> options) {
     public ExtensionSignature {
         Skill.checkId(id);

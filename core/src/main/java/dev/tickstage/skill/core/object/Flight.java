@@ -8,7 +8,6 @@ import dev.tickstage.skill.core.projectile.ProjectileWorld;
 import java.util.Set;
 import java.util.UUID;
 
-/** One moving object's state, independent of the summoning cast and any later catalog. */
 final class Flight {
     final FlightPath path;
     final MotionSpec spec;
@@ -16,7 +15,6 @@ final class Flight {
     final int slot;
     private boolean redirected;
     TargetOrder order;
-    // True until an explicit non-guard command takes control, including during the return leg.
     boolean guarding;
     private static final Vec3 UP = new Vec3(0, 1, 0);
     private boolean fromFormation;
@@ -36,7 +34,6 @@ final class Flight {
         this.path = new FlightPath(spec, slot, count, center);
     }
 
-    // The collision box includes its boundary. Stop just short so the next sweep can move away.
     private static Vec3 clip(Vec3 from, Vec3 to, double fraction) {
         Vec3 step = to.subtract(from);
         double length = step.length();
@@ -88,7 +85,6 @@ final class Flight {
             }
             if (target == null) return Outcome.LOST;
             goal = queries.acquire(world, owner, target, spec.range());
-            // Never restart the launch clock, retrace a segment, or redirect a confirmed impact.
             if (retarget && !redirected && (goal == null || goal.subtract(center).length() > spec.range())) {
                 redirected = true;
                 target = queries.replacement(world, owner, target, spec.range());
@@ -96,7 +92,6 @@ final class Flight {
                 goal = queries.acquire(world, owner, target, spec.range());
             }
             if (goal == null || goal.subtract(center).length() > spec.range()) return Outcome.LOST;
-            // Hold the formation slot (including a moving anchor) until this object's launch.
             int launchDelay = launchDelay();
             if (phase <= launchDelay) {
                 aiming = true;
@@ -105,8 +100,6 @@ final class Flight {
             } else phase -= launchDelay;
         }
         Vec3 to = path.next(mode, center, goal, age, phase, forward);
-        // The world coordinate is the contact point. Renderers place the hilt behind it.
-        // Aim in place before firing, then align to the actual swept segment, not owner yaw.
         Vec3 direction = aiming ? goal.subtract(to) :
                 mode.equals("seek") ? to.subtract(from) :
                 mode.equals("return") && spec.tip() > 0 ? to.subtract(from) :
@@ -128,8 +121,6 @@ final class Flight {
         } else if (!from.equals(to)) {
             double wall = space.terrainFraction(owner, from, to, spec.collision());
             if (wall <= 1) {
-                // Terrain can change after spawn. Re-anchor a covered object without emitting
-                // a trail or attacking across the intervening wall. Never warp on an ordinary hit.
                 if (wall == 0 && !from.equals(center)
                         && !space.obstructed(owner, center, center, spec.collision())) {
                     path.commit(center);
@@ -138,8 +129,6 @@ final class Flight {
                 }
                 to = clip(from, to, wall);
                 if (mode.equals("return")) {
-                    // A blocked slot still counts as home on the owner's side of the wall.
-                    // Do not mistake a wall between a returning object and its owner for arrival.
                     if (to.subtract(center).length() <= path.homeRadius(age) + 1e-5
                             && !space.obstructed(owner, center, to, spec.collision())) {
                         result = Outcome.ARRIVED;
@@ -150,7 +139,7 @@ final class Flight {
         path.commit(to);
         if (!from.equals(to)) {
             try { space.trail(owner, from, to); }
-            catch (RuntimeException ignored) { /* Optional presentation cannot cancel a hit. */ }
+            catch (RuntimeException ignored) {  }
         }
         if (mode.equals("return") && path.arrived(center, age, forward)) return Outcome.ARRIVED;
         return result;

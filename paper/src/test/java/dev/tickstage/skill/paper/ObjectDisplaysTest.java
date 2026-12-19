@@ -361,7 +361,6 @@ class ObjectDisplaysTest {
         var poses = new ArrayList<Pose>();
         for (int i = 0; i < 10000; i++) poses.add(pose(i, i + 60));
         poses.add(pose(10000, 1));
-        // Particles and object displays share the same sample.
         assertTrue(audience.any());
         d.tick(poses);
         assertEquals(1, scans);
@@ -489,7 +488,6 @@ class ObjectDisplaysTest {
         assertEquals(ObjectStyle.Facing.VELOCITY, styles.get("c").facing());
     }
 
-    // Match Minecraft 1.21.11 ItemDisplayRenderer: pose stack Y(pi) precedes drawing the sprite.
     private static Vector3f clientBlade(Transformation transform) {
         return new Vector3f(1, 1, 0).normalize().rotateY((float) Math.PI).rotate(transform.getLeftRotation());
     }
@@ -609,7 +607,7 @@ class ObjectDisplaysTest {
                 display -> equipped++, styles, (at, key, range) -> {
                     assertEquals(48, range);
                     calls.add(key + "@" + at.getX());
-                    return !key.equals("a:trail"); // budget denied
+                    return !key.equals("a:trail");
                 }, null, false);
         d.tick(List.of(flight("orbit", 0)));
         tick = 1;
@@ -617,7 +615,7 @@ class ObjectDisplaysTest {
         tick = 2;
         d.tick(List.of(flight("seek", 2)));
         tick = 3;
-        d.tick(List.of(flight("seek", 2))); // stationary
+        d.tick(List.of(flight("seek", 2)));
         assertEquals(List.of("a:start@1.0", "a:trail@0.0"), calls);
         assertEquals(1, d.degraded());
         assertEquals(1, d.size());

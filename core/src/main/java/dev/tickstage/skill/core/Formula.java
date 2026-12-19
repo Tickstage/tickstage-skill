@@ -9,9 +9,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
-/** Small arithmetic language. Compilation binds the read side and attribute name once. */
 public final class Formula {
-    /** Additional live reads available to skill expressions. */
     public interface Context extends Attributes.Base {
         int stacks(UUID source, UUID target, String id);
         double resource(UUID actor, String id);
@@ -44,7 +42,6 @@ public final class Formula {
 
     private static final Pattern PARAMETER = Pattern.compile("[a-z][a-z0-9_]{0,31}");
 
-    /** A validated argument with the lexical scope of its call site. Only used during compilation. */
     public static final class Argument {
         private final String expression;
         private final Map<String, Argument> params;
@@ -72,17 +69,14 @@ public final class Formula {
         return new Parser(expression, false, Map.of(), new Bindings()).compile(0).formula();
     }
 
-    /** Skill formulas may read skill.level, status stacks and resource balances. */
     public static Formula compileSkill(String expression) {
         return compileSkill(expression, Map.of());
     }
 
-    /** Each param.name atom is bound at compile time as a parenthesized skill expression. */
     public static Formula compileSkill(String expression, Map<String, Argument> params) {
         return compileOperand(expression, scope(params), 0).formula();
     }
 
-    // Conditions also account for the combined expanded length of all their operands.
     record Compiled(Formula formula, int length, String parameter) {}
 
     static Compiled compileOperand(String expression, Map<String, Argument> params, int conditionDepth) {
@@ -115,7 +109,6 @@ public final class Formula {
         return Math.max(0, number(attributes, caster, target, level));
     }
 
-    /** Signed arithmetic result before applying the damage floor. */
     public double number(Attributes.Base attributes, UUID caster, UUID target) {
         return number(attributes, caster, target, 1);
     }
@@ -140,7 +133,6 @@ public final class Formula {
         return value;
     }
 
-    /** Every inlined operand shares a single dependency set and left-to-right attribute slot order. */
     private static final class Bindings {
         final Set<String> attributes = new HashSet<>();
         final Map<String, Integer> slots = new HashMap<>();
@@ -151,8 +143,6 @@ public final class Formula {
 
         Value attribute(String token, boolean caster, String key) {
             attributes.add(key);
-            // Arithmetic evaluates operands eagerly from left to right, in parse order.
-            // The first occurrence always writes its slot before a later occurrence reads it.
             int slot = slots.size();
             Integer previous = slots.putIfAbsent(token, slot);
             if (previous != null) {
@@ -207,12 +197,10 @@ public final class Formula {
             var arg = params.get(name);
             if (arg == null) throw error("Unknown parameter " + token);
             parameter = token;
-            // Check the already expanded prefix before descending. The remaining tokens may shrink.
             length += arg.compiled.length() + 2 - token.length();
             if (length - (text.length() - at) > 256)
                 throw error("Formula exceeds 256 characters after expanding " + token);
             try {
-                // One implicit pair of parentheses. A child cannot consume any of the caller's tokens.
                 return new Parser(arg.expression, true, arg.params, bindings).parse(conditionDepth + depth + 1);
             } catch (IllegalArgumentException invalid) {
                 throw error("Invalid " + token + ": " + invalid.getMessage());

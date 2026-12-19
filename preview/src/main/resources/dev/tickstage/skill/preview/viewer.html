@@ -545,7 +545,6 @@ function viewer({skill, combo, ticks, mode, frames, events, warnings, scene}) {
     }
     const {c,w,h}=surface(field);
     if(!w||!h)return;
-    // Include visible segments, not future misses far beyond the combatants.
     [x0,x1,z0,z1]=arena;
     for(let i=Math.max(0,tick-12);i<=tick;i++)for(const e of rows[i]){
       if(e.type==="trail"){include(e.x,e.z);include(e.endX,e.endZ)}
@@ -592,7 +591,6 @@ function viewer({skill, combo, ticks, mode, frames, events, warnings, scene}) {
         marks.push(e);
       }
     }
-    // Recent movement is reconstructed only from sampled actor positions.
     for(const a of frame.actors){
       let last=a;
       for(let i=tick-1;i>=Math.max(0,tick-12);i--){
@@ -804,7 +802,6 @@ function viewer({skill, combo, ticks, mode, frames, events, warnings, scene}) {
   function describe(e) {
     const [name,group]=kinds[e.type];
     if(group==="impact"){
-      // A projectile or zone can still deal damage during a later step.
       const source=combo && e.id ? e.id : actorName(e.from);
       return [name+" · "+actorName(e.to),source+" · 原始 "+fmt(e.amount),
         (e.type==="hit"?"−":"+")+fmt(e.actual)];

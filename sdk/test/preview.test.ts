@@ -9,7 +9,7 @@ import { frostLantern, runeCrystal } from "../examples/skills.ts";
 
 test("the Node entry rejects ambiguous schedules and lossy arguments before launching Java", async () => {
   const base = { skill: "emberblade:flare" };
-  // @ts-expect-error the two actions are mutually exclusive for one replay
+  // @ts-expect-error
   await assert.rejects(previewSkill(emberblade, { ...base, release: 0, interrupt: 2 }), /release or interrupt/);
   for (const invalid of [
     { seed: Number.MAX_SAFE_INTEGER + 1 }, { ticks: 0.5 }, { distance: NaN },
@@ -26,11 +26,11 @@ test("combo previews require only positive strictly increasing follow-up ticks",
   for (const press of [[], [0], [-1], [1.5], [5, 5], [6, 5], [NaN], [Infinity], [Number.MAX_SAFE_INTEGER + 1]]) {
     await assert.rejects(previewSkill(emberblade, { combo, press }), /press ticks/);
   }
-  // @ts-expect-error the first press is implicit but subsequent press ticks are required
+  // @ts-expect-error
   await assert.rejects(previewSkill(emberblade, { combo }), /press ticks/);
-  // @ts-expect-error the single-skill and combo selectors cannot be combined
+  // @ts-expect-error
   await assert.rejects(previewHtml(emberblade, { combo, press: [8], skill: "emberblade:rush" }), /skill or combo/);
-  // @ts-expect-error a single skill never accepts combo inputs
+  // @ts-expect-error
   await assert.rejects(previewHtml(emberblade, { skill: "emberblade:rush", press: [8] }), /press ticks/);
   await assert.rejects(previewHtml(emberblade, { combo: "Bad", press: [8] }), /identifier/);
 });
@@ -67,15 +67,15 @@ function previewTypes(trace: SkillPreview) {
   const quaternion: [number, number, number, number] = pose.rotation;
   const position: [number, number, number] = pose.position;
   const data: number[] = mesh.vertices;
-  // @ts-expect-error rotations need all four quaternion components
+  // @ts-expect-error
   pose.rotation = [0, 1, 0];
-  // @ts-expect-error the resource pack is a filesystem path
+  // @ts-expect-error
   options.resourcePack = 42;
 }
 
 function invalidTypes() {
-  // @ts-expect-error each invocation selects one skill or combo
+  // @ts-expect-error
   const missing: PreviewOptions = { ticks: 5 };
-  // @ts-expect-error use numeric balances
+  // @ts-expect-error
   previewSkill(emberblade, { skill: "emberblade:flare", resources: { "emberblade:heat": "100" } });
 }

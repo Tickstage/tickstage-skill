@@ -2,7 +2,6 @@ package dev.tickstage.skill.core.motion;
 
 import java.util.Objects;
 
-/** Distance in blocks over the whole motion. Easing maps elapsed time to cumulative progress. */
 public record MotionSpec(Kind kind, double distance, int durationTicks, Easing easing) {
     public enum Kind { KNOCKBACK, PULL, DASH }
 

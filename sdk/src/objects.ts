@@ -116,7 +116,6 @@ function checkPath(path: readonly ObjectKeyframe[] | undefined) {
 
 export const impactKeys = ["if", "set", "add", "fx", "status", "removeStatus", "resource", "heal", "extension"] as const;
 
-/** The callback runs detached from the casting stack. Count both branches, even if mutually exclusive. */
 function checkImpact(effects: readonly ObjectImpact[], depth = 0): number {
   const limit = depth === 0 ? 8 : 16;
   if (!Array.isArray(effects) || effects.length < 1 || effects.length > limit)

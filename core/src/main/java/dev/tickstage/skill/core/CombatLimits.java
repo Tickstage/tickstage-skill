@@ -1,6 +1,5 @@
 package dev.tickstage.skill.core;
 
-/** Limits count active instances plus pending launches, not just this tick's work. */
 public record CombatLimits(int casts, int projectiles, int zones, int objects, int objectsPerOwner, int objectWorkPerTick,
                            int movingObjects) {
     public CombatLimits(int casts, int projectiles, int zones, int objects, int objectsPerOwner, int objectWorkPerTick) {

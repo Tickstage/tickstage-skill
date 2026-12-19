@@ -1,4 +1,3 @@
-// 将一次 Studio 导出的符晶、霜灯打成配套的 Paper 示例和独立回放。
 import { createHash } from "node:crypto";
 import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -32,7 +31,6 @@ async function asset(file: string, maxMiB: number) {
   return readFile(path);
 }
 
-// Pin the exact bytes used for all previews and the final pack before creating any output.
 const archive = await asset("resourcepack.zip", 32);
 const sha1 = createHash("sha1").update(archive).digest("hex");
 const template = await readFile(new URL("./studio-config.yml", import.meta.url), "utf8").catch(error => {

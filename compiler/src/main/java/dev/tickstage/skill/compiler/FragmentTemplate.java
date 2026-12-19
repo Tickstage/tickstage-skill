@@ -8,10 +8,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
-/** A fragment has its own lexical scope. Only explicit arguments see the caller's bindings. */
 record FragmentTemplate(String id, YamlValue effects, Map<String, Formula.Argument> defaults, Set<String> required) {
     private static final Pattern NAME = Pattern.compile("[a-z][a-z0-9_]{0,31}");
-    // Used only to validate an uncalled template. Never eligible as a default for a real invocation.
     private static final Formula.Argument PROBE = new Formula.Argument("0", Map.of());
 
     record Call(String id, YamlValue at, Map<String, YamlValue> args) {

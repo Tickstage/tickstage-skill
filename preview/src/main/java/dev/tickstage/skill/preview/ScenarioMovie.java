@@ -15,7 +15,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-/** Only allocated in HTML mode. Positions are sampled after each tick's last input. */
 final class ScenarioMovie {
     private record Actor(String id, String team, double health, double width, double height) {}
     private record Group(UUID owner, String key) {}
@@ -39,7 +38,6 @@ final class ScenarioMovie {
         for (var action : skill.release()) {
             if (!(action instanceof Action.Spawn spawn)) continue;
             var spec = spawn.spec();
-            // A shared group can contain several specs. Never invent a collision box if ambiguous.
             double radius = spec.motion() == null ? -1 : spec.motion().collision();
             groups.merge(new Group(actor, spec.group()), radius, (old, next) -> old.equals(next) ? old : -1d);
         }
@@ -66,7 +64,6 @@ final class ScenarioMovie {
             if (input == null) throw new IOException("Missing scenario.html");
             template = new String(input.readAllBytes(), StandardCharsets.UTF_8);
         }
-        // Keep Gson's default HTML escaping, even inside a non-executable script element.
         String json = new Gson().toJson(new Data(report, List.copyOf(actors.values()), frames));
         if (json.getBytes(StandardCharsets.UTF_8).length > 32 * 1024 * 1024)
             throw new IllegalArgumentException("Scenario HTML exceeds 32 MiB; reduce ticks");

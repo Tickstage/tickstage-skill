@@ -2,20 +2,14 @@ package dev.tickstage.skill.core.object.movement;
 
 import dev.tickstage.skill.core.projectile.Vec3;
 
-/**
- * Fixed-tick positions in world space. Callers supply the current anchor/target and keep their
- * own clock and collision policy. Distances are in blocks, speeds in blocks per tick.
- */
 public final class ObjectMotion {
     private ObjectMotion() {}
 
-    /** Slot zero starts on +X. Positive angles rotate towards +Z around the current center. */
     public static Vec3 orbit(Vec3 center, int slot, int count, long age,
                              double radius, double height, double degreesPerTick) {
         return spiral(center, slot, count, age, radius, height, degreesPerTick, 0, 0);
     }
 
-    /** Sample directly from age, without accumulating integration drift. A shrinking radius stops at zero. */
     public static Vec3 spiral(Vec3 center, int slot, int count, long age,
                               double radius, double height, double degreesPerTick,
                               double radialPerTick, double risePerTick) {
@@ -29,19 +23,16 @@ public final class ObjectMotion {
                 center.z() + r * StrictMath.sin(angle));
     }
 
-    /** Horizontal line centered on the anchor. Higher slots are on the right in Minecraft yaw coordinates. */
     public static Vec3 formation(Vec3 center, Vec3 forward, int slot, int count, double spacing, double height) {
         checkSlot(slot, count);
         nonnegative(spacing);
         double h = Math.hypot(forward.x(), forward.z());
-        // Same horizontal basis as Aim.offset when looking straight up or down.
         double rightX = h == 0 ? -1 : -forward.z() / h;
         double rightZ = h == 0 ? 0 : forward.x() / h;
         double offset = (slot - (count - 1) * 0.5) * spacing;
         return new Vec3(center.x() + offset * rightX, center.y() + height, center.z() + offset * rightZ);
     }
 
-    /** Cubic segment, with normalized time including both endpoints. */
     public static Vec3 bezier(Vec3 start, Vec3 c1, Vec3 c2, Vec3 end, double t) {
         if (!(t >= 0 && t <= 1)) throw new IllegalArgumentException("Expected t in [0,1]");
         if (t == 0) return start;
@@ -53,7 +44,6 @@ public final class ObjectMotion {
                 a * start.z() + b * c1.z() + c * c2.z() + d * end.z());
     }
 
-    /** Move directly towards the current anchor, never past it. */
     public static Vec3 recall(Vec3 position, Vec3 target, double speed) {
         nonnegative(speed);
         if (speed == 0) return position;
@@ -62,10 +52,6 @@ public final class ObjectMotion {
         return distance <= speed ? target : position.add(offset.multiply(speed / distance));
     }
 
-    /**
-     * Turn by at most turnDegrees from the previous displacement. A stationary object starts
-     * aimed at the target. A nearby target outside the turn cone cannot cause a backwards snap.
-     */
     public static Vec3 seek(Vec3 position, Vec3 velocity, Vec3 target, double speed, double turnDegrees) {
         nonnegative(speed);
         if (!(turnDegrees >= 0 && turnDegrees <= 180))
@@ -84,7 +70,6 @@ public final class ObjectMotion {
             return distance <= speed ? target : position.add(goal.multiply(speed));
         if (turnDegrees == 0) return position.add(heading.multiply(speed));
         if (normal.length() == 0) {
-            // Antiparallel vectors have no unique turn plane.
             normal = cross(heading, Math.abs(heading.y()) < 0.9 ? new Vec3(0, 1, 0) : new Vec3(1, 0, 0));
         }
         Vec3 tangent = cross(normal.normalize(), heading);
@@ -92,7 +77,6 @@ public final class ObjectMotion {
         return position.add(next.normalize().multiply(speed));
     }
 
-    /** Approach a requested speed by at most delta per tick, without crossing it. */
     public static double accelerate(double speed, double targetSpeed, double delta) {
         nonnegative(speed);
         nonnegative(targetSpeed);

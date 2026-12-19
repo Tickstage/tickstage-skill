@@ -7,7 +7,6 @@ import java.util.UUID;
 
 import static java.lang.invoke.MethodType.methodType;
 
-/** Bound once on the server thread for the lifetime of one MythicLib installation. */
 final class MythicLibStats implements NativeAttributes.Stats {
     private final Thread owner = Thread.currentThread();
     private final Set<String> keys;
@@ -21,7 +20,6 @@ final class MythicLibStats implements NativeAttributes.Stats {
         var map = type(loader, "api.stat.StatMap");
         var api = MethodHandles.publicLookup();
 
-        // MythicLib.inst().getStats().getRegisteredStats() returns the current handler key set.
         var instance = api.findStatic(plugin, "inst", methodType(plugin));
         var stats = api.findVirtual(plugin, "getStats", methodType(manager));
         var registered = api.findVirtual(manager, "getRegisteredStats", methodType(Set.class));
@@ -34,7 +32,6 @@ final class MythicLibStats implements NativeAttributes.Stats {
         playing = api.findVirtual(data, "isPlaying", methodType(boolean.class))
                 .asType(methodType(boolean.class, Object.class));
 
-        // StatMap.getStat delegates to getInstance(key).getFinal() in MythicLib 1.7.1.
         var statMap = api.findVirtual(data, "getStatMap", methodType(map));
         var value = api.findVirtual(map, "getStat", methodType(double.class, String.class));
         stat = MethodHandles.filterArguments(value, 0, statMap)
@@ -58,7 +55,6 @@ final class MythicLibStats implements NativeAttributes.Stats {
 
     private Object profile(UUID actor) throws Throwable {
         Object data = (Object) lookup.invokeExact(actor);
-        // An online player without a ready session would otherwise read the fallback profile.
         return data != null && (boolean) online.invokeExact(data) && (boolean) playing.invokeExact(data) ? data : null;
     }
 

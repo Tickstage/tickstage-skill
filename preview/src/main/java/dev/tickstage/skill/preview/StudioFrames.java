@@ -22,7 +22,6 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.logging.Logger;
 
-/** Offline backend for the same effect player used by Paper. No simulated entity IDs escape. */
 final class StudioFrames implements FxBackend {
     record Pose(long instance, String effect, String entity, String model, double[] position,
                 double[] rotation, double[] scale, Integer brightness, String billboard, double[] anchor) {}
@@ -35,7 +34,6 @@ final class StudioFrames implements FxBackend {
     private static final int MAX_COMMANDS = 16_384;
     private final List<Emission> emissions = new ArrayList<>();
     private final List<Sound> sounds = new ArrayList<>();
-    // Distinct instances can occupy the exact same position. Keep identity, not coordinate equality.
     private final Map<AnchorPose, RecordedAnchor> sources = new IdentityHashMap<>();
     private int dropped;
 

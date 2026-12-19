@@ -26,7 +26,7 @@ test("healing touch directs the initial and repeated heals to another teammate",
 test("runtime validation rejects malformed selectors and out-of-range distances", () => {
   for (const target of ["ally", "enemy", false, null, [], { type: "self" }, { type: "allies" },
     { type: "party" }, { type: null }, { typo: 2 }, { range: "5" }]) {
-    // @ts-expect-error verify the checks applied to untyped JavaScript inputs
+    // @ts-expect-error
     assert.throws(() => defineSkill({ ...skill, target }), /skill target/);
   }
   for (const range of [NaN, Infinity, -1, 0, 64.1]) {
@@ -35,10 +35,10 @@ test("runtime validation rejects malformed selectors and out-of-range distances"
 });
 
 function invalidTypes() {
-  // @ts-expect-error allies is a group selector, not a single player
+  // @ts-expect-error
   defineSkill({ ...skill, target: { type: "allies" } });
-  // @ts-expect-error ally requires the object form
+  // @ts-expect-error
   defineSkill({ ...skill, target: "ally" });
-  // @ts-expect-error the effect recipient is named target
+  // @ts-expect-error
   heal(4, "ally");
 }

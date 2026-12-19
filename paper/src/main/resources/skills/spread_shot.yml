@@ -1,6 +1,5 @@
 id: spread_shot
 name: 散射箭
-# 无需选中生物。以发射时的眼睛位置和视线为准，落空仍消耗法力和冷却。
 target: aim
 cost: {mana: 12}
 cooldown: 2s
@@ -8,7 +7,6 @@ cast: {duration: 4t}
 fragments:
   hit: [{damage: {amount: "3 + caster.attack * 0.5", type: physical}}]
 release:
-  # yaw 正值向右，pitch 正值向下，单位为度。同一刻的三发共用发射姿态。
   - projectile: {speed: 32, range: 24, radius: 0.15, yaw: -12, onHit: [{call: hit}]}
   - projectile: {speed: 32, range: 24, radius: 0.15, onHit: [{call: hit}]}
   - projectile: {speed: 32, range: 24, radius: 0.15, yaw: 12, onHit: [{call: hit}]}

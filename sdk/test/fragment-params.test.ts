@@ -126,16 +126,16 @@ test("local and shared bodies see only their own parameters, including forwarded
 });
 
 function invalidTypes() {
-  // @ts-expect-error a typed use requires base
+  // @ts-expect-error
   use(hit);
-  // @ts-expect-error providing only the optional argument cannot satisfy the required argument
+  // @ts-expect-error
   use(hit, { power: 3 });
-  // @ts-expect-error a typed use does not accept unknown keys
+  // @ts-expect-error
   use(hit, { base: 1, typo: 2 });
-  // @ts-expect-error arguments must be numeric expressions
+  // @ts-expect-error
   call("local", { amount: false });
-  // @ts-expect-error local object syntax requires params
+  // @ts-expect-error
   const old: LocalFragment = { effects: [heal(1)] };
-  // @ts-expect-error declarations are formula defaults or required
+  // @ts-expect-error
   const invalid: Fragment = { id: "x", params: { amount: {} }, effects: [damage(1)] };
 }

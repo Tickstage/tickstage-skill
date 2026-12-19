@@ -16,12 +16,10 @@ import java.util.*;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
-/** One main-thread snapshot for all action IDs. No service scans or declaration calls per hit. */
 final class ExternalActions implements Listener {
     private record Entry(ExtensionSignature signature, RegisteredServiceProvider<SkillActionProvider> service,
                          Stats stats) {}
 
-    /** Cheap per-registration totals. The percentile ring is shared by all actions. */
     private static final class Stats {
         long calls, failures, nanos, max;
 

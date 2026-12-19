@@ -18,7 +18,6 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
-/** Main-thread adapter. Only the external entry point is cached, never a player's value. */
 final class PlaceholderAttributes implements Listener {
     private static final Pattern NUMBER = Pattern.compile("[+-]?[0-9]+(?:\\.[0-9]+)?");
     private static final MethodType SIGNATURE = MethodType.methodType(String.class, OfflinePlayer.class, String.class);
@@ -51,7 +50,6 @@ final class PlaceholderAttributes implements Listener {
             if (api.getClassLoader() != loader) return null;
             return MethodHandles.publicLookup().findStatic(api, "setPlaceholders", SIGNATURE);
         } catch (ReflectiveOperationException | LinkageError | SecurityException failure) {
-            // Cache incompatible installations as unavailable until this plugin instance changes.
             return null;
         }
     }
@@ -86,7 +84,6 @@ final class PlaceholderAttributes implements Listener {
 
     void pluginDisabled(Plugin plugin) {
         if (plugin != owner) return;
-        // Disable events can precede isEnabled() becoming false. Do not rebind during teardown.
         disabling = new WeakReference<>(plugin);
         release();
     }

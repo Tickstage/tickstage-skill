@@ -1,4 +1,3 @@
-// All suggestions are advisory. Keep the original compiler message and coordinates.
 const hints = [
   [/未定义的资源|unknown resource/i, '检查包根目录的 resources.yml 是否声明了该资源，核对技能中的资源 ID。离线检查不会自动使用服务器运行时创建的资源文件。'],
   [/\.motion\.speed\b|speed must/i, '按编译器给出的范围设置 motion.speed，例如每刻 0.8 格。'],
@@ -13,7 +12,6 @@ const hints = [
 
 export function diagnose(message) {
   const where = message.match(/^(.+?\.yml):(\d+):(\d+) (.*)$/);
-  // The compiler may wrap a leaf diagnostic in its parent's mapping location.
   if (where) {
     const inner = message.lastIndexOf(where[1]+':');
     const leaf = inner > 0 && message.slice(inner+where[1].length).match(/^:(\d+):(\d+) /);
@@ -23,8 +21,6 @@ export function diagnose(message) {
   return { ...(where ? {file:where[1],line:+where[2],column:+where[3]} : {}), message, ...(hint ? {hint} : {}) };
 }
 
-// Keep the original report intact. A parser and a validating pass may emit
-// the same line, but separate source locations or assertion ticks are distinct.
 export function diagnosticsFor(messages) {
   const lines = messages.flatMap(message => message.split(/\r?\n/)).filter(line => line.trim());
   return Array.from(new Set(lines), diagnose);

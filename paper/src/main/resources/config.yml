@@ -1,4 +1,3 @@
-# 空白安装。技能包和外观示例见 Tools。更改宿主设置后重启。
 damage-mode: vanilla
 attribute-sources: {}
 api-only-skills: []

@@ -28,9 +28,9 @@ test("helpers and comparisons reject non-static arguments and unrecognized funct
     assert.throws(() => compare(invalid, ">=", 1));
   }
   assert.throws(() => compare("-".repeat(24) + stacks("ember"), ">", 1), /nesting/);
-  // @ts-expect-error origin is not an actor for formula lookups
+  // @ts-expect-error
   assert.throws(() => stacks("ember", "origin"));
-  // @ts-expect-error callers must reference the target or caster
+  // @ts-expect-error
   assert.throws(() => balance("mana", "player"));
 });
 

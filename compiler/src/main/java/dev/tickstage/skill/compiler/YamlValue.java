@@ -21,7 +21,6 @@ import org.yaml.snakeyaml.nodes.SequenceNode;
 import org.yaml.snakeyaml.nodes.Tag;
 import org.yaml.snakeyaml.reader.ReaderException;
 
-/** Retain source marks and scalar tags until the skill schema has validated each value. */
 record YamlValue(String source, String path, Node node) {
     private static final int MAX_CODE_POINTS = 65_536;
     private static final Pattern DECIMAL = Pattern.compile("-?(?:0|[1-9][0-9]*)(?:[.][0-9]+)?");
@@ -55,7 +54,6 @@ record YamlValue(String source, String path, Node node) {
             int column = last.codePointCount(0, last.length()) + 1;
             throw new IllegalArgumentException(source + ":" + lines.length + ":" + column + " $: " + e.getMessage());
         } catch (NumberFormatException e) {
-            // SnakeYAML 2.2 leaks this exception for out-of-range Unicode escapes.
             throw error(source, "$", null, "invalid YAML escape or number");
         } catch (YAMLException e) {
             throw error(source, "$", null, e.getMessage());
@@ -98,7 +96,6 @@ record YamlValue(String source, String path, Node node) {
             throw error("expected mapping");
         }
         Map<String, YamlValue> values = new LinkedHashMap<>();
-        // compose() does not construct a Map, so check duplicates before inserting values.
         for (var entry : mapping.getValue()) {
             Node key = entry.getKeyNode();
             String name = new YamlValue(source, path, key).string();

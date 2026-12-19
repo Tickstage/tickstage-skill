@@ -385,7 +385,7 @@ class EmbeddedFxTest {
     @Test
     void holdRetainsLastFrameOnlyUntilPlaybackTimeout() throws Exception {
         var json = JsonParser.parseString(PlaybackFixtures.minimal()).getAsJsonObject();
-        json.getAsJsonArray("timeline").remove(3); // No explicit despawn in the final frame.
+        json.getAsJsonArray("timeline").remove(3);
         var held = PlaybackParser.parseOrThrow(json.toString());
         var id = fx.start(held, first, true);
         var instance = backend.spawning;

@@ -10,7 +10,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.function.Supplier;
 
-/** Primary-thread journal. Neither reads nor command-watch operations extend retention. */
 final class CastDamageLedger {
     static final int CASTS = 512, ENTRIES = 64, RETENTION = 1200;
     private static final class Window {
@@ -22,8 +21,6 @@ final class CastDamageLedger {
     private long now;
     private Supplier<CastHandle> admitting;
 
-    // Instant effects can settle before castTracked returns. SkillEngine publishes the handle
-    // before dispatch; only an exact source-ID match can join this tentative admission.
     TrackedCast track(Supplier<CastHandle> latest, Supplier<TrackedCast> cast) {
         var outer = admitting;
         var prior = latest.get();

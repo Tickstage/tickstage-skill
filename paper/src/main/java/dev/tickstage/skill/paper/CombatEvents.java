@@ -12,7 +12,6 @@ import java.util.function.Consumer;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
-/** Main-thread fan-out. Registrations change infrequently; the hot path reads immutable lists. */
 final class CombatEvents {
     final Channel<ObjectEvent> objects = new Channel<>();
     final Channel<DamageEntry> damage = new Channel<>();
@@ -70,8 +69,6 @@ final class CombatEvents {
         void publish(UUID owner, T event) {
             if (listeners.isEmpty()) return;
             var snapshot = listeners;
-            // Host-side changes (e.g. a synchronous entity removal) can issue further events.
-            // Finish the current snapshot first, and never replay queued events to new observers.
             if (delivering) {
                 pending.addLast(() -> send(snapshot, owner, event));
                 return;

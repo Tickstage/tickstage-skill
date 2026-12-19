@@ -92,7 +92,7 @@ class StudioPackTest {
         assertEquals("demo:item/gem", mesh.texture());
         assertArrayEquals(entries.get(TEXTURE), Base64.getDecoder().decode(assets.textures().get(mesh.texture())));
         float[] v = mesh.vertices();
-        assertEquals(6 * 6 * 5, v.length); // front + back + 4 sides of the only opaque pixel
+        assertEquals(6 * 6 * 5, v.length);
         assertArrayEquals(new float[]{-.5f, .5f, .03125f, 0, 0}, Arrays.copyOf(v, 5));
         for (int offset = 60; offset < v.length; offset += 5) {
             assertTrue(v[offset] <= 0);

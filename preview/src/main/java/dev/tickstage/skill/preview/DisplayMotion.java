@@ -2,7 +2,6 @@ package dev.tickstage.skill.preview;
 
 import studio.fx.player.format.Transform;
 
-/** ItemDisplay interpolation at integer client ticks. Retarget from the currently displayed pose. */
 final class DisplayMotion {
     private Transform start, goal;
     private int began, duration;
@@ -24,7 +23,6 @@ final class DisplayMotion {
                 slerp(start.rotation(), goal.rotation(), t), blend(start.scale(), goal.scale(), 1 - t, t));
     }
 
-    // Minecraft uses [x,y,z,w] and q and -q describe the same orientation.
     static double[] slerp(double[] from, double[] to, double t) {
         var a = unit(from);
         var b = unit(to);
@@ -46,7 +44,6 @@ final class DisplayMotion {
         return new double[]{q[0]/length, q[1]/length, q[2]/length, q[3]/length};
     }
 
-    /** Ry(-anchorYaw) · rotation · Ry(180°). The final flip commutes with the diagonal scale. */
     static double[] worldRotation(double[] q, double yaw) {
         double r = Math.toRadians(-yaw) * .5;
         double c = Math.cos(r), s = Math.sin(r);

@@ -19,7 +19,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
-/** All definitions published together after every reference has been resolved. */
 record SkillCatalog(Map<String, Skill> skills, InputBindings bindings, Map<String, Playback> effects,
                     Map<String, Combo> combos, List<Passive> passives) {
     static final SkillCatalog EMPTY = new SkillCatalog(Map.of(), InputBindings.EMPTY, Map.of(), Map.of(), List.of());
@@ -41,7 +40,6 @@ record SkillCatalog(Map<String, Skill> skills, InputBindings bindings, Map<Strin
         for (var combo : combos.values()) ComboTiming.warnings(combo, skills).forEach(warn);
     }
 
-    /** Capture the platform registries on the main thread. The loader never consults a live server. */
     record Loader(Path folder, Map<String, ResourceDefinition> resources, Set<String> items,
                   Set<String> mapped, PlaybackLibrary library, Set<String> apiOnly, ApiOnly.StateDomains history) {
         Loader(Path folder, Map<String, ResourceDefinition> resources, Set<String> items,
@@ -62,7 +60,6 @@ record SkillCatalog(Map<String, Skill> skills, InputBindings bindings, Map<Strin
             return result;
         }
 
-        // API exclusivity applies to the final catalog, never to a partially loaded dependency.
         SkillCatalog loadDefinitions() throws IOException {
             Path effectsDir = folder.resolveSibling("effects");
             Map<String, Playback> effects = library == null || Files.notExists(effectsDir) ? Map.of() : library.load(effectsDir);

@@ -10,14 +10,12 @@ import java.util.StringJoiner;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
 
-/** Main-thread timing of synchronous engine entry points. A manual release is a separate attempt. */
 final class CastMetrics {
     private final SkillEngine engine;
     private final TickSamples samples;
     private final Outcomes casts = new Outcomes();
     private final Outcomes releases = new Outcomes();
 
-    // Fixed-size counters only. Format details on demand, never on the cast path.
     private static final class Outcomes {
         private final long[] counts = new long[CastResult.values().length];
         private long attempts;

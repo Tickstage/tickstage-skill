@@ -2,7 +2,6 @@ package dev.tickstage.skill.core.object.movement;
 
 import java.util.List;
 
-/** Speed is measured in blocks per tick, spin in degrees per tick, stagger in ticks per slot. */
 public record MotionSpec(double radius, double height, double spin, double speed, double range,
                          double collision, double damage, int stagger, List<PathFrame> path,
                          FormationSpec formation, int aimTicks, double acceleration, double turn, double tip,

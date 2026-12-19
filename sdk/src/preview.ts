@@ -10,20 +10,15 @@ import { identifier } from "./validation.ts";
 type Values = Readonly<Record<string, number>>;
 type Mode = "vanilla" | "internal";
 
-/** Tick positions are absolute. The CLI applies its usual defaults to omitted options. */
 export type PreviewOptions = (
   | { skill: string; combo?: never; press?: never }
-  /** First input at tick zero. List only subsequent absolute press ticks in strictly increasing order. */
   | { combo: string; press: readonly number[]; skill?: never }
 ) & {
-  /** Defaults to preview/target/skill-preview.jar in this checkout. */
   jar?: string;
   effects?: string;
-  /** Studio resourcepack.zip paired with the playback files, enabling a 3D scene. */
   resourcePack?: string;
   packSha1?: string;
   config?: string;
-  /** Applied to every step of a combo. */
   level?: number;
   ticks?: number;
   distance?: number;
@@ -43,13 +38,11 @@ export interface PreviewActor {
   x: number;
   y: number;
   z: number;
-  /** Facing angle in degrees. */
   yaw?: number;
 }
 
 export interface PreviewFrame {
   tick: number;
-  /** Zero-based step, always zero for a single skill. */
   step: number;
   phase: "windup" | "charge" | "release" | "recovery" | "idle";
   cooldown: number;
@@ -74,7 +67,6 @@ export type PreviewEvent = (
   x?: number;
   y?: number;
   z?: number;
-  /** FX anchor yaw in degrees. */
   yaw?: number;
   endX?: number;
   endY?: number;
@@ -101,7 +93,6 @@ export interface PreviewDefinition {
 
 export interface Mesh {
   texture: string;
-  /** Three vertices per triangle, each x, y, z, u, v. Normalized UVs start at the upper left. */
   vertices: number[];
 }
 
@@ -123,7 +114,6 @@ export interface Emission {
   instance: number;
   effect: string;
   particle: string;
-  /** Exact server emission origin, before client-side random spread or motion. */
   position: [number, number, number];
   count: number;
   spread: [number, number, number];
@@ -152,7 +142,6 @@ export interface PreviewScene {
     models: Record<string, Mesh[]>;
     textures: Record<string, string>;
   };
-  /** Visible entities per tick, indexed like SkillPreview.frames. */
   frames: Pose[][];
   emissions: Emission[];
   sounds: SoundCue[];
@@ -160,7 +149,6 @@ export interface PreviewScene {
 
 export interface SkillPreview {
   schema: "tickstage-skill-preview/v1";
-  /** For combos this is the first step. */
   skill: PreviewDefinition;
   combo?: { id: string; steps: PreviewDefinition[] };
   ticks: number;
@@ -232,7 +220,6 @@ async function render(pack: SkillPack, options: PreviewOptions, format: "json" |
       await mkdir(dirname(file), { recursive: true });
       await writeFile(file, contents, { flag: "wx" });
     }
-    // execFile passes each argument verbatim and preserves stderr on the rejected promise.
     const { stdout } = await execute("java", ["-jar", jar, "--pack", root, "--format", format, ...args], {
       encoding: "utf8", maxBuffer: 32 * 1024 * 1024, timeout: 60_000, windowsHide: true,
     });
@@ -242,7 +229,6 @@ async function render(pack: SkillPack, options: PreviewOptions, format: "json" |
   }
 }
 
-/** Simulate a skill or combo from a freshly compiled pack using the local Java preview tool. */
 export async function previewSkill(pack: SkillPack, options: PreviewOptions): Promise<SkillPreview> {
   const preview = JSON.parse(await render(pack, options, "json"));
   const steps = preview?.combo?.steps;
@@ -260,7 +246,6 @@ export async function previewSkill(pack: SkillPack, options: PreviewOptions): Pr
   return preview;
 }
 
-/** Return a standalone HTML replay without creating an output file. */
 export function previewHtml(pack: SkillPack, options: PreviewOptions): Promise<string> {
   return render(pack, options, "html");
 }

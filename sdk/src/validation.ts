@@ -14,7 +14,6 @@ export function mapping(value: unknown, keys?: readonly string[]): asserts value
   }
 }
 
-// Built-in one-shot effects and the zone boundary are not Studio playback assets.
 const oneShot = new Set([
   "lightning_arc", "tickstage:guard_ring", "tickstage:vortex", "tickstage:aegis",
   "tickstage:solar", "tickstage:wind", "tickstage:thunder", "tickstage:bloom",
@@ -38,7 +37,6 @@ export function checkDuration(duration: Duration, maxTicks = MAX_TICKS) {
   if (duration.length > 64 || !/^(?:[0-9]+t|[0-9]+(?:[.][0-9]+)?[sm])$/.test(duration)) {
     throw new RangeError("Expected a duration such as 15t, 0.5s or 1m");
   }
-  // Match the compiler's exact decimal conversion, including fractional minutes.
   const [whole, fraction = ""] = duration.slice(0, -1).split(".");
   const scale = duration.endsWith("m") ? 1200n : duration.endsWith("s") ? 20n : 1n;
   const numerator = BigInt(whole + fraction) * scale;

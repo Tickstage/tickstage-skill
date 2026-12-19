@@ -675,7 +675,6 @@ test("Java preview binds fragment formulas in the caller scope and preserves ari
   const replay = await previewSkill({ skills: [skill], fragments: [echo, strike] }, {
     skill: skill.id, level: 3, targets: 1, caster: { attack: 4 }, target: { armor: 1 }, ticks: 2,
   });
-  // ((4 * 3 - 1) + 1) * (3 - 1) - 2, then a separate invocation with explicit overrides.
   assert.deepEqual(replay.events.filter(event => event.type === "hit").map(event => event.actual), [22, 5]);
   assert.deepEqual(replay.events.filter(event => event.type === "heal").map(event => event.actual), [2, 3]);
 });
@@ -772,7 +771,6 @@ test("Java preview rejects a resource pack whose digest differs from the effect"
   t.after(() => rmSync(root, { recursive: true, force: true }));
   copyFileSync(new URL("../../fx-runtime/src/test/resources/playback/valid/minimal.fxp.json", import.meta.url),
     join(root, "fixture.fxp.json"));
-  // A valid empty ZIP whose digest cannot match the all-zero fixture pin.
   const resourcePack = join(root, "other pack.zip");
   const zip = Buffer.alloc(22);
   zip.writeUInt32LE(0x06054b50);

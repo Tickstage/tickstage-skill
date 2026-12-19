@@ -9,16 +9,13 @@ import java.util.Objects;
 import java.util.function.DoubleSupplier;
 import java.util.function.BooleanSupplier;
 
-/** Resolves an amount before handing the hit to exactly one damage backend. */
 public final class DamagePipeline {
-    /** Base providers can explicitly supply these defaults for supported combat keys. */
     public static final Map<String, Double> DEFAULTS = Map.of(
             "physical_defense", 0d, "magic_defense", 0d,
             "physical_penetration", 0d, "magic_penetration", 0d,
             "crit_chance", 0d, "crit_multiplier", 1.5,
             "damage_multiplier", 1d, "damage_reduction", 0d);
 
-    /** All possible reads, including crit_multiplier even if this hit does not roll a critical. */
     private static final Set<String> PHYSICAL = builtinKeys("physical");
     private static final Set<String> MAGIC = builtinKeys("magic");
 
@@ -37,7 +34,6 @@ public final class DamagePipeline {
 
     @FunctionalInterface
     public interface Resolver {
-        /** Pure calculation. Zero means immunity. Never apply damage here. */
         double resolve(DamageRequest request);
     }
 
@@ -46,7 +42,6 @@ public final class DamagePipeline {
         DamageResult commit(DamageRequest request);
     }
 
-    /** Receives a completed attempt. A submitted amount of zero means no backend was called. */
     @FunctionalInterface
     public interface Observer {
         void completed(DamageRequest original, double submitted, DamageResult outcome);
@@ -70,12 +65,10 @@ public final class DamagePipeline {
         this.committer = Objects.requireNonNull(committer);
     }
 
-    /** No fallback or retry, even if the backend throws or returns UNKNOWN. */
     public DamageResult apply(DamageRequest request) {
         return apply(request, () -> true);
     }
 
-    /** Resolver reads may dispatch external callbacks that invalidate this hit. */
     public DamageResult apply(DamageRequest request, BooleanSupplier current) {
         Objects.requireNonNull(request);
         double amount = resolver.resolve(request);
@@ -91,17 +84,11 @@ public final class DamagePipeline {
             try {
                 observer.completed(request, submitted, outcome);
             } catch (RuntimeException | LinkageError ignored) {
-                // An optional diagnostic must not turn committed damage into a failed hit.
             }
         }
         return outcome;
     }
 
-    /**
-     * Physical and magic hits use flat penetration and 100 / (100 + remaining defense).
-     * Chance and reduction are fractions clamped to [0, 1]. Other types pass through.
-     * The backend may still apply its own mitigation. Missing attribute errors propagate.
-     */
     public static Resolver builtin(Attributes attributes, DoubleSupplier random) {
         Objects.requireNonNull(attributes);
         Objects.requireNonNull(random);

@@ -4,11 +4,6 @@ import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
 
-/**
- * Synchronous dispatch boundary, shared by active casts and detached effects.
- * Removal callbacks may run before the world changes its answer to active(actor).
- * Remember the invalidations only until this outermost call returns.
- */
 final class CombatDispatch {
     private final Set<UUID> removed = new HashSet<>();
     private int depth;

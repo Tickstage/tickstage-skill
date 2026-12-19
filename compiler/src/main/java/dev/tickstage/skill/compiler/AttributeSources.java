@@ -10,7 +10,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
-/** Parse the attribute-sources section independently of the host's other configuration options. */
 public final class AttributeSources {
     private static final Pattern ALIAS = Pattern.compile("[a-z][a-z0-9_]*");
     private static final Pattern TOKEN = Pattern.compile("%[A-Za-z0-9][A-Za-z0-9.-]*_[\\p{L}\\p{N}_.:-]+%");
@@ -30,8 +29,6 @@ public final class AttributeSources {
 
     public enum Mode { VANILLA, INTERNAL, DELEGATED }
 
-    /** The same normalized settings drive Paper and offline checks.
-     * Legacy global adapters keep their fail-closed behavior even for skills with no formula. */
     public record Combat(Mode mode, String providerId, Map<String, Source> sources, boolean requirePlaceholders) {
         public Combat { sources = Map.copyOf(sources); }
     }
@@ -56,8 +53,6 @@ public final class AttributeSources {
         var resolved = sources(section(root, "attribute-sources"));
         if (provider == null && !placeholder) return new Combat(mode, null, resolved, false);
 
-        // Expand the old shortcut once. Runtime reads, diagnostics and service listeners
-        // are identical to explicit attribute-sources declarations.
         var mapping = section(root, "attribute-mapping");
         var legacy = mapping == null ? Map.<String, YamlValue>of() : mapping.fields(AttributeSources::alias).values();
         if (placeholder && legacy.isEmpty()) throw raw.error("placeholder 模式需要 attribute-mapping");
@@ -78,7 +73,6 @@ public final class AttributeSources {
     }
 
     static YamlValue root(String source, String yaml) {
-        // Bukkit accepts existing empty and comment-only config files.
         if (yaml != null && yaml.lines().allMatch(line -> line.isBlank() || line.stripLeading().startsWith("#")))
             yaml = "{}";
         return YamlValue.parse(source, yaml);

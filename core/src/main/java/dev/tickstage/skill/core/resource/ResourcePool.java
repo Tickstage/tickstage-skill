@@ -10,10 +10,6 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
 
-/**
- * In-memory ledger. Only writes change the regeneration baseline, so frequent reads
- * cannot accumulate rounding error. The host controls eviction of permanent accounts.
- */
 public final class ResourcePool implements ResourcePort {
     private record Key(UUID actor, String resource) {}
     private record Balance(double value, long at, long due) {}
@@ -21,7 +17,6 @@ public final class ResourcePool implements ResourcePort {
     private Map<String, ResourceDefinition> definitions = Map.of();
     private final Map<Key, Balance> balances = new HashMap<>();
     private final TreeMap<Long, Set<Key>> deadlines = new TreeMap<>();
-    // Only needed when an absent balance could mean either full or never initialized.
     private final Set<Key> initialized = new HashSet<>();
     private long clock;
 
@@ -29,7 +24,6 @@ public final class ResourcePool implements ResourcePort {
         reconfigure(definitions);
     }
 
-    /** Keep the clock and regeneration baseline for identical definitions only. */
     public void reconfigure(Map<String, ResourceDefinition> definitions) {
         var next = Map.copyOf(definitions);
         next.keySet().forEach(Skill::checkId);

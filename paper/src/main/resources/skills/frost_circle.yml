@@ -1,6 +1,5 @@
 id: frost_circle
 name: 霜冻法阵
-# 瞄准地面顶面锁定原点。前摇中转身不会改变落点，释放前仍需在射程内且无遮挡。
 target: {type: point, range: 16}
 cast:
   duration: 6t
@@ -11,7 +10,6 @@ release:
   - fx: {id: lightning_arc, at: point}
   - zone:
       key: frost_circle
-      # 创建时和每次存续期间的采样绘制一次边界，也可替换为 Studio 特效 ID。
       fx: tickstage:boundary
       at: point
       shape: cylinder

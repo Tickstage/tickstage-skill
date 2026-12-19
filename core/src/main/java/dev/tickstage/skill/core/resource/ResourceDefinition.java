@@ -1,6 +1,5 @@
 package dev.tickstage.skill.core.resource;
 
-/** Initial balance is granted on first access. Regeneration is measured per 20 ticks. */
 public record ResourceDefinition(double max, double initial, double regenPerSecond, String name) {
     public ResourceDefinition(double max, double initial, double regenPerSecond) {
         this(max, initial, regenPerSecond, null);

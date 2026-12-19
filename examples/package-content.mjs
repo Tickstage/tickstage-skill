@@ -1,4 +1,3 @@
-// Convert previously verified example folders into non-overlapping installation archives.
 import { readFileSync, writeFileSync, mkdirSync, cpSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 const [stage, samples] = process.argv.slice(2);
@@ -8,7 +7,6 @@ const read = path => JSON.parse(readFileSync(path, "utf8"));
 function install(name, id, map, namespaces = [id]) {
   const source = root("check-" + name);
   const dir = root(name);
-  // This path is in the new isolated build folder. Never modify server data.
   rmSync(dir, {recursive:true});
   const dest = join(dir, "packs", id);
   mkdirSync(dest,{recursive:true});
@@ -39,5 +37,4 @@ install("Storm","storm",{BLAZE_ROD:"COPPER_INGOT"});
 install("Emberblade","emberblade",{IRON_SWORD:"GOLDEN_SWORD",BLAZE_ROD:"MAGMA_CREAM"});
 install("Swords","blades",{IRON_SWORD:"DIAMOND_SWORD",BLAZE_ROD:"ECHO_SHARD"});
 install("Gallery","gallery",{BLAZE_ROD:"FIRE_CHARGE"},["gallery","astral"]);
-// Play deliberately exercises the classic directory layout. It must not replace host settings.
 rmSync(join(root("Play"),"config.yml"));

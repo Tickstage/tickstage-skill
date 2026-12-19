@@ -66,7 +66,6 @@ export function defineResources(resources: Resources): Resources {
   return resources;
 }
 
-/** The Java compiler resolves skill references and excludes charged and single-ally skills. */
 export function definePassives(passives: readonly Passive[]): readonly Passive[] {
   if (passives.length > 64) throw new RangeError("Expected at most 64 passives");
   const seen = new Set<string>();

@@ -10,16 +10,10 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.Set;
 
-/**
- * Single-threaded. Listeners can remove, forget or close synchronously. Recursive apply and tick
- * are rejected. A pulse due on the last tick runs before the instance ends.
- */
 public final class StatusEngine implements AutoCloseable {
     public interface Listener {
-        /** Replace this source's contribution on the target. */
         void changed(StatusInstance status);
         void ended(StatusInstance status);
-        /** The host evaluates the formula and scales periodic damage by stacks. */
         void damage(StatusInstance status, Action.Damage damage, boolean periodic);
         default void full(StatusInstance status) {}
         default void onError(StatusInstance status, RuntimeException error) {
@@ -71,7 +65,6 @@ public final class StatusEngine implements AutoCloseable {
         return entry == null ? 0 : entry.status.stacks();
     }
 
-    /** Returns true if the instance is still active after callbacks. Refresh preserves pulse cadence. */
     public boolean apply(UUID source, UUID target, StatusDefinition definition, int stacks) {
         return apply(source, target, definition, stacks, 0);
     }
@@ -88,7 +81,6 @@ public final class StatusEngine implements AutoCloseable {
         try {
             Entry entry = active.get(key);
             if (entry != null && !entry.status.definition().equals(definition)) {
-                // Removal during the old definition's cleanup also cancels its replacement.
                 replacing = key;
                 end(entry);
                 if (closed || replacing == null) return false;
@@ -114,7 +106,7 @@ public final class StatusEngine implements AutoCloseable {
             int count = Math.min(definition.maxStacks(), previous + stacks);
             var status = new StatusInstance(source, target, definition, count, expires, castId);
             entry.status = status;
-            entry.skill = skill; // A refresh changes the origin, just like status.castId().
+            entry.skill = skill;
             schedule(entry);
             try {
                 listener.changed(status);
@@ -236,7 +228,6 @@ public final class StatusEngine implements AutoCloseable {
         try {
             listener.onError(status, error);
         } catch (RuntimeException ignored) {
-            // Diagnostics must not stop the remaining callbacks in this tick.
         }
     }
 }

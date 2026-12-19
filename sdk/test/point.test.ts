@@ -44,14 +44,14 @@ test("a point cannot anchor directional shapes, even in literal actions", () => 
     { shape: "cone", length: 3, radius: 2 }, { shape: "capsule", length: 3, radius: 2 },
   ] as const) {
     const spec = { ...shape, at: "point", effects: [damage(1)] } as const;
-    // @ts-expect-error point areas require a sphere, cylinder or box
+    // @ts-expect-error
     assert.throws(() => area(spec), /sphere, cylinder or box/);
-    // @ts-expect-error raw actions are validated during serialization
+    // @ts-expect-error
     assert.throws(() => serialize({ ...frostCircle, release: [{ area: spec }] }), /sphere, cylinder or box/);
   }
 });
 
 function invalidTypes() {
-  // @ts-expect-error a location cannot receive healing
+  // @ts-expect-error
   heal(4, "point");
 }

@@ -3,7 +3,6 @@ package dev.tickstage.skill.core.object.movement;
 import dev.tickstage.skill.core.projectile.Vec3;
 import java.util.Arrays;
 
-/** Owner-relative rows. A positive arc pulls the outer columns back from the center. */
 public record FormationSpec(int columns, double spacing, double rowHeight, double height,
                             double forward, double arc, int duration) {
     public FormationSpec {
@@ -15,8 +14,6 @@ public record FormationSpec(int columns, double spacing, double rowHeight, doubl
             throw new IllegalArgumentException("Formation height must be in [-6,8], forward and arc in [-6,6]");
     }
 
-    /** Rotate the assignment once at entry. Keep the leading arc across the front row and
-     * reverse the back arc, so both halves of the ring fan out instead of crossing at center. */
     int assign(int slot, int count, double ringDegrees, Vec3 heading) {
         double yaw = Math.hypot(heading.x(), heading.z()) < 1e-8
                 ? Math.PI / 2 : StrictMath.atan2(heading.z(), heading.x());
@@ -25,8 +22,6 @@ public record FormationSpec(int columns, double spacing, double rowHeight, doubl
         return Math.floorMod(slot - start, count);
     }
 
-    // The ring fans out in alternating directions. Keep left-to-right order when
-    // changing row widths so the reversed row does not fold through its midpoint.
     int reassign(int index, int count, FormationSpec next) {
         if (columns == next.columns) return index;
         double side = side(index, count);
@@ -35,7 +30,6 @@ public record FormationSpec(int columns, double spacing, double rowHeight, doubl
         for (int i = 0; i < count; i++) {
             double other = side(i, count);
             if (other < side || (other == side && i < index)) rank++;
-            // Side offsets are exact quarter slots; use the original index to break ties.
             order[i] = ((long) (next.side(i, count) * 4) << 32) | i;
         }
         Arrays.sort(order);
@@ -47,7 +41,6 @@ public record FormationSpec(int columns, double spacing, double rowHeight, doubl
         int width = Math.min(columns, count - row * columns);
         double column = index % columns - (width - 1) * .5;
         if ((row & 1) != 0) column = -column;
-        // Stagger complete adjacent rows by half a slot. A partial row remains centered.
         double stagger = count > columns && width == columns && width > 1
                 ? ((row & 1) == 0 ? -.25 : .25) : 0;
         return column + stagger;

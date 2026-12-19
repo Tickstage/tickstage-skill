@@ -113,7 +113,6 @@ final class PaperSkillService implements TickstageSkillApi {
     }
 
     private static TrackedCast tracked(SkillEngine current, UUID caster, Result result) {
-        // CastMetrics and dispatch run synchronously. Nested casts are rejected before acquiring a handle.
         return new TrackedCast(result, result == Result.ACCEPTED ? current.lastCast(caster) : null);
     }
 
@@ -143,7 +142,6 @@ final class PaperSkillService implements TickstageSkillApi {
         return token;
     }
 
-    // A controller can retain a closed token without keeping the engine or listener alive.
     private static final class Registration implements Subscription {
         private PaperSkillService service;
         private Runnable unsubscribe;
@@ -278,7 +276,6 @@ final class PaperSkillService implements TickstageSkillApi {
 
     void close() {
         checkThread();
-        // The plugin owns the engine and the shared measurement window.
         List.copyOf(subscriptions).forEach(Subscription::close);
         ledger.clear();
         engine = null;

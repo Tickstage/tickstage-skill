@@ -8,7 +8,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
-/** Compiled boolean expression. Comparisons use signed formulas and exact numeric equality. */
 public final class Condition {
     @FunctionalInterface
     private interface Predicate {
@@ -38,7 +37,6 @@ public final class Condition {
         return compile(text, Map.of());
     }
 
-    /** Parameters bind only in arithmetic operands, never to operators or boolean expressions. */
     public static Condition compile(String text, Map<String, Formula.Argument> params) {
         if (text.length() > 512) throw new IllegalArgumentException("Condition exceeds 512 characters");
         var parser = new Parser(text, Formula.scope(params));
@@ -132,7 +130,6 @@ public final class Condition {
             if (take("true")) return (a, c, t, level) -> true;
             if (take("false")) return (a, c, t, level) -> false;
 
-            // A leading parenthesis can group either the left formula or the whole condition.
             int start = at;
             int operator = -1;
             int nested = 0;

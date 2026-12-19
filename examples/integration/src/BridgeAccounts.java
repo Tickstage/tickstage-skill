@@ -9,7 +9,6 @@ import dev.tickstage.skill.paper.api.TickstageSkillApi;
 import java.util.*;
 import static dev.tickstage.skill.paper.api.TickstageSkillApi.Result;
 
-/** Main-thread, nonpersistent example. No blocking I/O or nested casts from provider callbacks. */
 final class BridgeAccounts implements SkillLevelProvider, SkillResourceProvider, SkillActionProvider {
     static final String EXTERNAL = "bridge:external";
     static final String HOSTED = "bridge:hosted";
@@ -52,7 +51,6 @@ final class BridgeAccounts implements SkillLevelProvider, SkillResourceProvider,
         int authorized = level(actor, EXTERNAL);
         if (authorized == 0) return Result.NOT_AUTHORIZED;
         Account original = account(actor);
-        // Hold only a session token. Reconnecting does not restore a stale windup.
         return api.cast(actor, null, EXTERNAL, authorized,
                 () -> open && accounts.get(actor) == original && original.level >= authorized);
     }

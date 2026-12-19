@@ -8,7 +8,6 @@ import org.bukkit.event.entity.EntityDamageEvent;
 
 import java.util.Locale;
 
-/** Short-lived scope around exactly one synchronous LivingEntity.damage call. */
 final class NativeDamageProbe {
     record Evidence(DamageResult observed, String detail, boolean absorptionChanged, boolean possibleFrames) {}
 
@@ -41,8 +40,6 @@ final class NativeDamageProbe {
     void observe(EntityDamageEvent event, boolean nested) {
         try {
             if (!request.target().equals(event.getEntity().getUniqueId())) return;
-            // The health delta covers every synchronous change to this victim, even another
-            // plugin's nested damage. Never attribute that aggregate to this request.
             if (nested || match != null) {
                 ambiguous = true;
                 return;

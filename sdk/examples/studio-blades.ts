@@ -1,7 +1,5 @@
 import { comboStep, defineCombo, objectGroup } from "../src/index.ts";
 
-// Each input creates an independent cast. A cue starts FXP playback at the specified anchor.
-// No effect is attached directly to a sword, and a cue does not guarantee a projectile hit.
 const blades = objectGroup({
   id: "prism:blades", count: 5, lifetime: "8s",
   motion: { radius: 2.1, height: 1.4, speed: 0.55, stagger: 9, range: 18, damage: 5 },

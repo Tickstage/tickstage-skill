@@ -48,7 +48,6 @@ class SpatialIndexTest {
             if (time.isPresent() && (best == null || time.getAsDouble() < best.fraction()))
                 best = Collision.block(time.getAsDouble());
         }
-        // Actors are visited in UUID order, so a strict comparison resolves all ties.
         for (var id : actors) {
             if (excluded.contains(id) || !sim.enemies(caster, id)) continue;
             Vec3 point = sim.point(id);

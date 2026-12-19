@@ -11,7 +11,6 @@ import org.bukkit.util.Vector;
 
 import java.util.Optional;
 
-/** Ground selection and release checks run on the server thread. */
 final class PaperGround {
     private static final double EPSILON = 1e-6;
 
@@ -74,7 +73,6 @@ final class PaperGround {
         Vec3 start = vector(eye.toVector());
         Vec3 direction = delta.normalize();
         World world = eye.getWorld();
-        // Voxel clipping may exclude a surface exactly at the endpoint. Check the true range after tracing.
         double length = loadedLength(world, start, direction, distance + 1e-4);
         if (length <= 0 || (fixedPoint && length < distance)) return null;
         var result = world.rayTraceBlocks(eye, new Vector(direction.x(), direction.y(), direction.z()),
@@ -87,7 +85,6 @@ final class PaperGround {
 
     private static double loadedLength(World world, Vec3 start, Vec3 direction, double length) {
         if (PaperAreas.loadedPath(start, start.add(direction.multiply(length)), world::isChunkLoaded)) return length;
-        // On the unloaded edge only, find a safe prefix before issuing a single block query.
         double low = 0, high = length;
         while (high - low > EPSILON) {
             double middle = (low + high) * 0.5;

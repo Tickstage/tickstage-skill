@@ -13,7 +13,6 @@ import java.util.function.Function;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
-/** Main-thread selection by exact ID. The first unique registration pins the owning plugin name. */
 final class NamedService<T> implements Listener {
     private final ServicesManager services;
     private final Logger logger;
@@ -119,7 +118,6 @@ final class NamedService<T> implements Listener {
                 logger.warning(type.getSimpleName() + " 服务 " + id + " 拒绝从 " + owner + " 切换到 " + name);
                 return;
             }
-            // An external ID callback may change registrations or close this selector.
             if (closed || dirty) return;
             owner = name;
             problem = null;

@@ -34,7 +34,6 @@ import java.util.TreeSet;
 import java.util.zip.CRC32;
 import java.util.zip.ZipFile;
 
-/** Local, read-only resource pack. Only item graphs referenced by the selected playbacks are decoded. */
 final class StudioPack {
     record Assets(String sha1, String sha256, Map<String, List<Mesh>> models, Map<String, String> textures) {}
     record Mesh(String texture, float[] vertices) {}
@@ -162,7 +161,6 @@ final class StudioPack {
         byte[] data = read(path("textures", id), pngLeft);
         pngLeft -= data.length;
         checkPng(data, id);
-        // ImageIO.read(InputStream) may create a disk cache. Keep even the decoder's cache in memory.
         try (var input = new MemoryCacheImageInputStream(new ByteArrayInputStream(data))) {
             var reader = ImageIO.getImageReadersByFormatName("PNG").next();
             try {
@@ -180,7 +178,6 @@ final class StudioPack {
         }
     }
 
-    // The PNG reader may finish at the last scanline without checking chunk CRCs or IEND.
     private static void checkPng(byte[] data, String id) throws IOException {
         var input = ByteBuffer.wrap(data);
         if (data.length < 45 || input.getLong() != 0x89504e470d0a1a0aL) throw new IOException("不是 PNG " + id);

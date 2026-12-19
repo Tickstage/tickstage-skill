@@ -17,7 +17,6 @@ import java.util.TreeMap;
 import java.util.function.Consumer;
 import java.util.regex.Pattern;
 
-/** Shared manifest, directory and ownership checks for Paper and the standalone checker. */
 public record PackManifest(String id, Set<String> namespaces, Set<String> depends) {
     private static final Pattern ID = Pattern.compile("[a-z][a-z0-9_-]{0,31}");
     private static final int LIMIT = 256;
@@ -90,7 +89,6 @@ public record PackManifest(String id, Set<String> namespaces, Set<String> depend
     public static PackManifest read(Path directory) throws IOException {
         String expected = checkId(directory.getFileName().toString());
         if (directory.getParent() != null) noLink(directory.getParent());
-        // Do not follow links, including links hidden under a definition or effects directory.
         try (var tree = Files.walk(directory)) { tree.forEach(PackManifest::noLink); }
         if (Files.exists(directory.resolve("config.yml")))
             throw new IllegalArgumentException(directory + ": config.yml belongs to the plugin root");
@@ -100,7 +98,6 @@ public record PackManifest(String id, Set<String> namespaces, Set<String> depend
         return manifest;
     }
 
-    /** Stable dependency-first order. Duplicate namespace claims are rejected even in empty packs. */
     public static List<String> order(Map<String, PackManifest> packs) {
         if (packs.size() > LIMIT) throw new IllegalArgumentException("At most 256 packs");
         var remaining = new TreeMap<>(packs);
@@ -127,7 +124,6 @@ public record PackManifest(String id, Set<String> namespaces, Set<String> depend
         return List.copyOf(result);
     }
 
-    /** Validate IDs before compilation discards template/unused status names. Null denotes loose root files. */
     public static Set<String> checkDefinitions(Path directory, PackManifest manifest) throws IOException {
         var used = new HashSet<String>();
         Consumer<YamlValue> claim = field -> {
@@ -182,7 +178,6 @@ public record PackManifest(String id, Set<String> namespaces, Set<String> depend
         return YamlValue.parse(file.toString(), DefinitionFiles.read(file));
     }
 
-    // These four actions can only occur at release level. Other references use the local compiler.
     private static void checkActions(YamlValue entries, Consumer<YamlValue> claim) {
         for (var entry : list(entries, 1024)) {
             var fields = entry.fields(k -> {});
@@ -198,8 +193,6 @@ public record PackManifest(String id, Set<String> namespaces, Set<String> depend
         }
     }
 
-    // FXP keeps the namespace separate from its short ID. Validate only metadata here;
-    // the host's existing FXP parser will validate the timeline and actual assets.
     private static String effectNamespace(Path file) throws IOException {
         if (!Files.isRegularFile(file) || Files.size(file) > 16L * 1024 * 1024)
             throw new IOException("Invalid FXP file " + file);

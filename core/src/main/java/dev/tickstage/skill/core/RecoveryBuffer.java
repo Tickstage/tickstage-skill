@@ -7,11 +7,6 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.function.BiConsumer;
 
-/**
- * One input per actor, dispatched once on the first tick after recovery.
- * The host advances this after the engine and combo clocks, then rechecks the input
- * against the live world. No targets, resource reservations or casts are retained here.
- */
 public final class RecoveryBuffer<T> {
     public static final int MAX_TICKS = 10;
 
@@ -23,7 +18,6 @@ public final class RecoveryBuffer<T> {
 
     public int size() { return pending.size(); }
 
-    /** A later eligible keypress replaces the previous intent. Other rejections leave it intact. */
     public boolean offer(UUID actor, T input, CastResult result, long remaining, int window) {
         Objects.requireNonNull(actor);
         Objects.requireNonNull(input);
@@ -39,7 +33,6 @@ public final class RecoveryBuffer<T> {
     public void forget(UUID actor) {
         var entry = pending.remove(actor);
         if (entry == null) return;
-        // The current bucket is detached during dispatch. A callback can still invalidate this entry.
         var bucket = deadlines.get(entry.due);
         if (bucket != null) {
             bucket.remove(actor);
@@ -70,7 +63,6 @@ public final class RecoveryBuffer<T> {
                     replay.accept(pair.getKey(), pair.getValue().input);
             }
         } finally {
-            // A failed host callback must not strand expired intents.
             for (var pair : due.entrySet()) pending.remove(pair.getKey(), pair.getValue());
             draining = false;
         }

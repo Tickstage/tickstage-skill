@@ -60,7 +60,6 @@ public final class SkillCompiler {
         this.library = library;
     }
 
-    /** Replace the shared fragment catalog. The original compiler and previously compiled skills stay valid. */
     public SkillCompiler withLibrary(Path directory, SkillValidation validation) throws IOException {
         return new SkillCompiler(this, new FragmentLibrary(this, directory, validation).load());
     }
@@ -75,7 +74,6 @@ public final class SkillCompiler {
         return compile(sourceName, yaml, null);
     }
 
-    /** Link the skill and its local definitions before discarding the source locations. */
     public Skill compile(String sourceName, String yaml, SkillValidation validation) {
         var root = YamlValue.parse(sourceName, yaml).fields(
                 "id", "name", "maxLevel", "target", "cast", "charge", "recovery", "cooldown", "cost", "release", "marks", "fragments");
@@ -191,7 +189,6 @@ public final class SkillCompiler {
         }
     }
 
-    /** A fresh compilation owns all local names and the expansion budget. */
     private final class ActionCompiler {
         private final Map<String, Integer> marks;
         private final Map<String, FragmentTemplate> fragments;
@@ -231,7 +228,6 @@ public final class SkillCompiler {
 
         List<Action> compile(YamlValue release) {
             var result = actions(release, Scope.RELEASE);
-            // Unused definitions still need valid syntax and references.
             fragments.forEach((id, body) -> {
                 if (!checked.contains(id)) expand(body, body.effects(), body.defaults(), Scope.RELEASE);
             });
@@ -255,7 +251,6 @@ public final class SkillCompiler {
             var previous = params;
             params = args;
             try {
-                // Recompile each occurrence in its caller's scope, even after a wider scope accepted it.
                 var result = actions(definition.effects(), scope);
                 if (checked.add(id) || !definition.defaults().isEmpty())
                     FragmentLibrary.validate(definition.effects(), "局部片段 " + id, result, validation);
@@ -277,7 +272,6 @@ public final class SkillCompiler {
                 for (Action action : fragment.actions())
                     if (action instanceof Action.Fx effect) scope.validateFx(effect, reference);
             }
-            // Count each use even when the compiled actions are shared by many callers.
             int path = (shared ? 1 : active.size()) + fragment.depth();
             if (path > 16) throw reference.error("fragment call depth exceeds 16");
             if (shared) {
@@ -305,7 +299,6 @@ public final class SkillCompiler {
                     if (actions.size() > limit) throw reference.error("expanded sequence exceeds " + limit + " actions");
                     continue;
                 }
-                // Retain source-level restrictions, including a timeline lowered to only immediate actions.
                 if (shared && scope == Scope.RELEASE) topLevelKeys.addAll(fields.values().keySet());
                 if ((shared || !active.isEmpty()) && ++expanded > 1024)
                     throw entry.error("fragment expansion exceeds 1024 actions");
@@ -445,7 +438,6 @@ public final class SkillCompiler {
             if (effects == null) return List.of();
             var compiled = actions(effects, Scope.IMMEDIATE);
             try {
-                // Check expanded calls and shared fragments in the scope of their receiving list.
                 target.validate(compiled);
             } catch (IllegalArgumentException error) {
                 throw effects.error(error.getMessage());

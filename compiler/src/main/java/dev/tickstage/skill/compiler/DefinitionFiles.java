@@ -12,7 +12,6 @@ import java.util.Map;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 
-/** Read an explicit definition directory in stable order and report both sides of an ID collision. */
 public final class DefinitionFiles {
     static final int MAX_BYTES = 4 * 65_536;
     private DefinitionFiles() {}

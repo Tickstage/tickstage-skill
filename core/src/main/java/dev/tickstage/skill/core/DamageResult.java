@@ -2,7 +2,6 @@ package dev.tickstage.skill.core;
 
 import java.util.Objects;
 
-/** healthLost is actual health loss, excluding absorption and overkill. */
 public record DamageResult(Outcome outcome, double healthLost) {
     public enum Outcome { APPLIED, CANCELLED, IMMUNE, UNKNOWN }
 

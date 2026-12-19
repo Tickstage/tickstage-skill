@@ -1,15 +1,12 @@
 import type { Cue } from "./types.ts";
 import { checkFxId, MAX_TICKS } from "./validation.ts";
 
-/** A Studio effect is a complete FXP playback, including its own model, particle and sound tracks. */
 export interface StudioCue {
-  /** Offset in whole ticks from the release of this step, not from input or from the previous cue. */
   tick: number;
   effect: string;
   anchor: "caster" | "target" | "origin";
 }
 
-/** Compile presentation instructions to the existing timeline and fx actions. */
 export function studioTrack(cues: readonly StudioCue[]): { timeline: Cue[] } {
   if (!Array.isArray(cues) || cues.length < 1 || cues.length > 64) {
     throw new RangeError("Expected 1..64 Studio cues");

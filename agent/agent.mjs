@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// Offline CLI for trusted, local TypeScript projects. No shell or network dependency.
 import {cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs';
 import {dirname, join, resolve} from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
@@ -74,7 +73,6 @@ async function main() {
     ensureNew(output);
     const {script,...report}=scenario(resolve(args[0]),args[1],true);
     if (script) {
-      // Map.of has no stable iteration order across JVMs. Preserve array order and sort mapping keys.
       const canonical=(_,value)=>value && typeof value==='object' && !Array.isArray(value)
         ? Object.fromEntries(Object.entries(value).sort(([a],[b])=>a<b?-1:a>b?1:0)) : value;
       writeFileSync(output,JSON.stringify(script,canonical,2)+'\n',{flag:'wx'});
@@ -112,7 +110,6 @@ async function main() {
     }
     return {ok:true,project:dir,entry:join(dir,'skill.mts')};
   }
-  // Invoked only by our parent process so a user's console.log cannot corrupt the JSON response.
   if (op === '_emit' && args.length === 2 && process.env.TICKSTAGE_EMIT === '1') {
     const {compilePack,compilePacks}=await import(pathToFileURL(join(sdkDir,'index.js')));
     const source = await import(pathToFileURL(args[0]));

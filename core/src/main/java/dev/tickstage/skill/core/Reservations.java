@@ -1,6 +1,5 @@
 package dev.tickstage.skill.core;
 
-/** Reserve a whole burst before accepting it. Each emitted instance then occupies its own slot. */
 final class Reservations {
     private final CombatLimits limits;
     private int projectiles;

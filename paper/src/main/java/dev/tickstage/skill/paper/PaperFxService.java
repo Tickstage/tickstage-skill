@@ -44,7 +44,6 @@ final class PaperFxService implements TickstageFxApi {
     }
 
     private Start started(UUID instanceId) {
-        // A spawn callback can disable the plugin before synchronous playback returns.
         if (playback == null) return new Start(Result.CLOSED, null);
         return new Start(instanceId == null ? Result.UNAVAILABLE : Result.ACCEPTED, instanceId);
     }
@@ -75,7 +74,6 @@ final class PaperFxService implements TickstageFxApi {
 
     void close() {
         checkThread();
-        // The host owns the player, including instances started by other callers.
         playback = null;
         catalog = null;
     }

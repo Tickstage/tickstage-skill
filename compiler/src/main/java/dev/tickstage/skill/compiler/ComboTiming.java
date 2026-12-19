@@ -8,7 +8,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-/** Advisory only. Windows start at acceptance, while recovery and cooldown start at release. */
 public final class ComboTiming {
     private ComboTiming() {}
 
@@ -23,7 +22,6 @@ public final class ComboTiming {
             for (var action : skill.release()) {
                 if (action instanceof Action.Delay wait) delay += wait.ticks();
                 if (action instanceof Action.Repeat repeat) delay += (repeat.count() - 1) * repeat.intervalTicks();
-                // A chain may end early based on live targets. Do not assume a fixed number of hops.
             }
             int lock = Math.max(delay, skill.recoveryTicks());
             if (skill.id().equals(next)) lock = Math.max(lock, skill.cooldownTicks());
@@ -37,7 +35,6 @@ public final class ComboTiming {
                 result.add("连招 " + combo.id() + " 第 " + (i + 1) + " 段 " + skill.id() + " → " + next
                         + " 的窗口为 " + window + "t，" + reason);
             }
-            // Non-adjacent repeats cannot reuse a cooldown until time has passed across all intervening windows.
             for (int j = i + 1; j + 1 < steps.size() && !steps.get(j).skillId().equals(skill.id()); j++) {
                 window += steps.get(j).windowTicks();
                 if (!steps.get(j + 1).skillId().equals(skill.id())) continue;

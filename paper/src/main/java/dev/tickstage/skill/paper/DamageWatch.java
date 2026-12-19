@@ -17,7 +17,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 
-/** One bounded server-wide sample. Keep only immutable values, format when an admin asks. */
 final class DamageWatch implements DamagePipeline.Observer, Listener {
     private static final int WINDOW = 200, RETENTION = 1200, LIMIT = 12;
     private record Sample(int tick, DamageRequest original, double submitted, DamageResult result, String detail) {
@@ -50,8 +49,6 @@ final class DamageWatch implements DamagePipeline.Observer, Listener {
     private DamageResult pendingResult;
     private NativeDamageProbe.Evidence pending;
 
-    // The pipeline calls completed synchronously with the exact result returned by the
-    // committer. Match by identity, never by amount or IDs (a resolver may rewrite amount).
     boolean recording(DamageRequest request) {
         return caster != null && ticks < WINDOW && caster.equals(request.caster());
     }

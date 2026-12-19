@@ -27,7 +27,6 @@ import static org.junit.jupiter.api.Assertions.*;
 class PlaceholderAttributesTest {
     @TempDir static Path classes;
 
-    // A separate plugin loader with just the verified OfflinePlayer signature, no PAPI test dependency.
     @BeforeAll static void compileFixture() throws IOException {
         var source = Files.writeString(classes.resolve("PlaceholderAPI.java"), """
                 package me.clip.placeholderapi;

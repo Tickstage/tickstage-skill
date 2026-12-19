@@ -174,7 +174,6 @@ class FormulaTest {
             reads.add(key);
             return reads.size();
         };
-        // Both sides intentionally identify the same actor; each token still gets its own first read.
         assertEquals(7, formula.number(attributes, actor, actor));
         assertEquals(List.of("power", "power", "armor"), reads);
         assertEquals(46.75, formula.evaluateWith(attributes, actor, actor));

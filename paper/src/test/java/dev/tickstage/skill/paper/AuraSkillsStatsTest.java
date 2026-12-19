@@ -21,7 +21,6 @@ class AuraSkillsStatsTest {
     @TempDir static Path classes;
 
     @BeforeAll static void compileFixture() throws IOException {
-        // Public API descriptors only. Deliberately replace both profile and stat on reload.
         var api = Files.writeString(classes.resolve("AuraSkillsApi.java"), """
                 package dev.aurelium.auraskills.api;
                 import dev.aurelium.auraskills.api.registry.*;

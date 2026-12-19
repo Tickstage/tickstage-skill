@@ -3,7 +3,6 @@ import dev.tickstage.skill.paper.api.SkillLevelProvider;
 import dev.tickstage.skill.paper.api.TickstageSkillApi;
 import java.util.UUID;
 
-/** Example for a plugin that owns its input and caches its unlocks locally. */
 public record ExternalSkills(TickstageSkillApi api, SkillLevelProvider levels) {
     public TickstageSkillApi.Result activate(UUID actor, UUID target, String skill, GroundPoint point) {
         final int maximum;

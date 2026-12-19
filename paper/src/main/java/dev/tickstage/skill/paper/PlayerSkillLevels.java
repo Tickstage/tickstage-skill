@@ -12,7 +12,6 @@ import java.util.function.LongSupplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
-/** Main-thread player progression lookup. The trusted cast API supplies its own level. */
 final class PlayerSkillLevels {
     private final NamedService<SkillLevelProvider> service;
     private final Logger logger;
@@ -56,7 +55,6 @@ final class PlayerSkillLevels {
         return skillId != null && apiOnly.contains(skillId);
     }
 
-    /** 0 means locked. -1 means the requested level could not be verified. */
     int level(UUID player, Skill skill) {
         if (closed) return -1;
         if (apiExclusive(skill.id())) return 0;

@@ -21,7 +21,7 @@ test("zone keys use the same identifiers at creation and termination", () => {
     assert.throws(() => zone({ ...spec, key: invalid }), /identifier/);
     assert.throws(() => endZone(invalid), /identifier/);
   }
-  // @ts-expect-error JavaScript callers must also pass a boolean
+  // @ts-expect-error
   assert.throws(() => endZone(key, "false"), /boolean/);
 });
 
@@ -51,14 +51,14 @@ test("the boundary visual requires a zone shape", () => {
 });
 
 function invalidTypes() {
-  // @ts-expect-error the zone supplies its own anchor
+  // @ts-expect-error
   zone({ ...spec, fx: { id: "frost", at: "caster" } });
-  // @ts-expect-error timeline cues cannot end a zone
+  // @ts-expect-error
   at("1t", endZone(key));
-  // @ts-expect-error repeated effects cannot end a zone
+  // @ts-expect-error
   repeat(2, "1s", [endZone(key, true)]);
-  // @ts-expect-error on-hit effects must be immediate
+  // @ts-expect-error
   damage(5, { onDamage: [endZone(key)] });
-  // @ts-expect-error zones cannot recursively end other zones on expiration
+  // @ts-expect-error
   zone({ ...spec, onExpire: [endZone(key)] });
 }

@@ -7,7 +7,6 @@ import dev.tickstage.skill.simulation.SkillSimulation;
 import java.nio.file.*;
 import java.util.*;
 
-/** Run against the actual SDK output and preview JAR. TSV columns never interpolate ticks. */
 class SwordTrace {
     public static void main(String[] args) throws Exception {
         Locale.setDefault(Locale.ROOT);

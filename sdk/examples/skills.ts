@@ -51,7 +51,6 @@ export const healingCircle = defineSkill({
   ],
 });
 
-/** Aim at another teammate. Each heal explicitly targets that player. */
 export const healingTouch = defineSkill({
   id: "healing_touch", name: "愈合之触", target: { type: "ally", range: 16 },
   cost: { mana: 10 }, cooldown: "5s", cast: { duration: "10t" },
@@ -67,7 +66,6 @@ export const spreadShot = defineSkill({
   })),
 });
 
-/** Sweep from the caster along the current view without locking on to an entity. */
 export const windSlash = defineSkill({
   id: "wind_slash", name: "风刃斩", target: "aim",
   cooldown: "2s", recovery: { duration: "5t" },
@@ -85,7 +83,6 @@ export const galeStep = defineSkill({
   release: [dash({ distance: 5, duration: "4t", easing: "easeOut" })],
 });
 
-/** Preview the selected point during cast, then bind enemies entering the field. */
 export const frostCircle = defineSkill({
   id: "frost_circle", name: "霜冻法阵", target: { type: "point", range: 16 },
   cast: { duration: "6t", fx: { id: "tickstage:guard_ring", at: "point" } },
@@ -101,14 +98,12 @@ export const frostCircle = defineSkill({
   ],
 });
 
-// 符晶破阵。突进接近主目标，让 Studio 的符晶随目标持续五秒，最后一击震退周围敌人。
 export const runeCrystal = defineSkill({
   id: "rune_crystal_strike", name: "符晶破阵", target: { range: 16 }, cooldown: "8s",
   cast: { duration: "10t", fx: "tickstage:guard_ring" },
   release: [
     dash({ distance: 5, duration: "6t", easing: "easeOut" }),
     zone({
-      // 五次脉冲在第 90 刻结束，为第 100 刻的引爆留出原版受伤间隔。
       shape: "cylinder", radius: 4, height: 4, at: "target", duration: "5s", interval: "18t",
       fx: "rune_crystal", onEnter: [fx("lightning_arc"), damage(3, "magic")],
       onPulse: [damage("2 + caster.attack * 0.4", "magic")],
@@ -117,7 +112,6 @@ export const runeCrystal = defineSkill({
   ],
 });
 
-// 提灯照雪。定点放下霜灯，四秒内每秒汲取周围敌人的生命，灯灭时击退留在阵内的敌人。
 export const frostLantern = defineSkill({
   id: "frost_lantern_ward", name: "提灯照雪", target: { type: "point", range: 16 }, cooldown: "7s",
   cast: { duration: "8t", fx: { id: "tickstage:guard_ring", at: "point" } },

@@ -10,7 +10,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
 
-/** Lowers absolute timeline offsets to the release sequence's relative delays. */
 final class TimelineCompiler {
     private TimelineCompiler() {}
 
@@ -40,7 +39,6 @@ final class TimelineCompiler {
             events.add(new Event(tick, actions));
         }
 
-        // List.sort preserves declaration order for events at the same tick.
         events.sort(Comparator.comparingInt(Event::tick));
         var result = new ArrayList<Action>();
         int previous = 0;

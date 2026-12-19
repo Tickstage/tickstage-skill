@@ -215,7 +215,6 @@ class ExternalActionsTest {
         world.extension(call);
         assertEquals(1, provider.calls);
         assertFalse(PaperCombatWorld.skillDamageActive());
-        // Switch to an invulnerable target without unregistering the provider.
         target.set(mob(true));
         world.extension(call);
         assertEquals(1, provider.calls);

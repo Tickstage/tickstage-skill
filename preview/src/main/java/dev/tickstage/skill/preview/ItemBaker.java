@@ -15,7 +15,6 @@ import java.util.Map;
 import static dev.tickstage.skill.preview.StudioPack.location;
 import static dev.tickstage.skill.preview.StudioPack.path;
 
-/** One item graph. Texture overrides apply to inherited faces, including aliases defined by a parent. */
 final class ItemBaker {
     private final StudioPack pack;
     private final Map<String, String> aliases = new HashMap<>();
@@ -113,7 +112,6 @@ final class ItemBaker {
         return result;
     }
 
-    // Corner bits select the upper X, Y, Z component respectively. Ordered for outward-facing triangles.
     private enum Face {
         DOWN(4, 0, 1, 5), UP(2, 6, 7, 3), NORTH(3, 1, 0, 2),
         SOUTH(6, 4, 5, 7), WEST(2, 0, 4, 6), EAST(7, 5, 1, 3);
@@ -175,7 +173,6 @@ final class ItemBaker {
         if (rotation.has("rescale") && !rotation.getAsJsonPrimitive("rescale").isBoolean())
             throw new IOException("模型旋转 rescale 需要布尔值");
         boolean rescale = rotation.has("rescale") && rotation.get("rescale").getAsBoolean();
-        // Rotate each basis vector about X, Y and Z, in that order. Rescale each column independently.
         float[][] basis = {{1,0,0}, {0,1,0}, {0,0,1}};
         for (int i = 0; i < 3; i++) {
             double angle = Math.toRadians(angles[i]);

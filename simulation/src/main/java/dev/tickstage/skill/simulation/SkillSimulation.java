@@ -30,16 +30,10 @@ import java.util.UUID;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
-/**
- * In-memory test world for one SkillEngine. Actors default to points and can opt into projectile hitboxes.
- * Obstacles affect projectiles and area queries. There are no vanilla invulnerability frames. Callers control
- * movement between ticks. Event accessors return snapshots in execution order.
- */
 public final class SkillSimulation implements CombatWorld, AutoCloseable {
     public record Hit(long tick, DamageRequest request, double healthLost) {}
     public record Heal(long tick, UUID source, UUID recipient, double requested, double restored) {}
     public record Fx(long tick, String id, UUID from, UUID target) {}
-    /** A one-shot play, or a start/stop pair sharing one instance number. Fixed points have no entity anchor. */
     public record Cue(long tick, String id, long instance, String phase, UUID caster, UUID anchor, Vec3 position,
                       float yaw) {
         public Cue(long tick, String id, long instance, String phase, UUID caster, UUID anchor, Vec3 position) {
@@ -95,7 +89,6 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
         this(null, resources);
     }
 
-    /** Use the built-in mitigation and critical hit rules with repeatable rolls. */
     public static SkillSimulation builtin(long seed) {
         return builtin(seed, Map.of());
     }
@@ -126,8 +119,6 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
     private static final int INDEX_THRESHOLD = 64;
     private final Map<UUID, Actor> actors = new HashMap<>();
     private SpatialIndex<Actor> index;
-    // Horizontal broad phase indexes centers. Track multiplicity so removing the widest actor
-    // immediately shrinks subsequent projectile scans, including after a resize.
     private final TreeMap<Double, Integer> halfWidths = new TreeMap<>();
     private final List<Hit> hits = new ArrayList<>();
     private final List<Heal> heals = new ArrayList<>();
@@ -164,14 +155,12 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
 
     public SkillEngine engine() { return engine; }
     int impactCount() { return hits.size() + heals.size(); }
-    /** Constant-time budget check for hosts that consume snapshots at the end of a run. */
     public int recordedEvents() {
         return objectEvents.size() + impactCount() + cues.size() + boundaries.size() + projectileWorld.trailCount();
     }
     public List<Hit> hits() { return List.copyOf(hits); }
     public List<Heal> heals() { return List.copyOf(heals); }
     public List<Fx> effects() { return List.copyOf(effects); }
-    /** Replay events in execution order. Sampled zone outlines are reported separately by boundaries(). */
     public List<Cue> cues() { return List.copyOf(cues); }
     public List<Failure> errors() { return List.copyOf(errors); }
 
@@ -180,12 +169,10 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
         for (int i = 0; i < ticks; i++) engine.tick();
     }
 
-    /** UUID order follows spawn order, including after removals. */
     public UUID spawn(String team, double health, double x, double y, double z) {
         return spawn(team, health, health, x, y, z);
     }
 
-    /** Set up an injured actor without creating a synthetic damage event. */
     public UUID spawn(String team, double maxHealth, double initialHealth, double x, double y, double z) {
         if (!(initialHealth > 0 && initialHealth <= maxHealth))
             throw new IllegalArgumentException("Expected initial health in (0, maxHealth]");
@@ -210,7 +197,6 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
         if (removed == null) return;
         removeWidth(removed);
         if (index == null) return;
-        // Avoid repeatedly rebuilding the index as actors join and leave near the threshold.
         if (actors.size() < INDEX_THRESHOLD / 2) index = null;
         else index.remove(removed, removed.position);
     }
@@ -221,8 +207,6 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
         return actor;
     }
 
-    /** Centered projectile collision box, in blocks. Pass (0, 0) to restore a point.
-     * Range, area, aim and team queries still use the actor's center. */
     public void setHitbox(UUID id, double width, double height) {
         Actor actor = actor(id);
         boolean point = width == 0 && height == 0;
@@ -245,20 +229,17 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
         return half == null ? new Aabb(center, center) : new Aabb(center.subtract(half), center.add(half));
     }
 
-    /** Team changes take effect on the next selection, without disturbing spatial membership. */
     public void setTeam(UUID id, String team) {
         if (team.isBlank()) throw new IllegalArgumentException("Expected team");
         actor(id).team = team;
     }
 
-    /** Simulated eyes coincide with the actor point. Actors face +X until explicitly turned. */
     public void face(UUID id, double x, double y, double z) {
         actor(id).facing = new Vec3(x, y, z).normalize();
     }
 
     Vec3 facing(UUID id) { return actor(id).facing; }
 
-    /** Minecraft yaw in degrees. Simulated actors initially face +X (-90 degrees). */
     public float yaw(UUID id) {
         var direction = facing(id);
         return (float) Math.toDegrees(Math.atan2(-direction.x(), direction.z()));
@@ -271,7 +252,6 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
         actor.position = next;
     }
 
-    /** Current coordinates, including those of a dead actor until explicitly removed. */
     public Vec3 position(UUID actor) { return point(actor); }
 
     public double health(UUID id) {
@@ -304,7 +284,6 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
         return actor != null && actor.health > 0;
     }
 
-    /** In this single-world simulation the ground is made of the projectile obstacles. */
     public void setGroundLoaded(boolean loaded) { groundLoaded = loaded; }
 
     public List<Boundary> boundaries() { return List.copyOf(boundaries); }
@@ -462,7 +441,6 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
         if (start != null) stop(start);
     }
 
-    // Another actor may still be winding up a skill anchored to the departing target.
     private void stopAnchored(UUID actor) {
         held.values().removeIf(start -> {
             if (!actor.equals(start.anchor())) return false;

@@ -6,7 +6,6 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
-/** Synchronous world port. The engine retains only IDs and immutable geometry. */
 public interface MotionWorld {
     record Frame(UUID world, Vec3 caster, Vec3 target, double clearance) {
         public Frame {
@@ -24,13 +23,10 @@ public interface MotionWorld {
         @Override public boolean move(UUID mover, UUID world, Vec3 delta) { return false; }
     };
 
-    /** Return empty when either actor is unavailable, in another world or not permitted. */
     Optional<Frame> frame(UUID caster, UUID target, MotionSpec.Kind kind);
 
-    /** The current world of an actor eligible for an untargeted dash. Unsupported by default. */
     default Optional<UUID> dashWorld(UUID actor) { return Optional.empty(); }
 
-    /** Sweep the entire segment before moving. False stops the motion without a retry. */
     boolean move(UUID mover, UUID world, Vec3 delta);
 
     default void onMotionError(UUID caster, RuntimeException error) {

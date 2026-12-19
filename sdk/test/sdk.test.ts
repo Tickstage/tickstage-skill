@@ -104,41 +104,40 @@ test("motion helpers preserve short and structured forms and check distances", (
   }
 });
 
-// Compiled by tsc only. A widening of the public action types breaks these expectations.
 function invalidTypes() {
-  // @ts-expect-error dash is not a repeat effect
+  // @ts-expect-error
   repeat(2, "1s", [dash(2)]);
-  // @ts-expect-error per-target hits cannot move the caster
+  // @ts-expect-error
   damage(1, { onDamage: [dash(2)] });
-  // @ts-expect-error structured motion requires a distance
+  // @ts-expect-error
   pull({ duration: "1s" });
-  // @ts-expect-error only supported easing names are accepted
+  // @ts-expect-error
   knockback({ distance: 3, easing: "smooth" });
-  // @ts-expect-error charge requires a maximum duration
+  // @ts-expect-error
   defineSkill({ id: "bad", charge: { min: "2t" }, release: [damage(1)] });
-  // @ts-expect-error recovery requires a duration with units
+  // @ts-expect-error
   defineSkill({ id: "bad", recovery: { duration: 2 }, release: [damage(1)] });
-  // @ts-expect-error maxScale is numeric
+  // @ts-expect-error
   defineSkill({ id: "bad", charge: { max: "1s", maxScale: "2" }, release: [damage(1)] });
   const timing = { duration: "6s", interval: "1s" } as const;
-  // @ts-expect-error a zone must declare an event
+  // @ts-expect-error
   zone({ ...timing, radius: 4 });
-  // @ts-expect-error zones do not support cones
+  // @ts-expect-error
   zone({ ...timing, shape: "cone", length: 2, radius: 4, onPulse: [damage(1)] });
-  // @ts-expect-error zone events only support immediate effects
+  // @ts-expect-error
   zone({ ...timing, radius: 4, onPulse: [delay("1t")] });
-  // @ts-expect-error zones are release-only
+  // @ts-expect-error
   at("hit", zone({ ...timing, radius: 4, onEnter: [damage(1)] }));
-  // @ts-expect-error branches accept immediate effects only
+  // @ts-expect-error
   when(compare(1, "==", 1), [delay("1s")]);
-  // @ts-expect-error no raw conditions
+  // @ts-expect-error
   when("true", [damage(1)]);
-  // @ts-expect-error exactly one resource operation
+  // @ts-expect-error
   resource({ id: "mana", add: 2, consume: 4 });
-  // @ts-expect-error repeat cannot create area actions
+  // @ts-expect-error
   repeat(2, "1s", [area({ radius: 1, effects: [damage(1)] })]);
-  // @ts-expect-error no recursive projectile launch
+  // @ts-expect-error
   projectile({ speed: 1, range: 2, onHit: [projectile({ speed: 1, range: 2, onHit: [damage(1)] })] });
-  // @ts-expect-error sectors require a full angle
+  // @ts-expect-error
   area({ shape: "sector", radius: 1, height: 2, effects: [damage(1)] });
 }

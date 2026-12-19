@@ -22,7 +22,6 @@ final class InputBindings {
         this.bindings = Map.copyOf(bindings);
     }
 
-    /** Snapshot on the server thread before handing files to the asynchronous loader. */
     static Set<String> items() {
         var items = new HashSet<String>();
         for (Material material : Material.values()) {

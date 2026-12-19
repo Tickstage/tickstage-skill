@@ -1,5 +1,4 @@
 "use strict";
-// The caller owns the replay clock. Every render reads a complete pose snapshot.
 function createStudioView(canvas, scene, refresh, fallback) {
   const gl=canvas.getContext("webgl2",{alpha:false,antialias:true,powerPreference:"low-power"});
   if(!gl)throw new Error("当前浏览器无法使用 WebGL 2");
@@ -31,7 +30,6 @@ function createStudioView(canvas, scene, refresh, fallback) {
   }
   canvas.addEventListener("webglcontextlost",()=>fail("显卡上下文已丢失"),{once:true});
 
-  // Column vectors of R(q) · S, with a camera-facing basis for billboard modes.
   function basis(heading,elevation){
     const x=Math.sin(heading),z=Math.cos(heading),u=Math.sin(elevation),v=Math.cos(elevation);
     return [[z,0,-x],[-x*u,v,-z*u],[x*v,u,z*v]];
@@ -81,7 +79,6 @@ function createStudioView(canvas, scene, refresh, fallback) {
     vec4 project(vec3 offset){
       vec3 p=offset*view;
       float depth=distanceToCenter-p.z;
-      // Near and far planes scale with the orbit distance.
       return vec4(p.xy*lens+shift*depth,depth*1.001-distanceToCenter*.01,depth);
     }`;
   let grid,mark,surface,points,stream;
@@ -187,7 +184,6 @@ function createStudioView(canvas, scene, refresh, fallback) {
     const handle=gl.createTexture();
     textures.set(id,handle);
     gl.bindTexture(gl.TEXTURE_2D,handle);
-    // PNG rows and exported UVs both start at the top. Do not invert V.
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);
     gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,image);
     for(const axis of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])
@@ -228,7 +224,6 @@ function createStudioView(canvas, scene, refresh, fallback) {
     }).catch(()=>fail("无法载入内嵌纹理"));
   }
 
-  // Frame the entire uninterrupted effect, so the camera does not zoom with each animation key.
   function analyze(){
     const views=[];
     let best=-1,score=-1,view;
@@ -263,7 +258,6 @@ function createStudioView(canvas, scene, refresh, fallback) {
         }
       }
       if(!count&&!emissions[t].length)continue;
-      // Prefer many active entities at full scale rather than the first tiny spawn frame.
       const density=Math.min(emissions[t].length/24,1);
       const rank=count+scale/(scale+1)+.12*density-.07*Math.abs(t/frames.length-.55);
       if(rank>score){best=t;score=rank}
@@ -271,7 +265,6 @@ function createStudioView(canvas, scene, refresh, fallback) {
     return {best,views};
   }
 
-  // Project oriented corners from the whole animation to keep a stable, close framing.
   function framing(episode,view,width,height) {
     const {lo,hi,points}=episode;
     const center=mul(add(lo,hi),.5),size=Math.max(.1,...mul(sub(hi,lo),.5));
@@ -291,7 +284,6 @@ function createStudioView(canvas, scene, refresh, fallback) {
     return {center,size,distance,lens:[focal/ratio,focal],cx:(left+r)/2,cy:(top+bottom)/2};
   }
 
-  // Mark actual emitter origins. The three-tick fade is a visual aid; no client random offsets are replayed.
   const scratch=new Float32Array(8*16384);
   function drawOrigins(tick,center,dpr,use) {
     let n=0;
@@ -394,7 +386,6 @@ function createStudioView(canvas, scene, refresh, fallback) {
         gl.drawArrays(gl.TRIANGLES,0,mesh.count);
       }
     }
-    // Solid texels establish depth. Blend glass and soft edges from the far side afterwards.
     gl.disable(gl.BLEND);meshPass(false);
     batch.sort((a,b)=>a.depth-b.depth);
     gl.enable(gl.BLEND);gl.depthMask(false);meshPass(true);

@@ -53,7 +53,6 @@ final class PaperProjectiles implements ProjectileWorld {
             if (!world.isChunkLoaded(eye.getBlockX() >> 4, eye.getBlockZ() >> 4)) return Optional.empty();
             Vector direction = eye.getDirection();
             if (direction == null) return Optional.empty();
-            // Start the first swept segment at the eye so a nearby wall cannot be skipped.
             return Optional.of(new Aim(new Vec3(eye.getX(), eye.getY(), eye.getZ()),
                     new Vec3(direction.getX(), direction.getY(), direction.getZ())));
         } catch (IllegalArgumentException invalidAim) {
@@ -80,7 +79,6 @@ final class PaperProjectiles implements ProjectileWorld {
     @Override public double terrainFraction(UUID owner, Vec3 from, Vec3 to, double radius) {
         var caster = combat.living(owner);
         if (caster == null) return 0;
-        // Long spawn rays are split like projectile sweeps to avoid scanning an entire diagonal box.
         Vec3 delta = to.subtract(from);
         int parts = Math.max(1, (int) Math.ceil(delta.length() / SEGMENT_LENGTH));
         Vec3 start = from;
@@ -97,7 +95,6 @@ final class PaperProjectiles implements ProjectileWorld {
 
     private Collision segment(LivingEntity caster, Vec3 from, Vec3 to, double radius, Set<UUID> excluded) {
         World world = caster.getWorld();
-        // Bukkit broad-phase overlap is strict, whereas Aabb includes touching faces.
         var bounds = new BoundingBox(from.x(), from.y(), from.z(), to.x(), to.y(), to.z()).expand(radius + EPSILON);
         double wall = terrain(world, bounds, from, to, radius);
         if (wall == 0) return Collision.block(0);
@@ -120,7 +117,6 @@ final class PaperProjectiles implements ProjectileWorld {
     private static double terrain(World world, BoundingBox bounds, Vec3 from, Vec3 to, double radius) {
         int x0 = (int) Math.floor(bounds.getMinX()), x1 = (int) Math.floor(bounds.getMaxX());
         int z0 = (int) Math.floor(bounds.getMinZ()), z1 = (int) Math.floor(bounds.getMaxZ());
-        // Never load or generate terrain to continue a flight.
         for (int cx = x0 >> 4; cx <= (x1 >> 4); cx++)
             for (int cz = z0 >> 4; cz <= (z1 >> 4); cz++)
                 if (!world.isChunkLoaded(cx, cz)) return 0;
@@ -136,7 +132,6 @@ final class PaperProjectiles implements ProjectileWorld {
             if (radius == 0) return closest;
         }
 
-        // Fences and walls extend above their block. Paper's voxel boxes are block-local.
         int y0 = Math.max(world.getMinHeight(), (int) Math.floor(bounds.getMinY()) - 1);
         int y1 = Math.min(world.getMaxHeight() - 1, (int) Math.floor(bounds.getMaxY()));
         for (int x = x0; x <= x1; x++) {

@@ -18,7 +18,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/** Offline cross-pack checks. Each pack keeps its own compiler and imports only direct resource exports. */
 public final class PackSetCheck {
     private final Map<String, Map<String, ResourceDefinition>> exports = new HashMap<>();
     private final Map<BindingCompiler.Input, Path> bindings = new HashMap<>();

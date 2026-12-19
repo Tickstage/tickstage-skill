@@ -1,4 +1,3 @@
-// Run against a fresh copy of the packaged CLI and the shipped Swords pack.
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';

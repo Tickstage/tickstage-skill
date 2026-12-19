@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# 从已固定的 Tickstage 提交同步格式、播放器源码和测试样本。不会替换本模块的门面或改编测试。
 set -euo pipefail
 if [[ $# != 1 ]]; then
     echo "用法: $0 <Tickstage 本地仓库>" >&2

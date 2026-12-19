@@ -3,7 +3,6 @@ package dev.tickstage.skill.core.object.movement;
 import dev.tickstage.skill.core.projectile.Vec3;
 import java.util.Objects;
 
-/** Per-object motion only. The caller traces the proposed segment and commits its actual endpoint. */
 public final class FlightPath {
     private static final Vec3 FORWARD = new Vec3(0, 0, 1);
     private final MotionSpec spec;
@@ -27,7 +26,6 @@ public final class FlightPath {
         position = anchor(center, 0, FORWARD);
     }
 
-    /** Resolve the spawn heading before the host clips the initial segment against terrain. */
     public void place(Vec3 center, Vec3 forward) {
         position = anchor(center, 0, forward);
         velocity = new Vec3(0, 0, 0);
@@ -36,7 +34,6 @@ public final class FlightPath {
     public Vec3 position() { return position; }
     public Vec3 velocity() { return velocity; }
 
-    /** Rotate along the shortest spherical arc. Preserve the previous axis at zero distance. */
     public Vec3 facing(Vec3 current, Vec3 goal) {
         if (goal.length() < 1e-9) return current.length() < 1e-9 ? FORWARD : current.normalize();
         if (current.length() < 1e-9) return goal.normalize();
@@ -76,8 +73,6 @@ public final class FlightPath {
             formationSlot = spec.path().isEmpty()
                     ? layout.assign(slot, count, (entered * spec.spin()) % 360, forward) : slot;
         }
-        // Tick N can finish one transition and be the origin of the next. Always ease
-        // from the last committed (possibly terrain-clipped) point, never an ideal slot.
         var stages = spec.stages();
         while (stageIndex < stages.size() && stateAge > stages.get(stageIndex).tick()) {
             entryOffset = position.subtract(center);
@@ -124,7 +119,6 @@ public final class FlightPath {
         double horizontal = Math.hypot(forward.x(), forward.z());
         double fx = horizontal == 0 ? 0 : forward.x() / horizontal;
         double fz = horizontal == 0 ? 1 : forward.z() / horizontal;
-        // Replicate the same local path at equally spaced headings around the owner.
         double x = fx * cosSlot - fz * sinSlot;
         double z = fz * cosSlot + fx * sinSlot;
         return new Vec3(center.x() + x * offset.z() - z * offset.x(), center.y() + offset.y(),
@@ -134,8 +128,6 @@ public final class FlightPath {
     private Vec3 intercept(Vec3 center, long age, long stateAge, Vec3 forward) {
         Vec3 current = anchor(center, age, forward);
         if (current.subtract(position).length() <= spec.speed()) return current;
-        // A fast orbit may outrun direct pursuit. Aim at one fixed future phase per window.
-        // A whole window covers the full curve diameter even at minimum speed.
         int left = returnWindow - (int) ((stateAge - 1) % returnWindow);
         Vec3 future = anchor(center, age + left - 1, forward);
         double distance = future.subtract(position).length();

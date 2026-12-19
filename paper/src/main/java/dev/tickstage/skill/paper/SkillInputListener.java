@@ -35,7 +35,6 @@ final class SkillInputListener implements Listener {
         this.cast = cast;
     }
 
-    // Air clicks start with DENY for the nonexistent block. Check both decisions explicitly.
     @EventHandler(priority = EventPriority.HIGHEST)
     public void interact(PlayerInteractEvent event) {
         if (bindings.get().size() == 0 || !event.hasItem()) return;
@@ -77,7 +76,6 @@ final class SkillInputListener implements Listener {
             lastTick = tick;
         }
         var key = new Attempt(player, trigger);
-        // Reserve before casting in case a skill callback triggers another interaction.
         Outcome previous = attempts.putIfAbsent(key, new Outcome(binding, false));
         if (previous != null) return previous.cancelled && previous.binding.equals(binding);
         boolean cancel = release.getAsBoolean() && binding.cancel();

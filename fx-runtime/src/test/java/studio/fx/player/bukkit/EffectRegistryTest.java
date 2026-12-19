@@ -12,7 +12,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import studio.fx.player.PlaybackFixtures;
 
-/** 加载器：版本匹配、资源包哈希匹配、服务器能力检查、重复 id、坏文件隔离。不依赖服务器运行时。 */
 class EffectRegistryTest {
     static final EffectRegistry.ServerCheck ALL_OK = new EffectRegistry.ServerCheck() {
         public String particle(String key, Class<?> expected) { return null; }

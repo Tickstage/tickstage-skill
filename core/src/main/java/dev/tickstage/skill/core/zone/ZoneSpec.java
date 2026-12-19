@@ -8,7 +8,6 @@ import dev.tickstage.skill.core.geometry.AreaTarget;
 
 import java.util.List;
 
-/** Membership is sampled at creation, every interval, and at expiration. */
 public record ZoneSpec(AreaShape shape, AreaAnchor anchor, int limit, boolean sight,
                        int durationTicks, int intervalTicks, List<Action> onEnter, List<Action> onPulse,
                        List<Action> onExit, List<Action> onExpire, String key, AreaTarget target, Action.Fx fx) {

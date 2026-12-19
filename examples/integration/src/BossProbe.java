@@ -23,7 +23,6 @@ import java.util.logging.Level;
 import static dev.tickstage.skill.paper.api.TickstageSkillApi.Result.ACCEPTED;
 import static dev.tickstage.skill.core.CastStatus.Phase;
 
-/** An opt-in encounter in an isolated world. Only the temporary entities participate. */
 final class BossProbe implements Listener, AutoCloseable {
     private final BridgePlugin plugin;
     private final BridgeAccounts accounts;
@@ -155,8 +154,6 @@ final class BossProbe implements Listener, AutoCloseable {
 
         target = spawn(boss.getLocation().add(3, 0, 0), Slime.class);
         target.setSize(4);
-        // No console watch: two same-tick casts must retain separate receipts, including
-        // the first synchronous commit that occurs before castTracked returns.
         double initial = target.getHealth();
         var firstHit = strike(owner);
         phases(firstHit, Phase.PREPARING, Phase.RELEASED, Phase.ENDED);
@@ -176,7 +173,6 @@ final class BossProbe implements Listener, AutoCloseable {
         check(single(firstHit).equals(receipt), "Receipt changed after repeated hit");
         plugin.getLogger().info("BOSS_HISTORY PASS applied=" + loss + " suspectedFrames=true ids="
                 + firstHit.id() + "," + repeated.id());
-        // Reset the temporary victim only, so the cancellation listener sees a fresh event.
         target.setNoDamageTicks(0);
         preventDamage = true;
         double before = target.getHealth();

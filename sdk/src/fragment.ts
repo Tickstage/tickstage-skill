@@ -14,7 +14,6 @@ export interface Scope {
   shared?: ReadonlyMap<string, Fragment> | undefined;
 }
 
-// Static lookup IDs such as caster.resource(param.mana) are literals, never arguments.
 export function checkScope(value: Formula, params?: FragmentParams, object = false) {
   if (typeof value !== "string" || (!value.includes("param.") && !value.includes("var.object."))) return;
   for (const match of value.matchAll(/(?:caster|target)\.(?:stacks|resource)\s*\([^()]*\)|\bparam\.([\w.]*)|(\bvar\.object\.)/g)) {
@@ -77,7 +76,6 @@ export function checkReference(ref: FragmentRef, local: boolean, scope: Scope) {
     const definition = scope.locals[id];
     checkSignature(id, "effects" in definition ? definition.params : undefined, args);
   } else {
-    // A separately distributed library may supply the definition at link time.
     const definition = scope.shared?.get(id);
     if (definition) checkSignature(id, definition.params, args);
   }
@@ -90,14 +88,12 @@ function reference(id: string, args?: FragmentArgs): FragmentRef {
   return { id, args };
 }
 
-/** Inline a skill-local fragment. Formulas in args use the caller's parameters. */
 export function call(id: string): { call: string };
 export function call(id: string, args: FragmentArgs): { call: { id: string; args: FragmentArgs } };
 export function call(id: string, args?: FragmentArgs) {
   return { call: reference(id, args) };
 }
 
-/** Pass a defineFragment result instead of an ID for compile-time argument checking. */
 export function use(id: string): { use: string };
 export function use(id: string, args: FragmentArgs): { use: { id: string; args: FragmentArgs } };
 export function use<const F extends Fragment>(fragment: F, ...args: ArgumentsFor<NoInfer<F>>): { use: FragmentRef };

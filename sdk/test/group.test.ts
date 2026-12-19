@@ -35,17 +35,17 @@ test("objectGroup binds one stable namespace, infers target and protects activat
 });
 
 test("commands and order are checked by TypeScript and at runtime", () => {
-  // @ts-expect-error unknown verb is not in this group's command set
+  // @ts-expect-error
   assert.throws(() => group.command("fire", { id: "bad" }), /Unknown group command/);
-  // @ts-expect-error no command before a spawn
+  // @ts-expect-error
   assert.throws(() => group.summon({ id: "bad", before: [command({ group: group.group, verb: "arm" })] }), /Only set/);
-  // @ts-expect-error two commands cannot be combined
+  // @ts-expect-error
   assert.throws(() => group.command("arm", { id: "bad", after: [command({ group: group.group, verb: "back" })] }), /Only one/);
-  // @ts-expect-error groups require a namespace
+  // @ts-expect-error
   assert.throws(() => objectGroup({ id: "orbs", verbs: {} }), /namespace/);
-  // @ts-expect-error untyped data must not silently turn a missing mapping into an empty one
+  // @ts-expect-error
   assert.throws(() => objectGroup({ id: "demo:orbs" }), /mapping/);
-  // @ts-expect-error unknown option typo must not silently use defaults
+  // @ts-expect-error
   assert.throws(() => objectGroup({ id: "demo:orbs", verbs: {}, counnt: 3 }), /Unknown field/);
   assert.throws(() => group.summon({ id: "different:skill" }), /unqualified/);
   assert.throws(() => objectGroup({ id: "demo:orbs", verbs: {}, motion: { speed: 0 } }), /speed/);
@@ -71,13 +71,13 @@ test("formation is optional but must be complete and controls reject invalid inp
   const options = { id: "kit:probes", verbs: {} } as const;
   for (const key of Object.keys(formation)) {
     const incomplete = Object.fromEntries(Object.entries(formation).filter(([name]) => name !== key));
-    // @ts-expect-error partial layout from untyped input
+    // @ts-expect-error
     assert.throws(() => objectGroup({ ...options, motion: { formation: incomplete } }), new RegExp(key));
   }
   for (const motion of [{ formation: { ...formation, columns: 1.2 } }, { formation: { ...formation, duration: 2.5 } },
     { aimTicks: 0.5 }, { acceleration: NaN }, { turn: Infinity }, { tip: -Infinity }])
     assert.throws(() => objectGroup({ ...options, motion }), /motion[.]/);
-  // @ts-expect-error unknown layout fields are not silently ignored
+  // @ts-expect-error
   assert.throws(() => objectGroup({ ...options, motion: { formation: { ...formation, depth: 2 } } }), /Unknown field/);
 });
 

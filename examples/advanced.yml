@@ -1,46 +1,19 @@
-# 各伤害模式均可按属性单独指定来源。
-# 每项只读数值，最终伤害仍由 damage-mode 决定。服务须通过 ServicesManager 注册 SkillCombatProvider。
-# 公式写 caster.power、target.wisdom 等。每次按 原值 * scale + offset 换算，再叠加状态修饰。
-# auraskills 使用 namespace/stat，读取含修饰的属性等级。缺失或禁用的属性只阻止依赖它的技能。
-# AuraSkills 自身也可监听原版伤害事件。配置加成时注意避免同一属性重复增伤。
-# AuraSkills 2.4.1 默认每点力量另加 0.4% 伤害。若希望力量仅由技能公式计算，可将其 stats.yml 的
-# stats.auraskills/strength.traits.auraskills/attack_damage.modifier 设为 0。这会影响全服的力量增伤。
-# mythiclib 使用注册表中的大写 ID，读取当前档案含装备修饰的最终值。两种插件都可选。
-# placeholder、auraskills 和 mythiclib 只查在线玩家，non-player 是非玩家换算前的原值。省略时读取同名内置属性。
-# 技能的任一分支依赖未就绪的服务时，受理及释放前均拒绝；数值本身到执行时才读取。
-# 修改后重启，启用时将空映射换成以下示例中实际可用的属性。
 attribute-sources: {}
-# attribute-sources:
-#   power: {service: "demo:gear", key: "stats.Power"}
-#   crit_chance: {service: "demo:talent", key: "critPercent", scale: 0.01}
-#   attack: {mythiclib: ATTACK_DAMAGE}
-#   strength: {auraskills: "auraskills/strength", non-player: 0}
-#   wisdom: {placeholder: "%example_wisdom%", non-player: 0}
-#   speed: {bukkit: "minecraft:movement_speed"}
 
-# 受理技能前预留整次释放所需的投射物和区域名额，超过上限会拒绝新施法。
 limits:
   casts: 1024
   projectiles: 10000
   zones: 2000
   objects: 10000
-  # 全服同时参与逐刻移动的对象上限，按整次召唤在付款前判定。
   moving-objects: 1024
   objects-per-owner: 128
-  # 每刻创建的对象数与已释放指令扫描的施法者对象数之和。超出时拒绝整次施法。
   object-work-per-tick: 20000
-  # 每刻按粒子实际接收人数计费。任一项为 0 时关闭闪电粒子和投射物拖尾。
   particles-per-viewer: 256
   particles-total: 8192
-  # Studio 特效按同时播放实例、每个锚点实例和展示实体声明数独立限流。
   fx-instances: 128
   fx-per-anchor: 8
   fx-displays: 512
 
-# 将 Studio 导出的 *.fxp.json 放在 effects/，使用 fx: <特效ID> 播放。
-# zone.fx 可填 Studio 特效 ID，每个法阵仅播放一次，结束时回收。文件自身超时仍生效。
-# 填 tickstage:boundary 则按法阵的水平截面绘制圆形或矩形，共享每刻粒子预算。
-# 服务器另行提供配套资源包。填写 SHA-1 后拒绝与资源包不匹配的播放文件。
 resource-pack:
   sha1: ""
 

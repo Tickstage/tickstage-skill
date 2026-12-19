@@ -198,7 +198,6 @@ class BundledSkillsTest {
             for (int i = 1; i <= 4; i++) sim.spawn("red", 20, i, 0, 0);
             assertEquals(CastResult.ACCEPTED, sim.engine().cast(actor, null, wave));
             assertEquals(4, sim.hits().size());
-            // 35 - 18 = 17. Only the first two hits start with less than 20.
             assertEquals(21, sim.engine().balance(actor, "mana"));
             assertTrue(sim.errors().isEmpty());
         }

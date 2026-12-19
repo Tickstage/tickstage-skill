@@ -51,7 +51,6 @@ class PaperPartyTest {
             traces++;
             yield ((Vector) args[1]).getX() > 0 ? new RayTraceResult(new Vector(1, 1, 0)) : null;
         }
-        // No PvP query is needed for teammates.
         default -> throw new AssertionError(method);
     });
     private final PaperCombatWorld combat = new PaperCombatWorld(server, null, null, null, null, null);

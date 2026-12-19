@@ -11,14 +11,12 @@ import java.util.Set;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
-/** Compiles controls independently from skill definitions and the server API. */
 public final class BindingCompiler {
     private static final Pattern MATERIAL = Pattern.compile("[A-Za-z][A-Za-z0-9_]*");
 
     public enum Trigger { RIGHT_CLICK, LEFT_CLICK, SNEAK_RIGHT_CLICK, SNEAK_LEFT_CLICK, SWAP_HAND }
     public record Input(Trigger trigger, String material) {}
     public enum Operation { SKILL, COMBO, RELEASE, INTERRUPT }
-    /** Only SKILL and COMBO have an ID. Other operations target the current cast. */
     public record Binding(String skill, boolean cancel, Operation operation, int bufferTicks) {
         public Binding {
             if (bufferTicks < 0 || bufferTicks > RecoveryBuffer.MAX_TICKS) throw new IllegalArgumentException("buffer must be 1.." + RecoveryBuffer.MAX_TICKS + " ticks when set");
@@ -44,7 +42,6 @@ public final class BindingCompiler {
         return compile(source, yaml, skills, materials::contains, combos);
     }
 
-    /** Offline checks validate material names syntactically. Paper supplies the actual item registry. */
     public Map<Input, Binding> compileOffline(String source, String yaml, Set<String> skills, Set<String> combos) {
         return compile(source, yaml, skills, ignored -> true, combos);
     }

@@ -19,10 +19,6 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
 
-/**
- * Single-threaded. One wake-up per zone, ordered by creation id when due together.
- * Callbacks may cancel, forget or close. Recursive create, tick and detonation are ignored.
- */
 public final class ZoneEngine implements AutoCloseable {
     @FunctionalInterface
     public interface Listener {
@@ -35,7 +31,6 @@ public final class ZoneEngine implements AutoCloseable {
     private final Listener listener;
     private final Map<Long, Zone> active = new HashMap<>();
     private final Map<Key, Zone> named = new HashMap<>();
-    // One entry per distinct participant, including anchors even if outside the volume.
     private final Map<UUID, Set<Zone>> byActor = new HashMap<>();
     private final TreeSet<Zone> schedule = new TreeSet<>(Comparator
             .comparingLong((Zone z) -> z.due).thenComparingLong(z -> z.id));
@@ -63,7 +58,6 @@ public final class ZoneEngine implements AutoCloseable {
         return zone != null && zone.spec.target() != AreaTarget.ENEMIES;
     }
 
-    /** Silently cancel, or sample the current volume once for expiry effects only. */
     public boolean end(UUID caster, String key, boolean expire) {
         if (closed || (expire && dispatching)) return false;
         var zone = named.get(new Key(caster, key));
@@ -80,7 +74,6 @@ public final class ZoneEngine implements AutoCloseable {
         }
     }
 
-    /** Returns zero if rejected or canceled while applying the first enter effects. */
     public long create(UUID caster, UUID primary, String skillId, ZoneSpec spec) {
         return create(caster, primary, skillId, spec, listener);
     }
@@ -89,7 +82,6 @@ public final class ZoneEngine implements AutoCloseable {
         return create(caster, primary, skillId, spec, listener, castId);
     }
 
-    /** A released zone can retain an immutable snapshot of its source through this callback. */
     public long create(UUID caster, UUID primary, String skillId, ZoneSpec spec, Listener effects) {
         return create(caster, primary, skillId, spec, effects, 0);
     }
@@ -99,7 +91,6 @@ public final class ZoneEngine implements AutoCloseable {
         return create(caster, spec.atCaster() ? caster : Objects.requireNonNull(primary), null, skillId, spec, effects, castId);
     }
 
-    /** The caster is the source actor for callbacks. Spatial queries always use the fixed point. */
     public long createAt(UUID caster, GroundPoint point, String skillId, ZoneSpec spec, Listener effects) {
         return createAt(caster, point, skillId, spec, effects, 0);
     }
@@ -119,7 +110,6 @@ public final class ZoneEngine implements AutoCloseable {
         active.put(zone.id, zone);
         index(caster, zone);
         if (!caster.equals(center)) index(center, zone);
-        // Route reentrant cancellation to the new zone, but retain its predecessor until creation succeeds.
         Zone previous = zone.key == null ? null : named.put(zone.key, zone);
         dispatching = true;
         try {
@@ -129,7 +119,6 @@ public final class ZoneEngine implements AutoCloseable {
                 return 0;
             }
             if (previous != null) cancel(previous.id);
-            // Free the predecessor's visual budget before starting the new instance.
             if (current(zone.id)) zone.startVisual();
             return current(zone.id) ? zone.id : 0;
         } finally {
@@ -188,7 +177,6 @@ public final class ZoneEngine implements AutoCloseable {
         return castId <= 0 ? 0 : clear(owner, castId);
     }
 
-    /** Unlike forget, removing owned effects must not affect zones merely anchored on this actor. */
     public int clearOwned(UUID owner) { return clear(owner, 0); }
 
     private int clear(UUID owner, long castId) {
@@ -205,7 +193,6 @@ public final class ZoneEngine implements AutoCloseable {
     }
 
     private int clearBatch(List<Zone> selected) {
-        // Unpublish the entire batch before the first stop callback can reenter the engine.
         for (var zone : selected) {
             active.remove(zone.id);
             unlink(zone);
@@ -214,7 +201,6 @@ public final class ZoneEngine implements AutoCloseable {
         return selected.size();
     }
 
-    /** Losing the caster or anchor ends a zone. Other actors leave silently on cleanup. */
     public void forget(UUID actor) {
         if (dispatching) forgotten.add(actor);
         var affected = byActor.remove(actor);
@@ -230,7 +216,6 @@ public final class ZoneEngine implements AutoCloseable {
                 }
             } else zone.members.remove(actor);
         }
-        // Removal callbacks may synchronously detach more actors.
         if (stopped != null) stopped.forEach(Zone::stopVisual);
     }
 
@@ -260,7 +245,6 @@ public final class ZoneEngine implements AutoCloseable {
             try {
                 world.onError(zone.caster, zone.skillId, error);
             } catch (RuntimeException ignored) {
-                // Do not let a diagnostic callback stop other zones.
             }
         }
     }
@@ -322,7 +306,6 @@ public final class ZoneEngine implements AutoCloseable {
             try {
                 world.onError(caster, skillId, error);
             } catch (RuntimeException ignored) {
-                // Visual failures and their diagnostics must not cancel gameplay.
             }
         }
 
@@ -338,7 +321,6 @@ public final class ZoneEngine implements AutoCloseable {
             if (!anchored()) return;
             var query = world.areas();
             if (!current(id)) return;
-            // All allowed shapes are direction-independent. Do not retain a discarded primary.
             var candidates = point == null
                     ? spec.target().select(query, caster, center, center, spec.shape(), spec.limit(), spec.sight())
                     : query.atPoint(caster, point, spec.shape(), spec.limit(), spec.sight(), spec.target());
@@ -386,7 +368,6 @@ public final class ZoneEngine implements AutoCloseable {
             }
             if (!anchored() || forgotten.contains(target)) return current(id);
             effects.effects(id, caster, target, center, skillId, actions);
-            // The last damage callback can kill the anchor without a synchronous forget.
             return anchored();
         }
     }

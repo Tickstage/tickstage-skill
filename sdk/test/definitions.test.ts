@@ -50,7 +50,7 @@ test("resource names preserve the identifier and count UTF-16 units", () => {
     assert.throws(() => defineResources({ heat: { name, max: 100 } }), /resource name/);
   }
   for (const name of [false, 123, null, []]) {
-    // @ts-expect-error untyped clients may still supply a non-string name
+    // @ts-expect-error
     assert.throws(() => serializeResources({ heat: { name, max: 100 } }), /resource name/);
   }
 });
@@ -63,14 +63,14 @@ test("effect anchors are opt-in and the short form remains unchanged", () => {
 });
 
 function invalidTypes() {
-  // @ts-expect-error unknown anchor
+  // @ts-expect-error
   fx("spark", "world");
-  // @ts-expect-error unknown control
+  // @ts-expect-error
   defineStatus({ ...minimal, controls: ["slow"] });
-  // @ts-expect-error modifiers require an addition or multiplier
+  // @ts-expect-error
   defineStatus({ ...minimal, modifiers: [{ attribute: "attack" }] });
-  // @ts-expect-error periodic damage cannot have follow-up actions
+  // @ts-expect-error
   defineStatus({ ...minimal, pulse: { interval: "1s", damage: { amount: 2, onDamage: [] } } });
-  // @ts-expect-error every resource requires a maximum
+  // @ts-expect-error
   defineResources({ mana: { initial: 10 } });
 }

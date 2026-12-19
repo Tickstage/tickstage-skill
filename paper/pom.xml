@@ -49,7 +49,6 @@
       </resource>
     </resources>
     <plugins>
-      <!-- 只打包自己的模块。SnakeYAML 和 Gson 由 Paper 提供。 -->
       <plugin>
         <artifactId>maven-antrun-plugin</artifactId>
         <version>3.2.0</version>
@@ -59,7 +58,6 @@
             <goals><goal>run</goal></goals>
             <configuration>
               <target>
-                <!-- 已有服可从独立示例包按需复制，避免覆盖在线配置。 -->
                 <delete file="${project.build.directory}/TickstageSkill-examples.zip"/>
                 <zip destfile="${project.build.directory}/TickstageSkill-examples.zip"
                      modificationtime="${project.build.outputTimestamp}" encoding="UTF-8">

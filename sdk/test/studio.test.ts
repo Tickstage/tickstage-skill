@@ -36,9 +36,9 @@ test("Studio track refuses unsupported data instead of silently ignoring it", ()
   for (const tick of [-1, 1.2, 72001, NaN]) assert.throws(() => studioTrack([{ ...cue, tick }]));
   for (const effect of ["bad key", "tickstage:boundary", "lightning_arc", "tickstage:guard_ring"])
     assert.throws(() => studioTrack([{ ...cue, effect }]));
-  // @ts-expect-error particle instructions live in the Studio export
+  // @ts-expect-error
   assert.throws(() => studioTrack([{ ...cue, particle: "dust" }]));
-  // @ts-expect-error object anchors have not been added to the engine
+  // @ts-expect-error
   assert.throws(() => studioTrack([{ ...cue, anchor: "object" }]));
 });
 

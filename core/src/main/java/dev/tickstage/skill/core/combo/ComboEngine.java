@@ -8,7 +8,6 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Predicate;
 
-/** Single-threaded, driven once per host tick. Only accepted casts advance a combo. */
 public final class ComboEngine {
     private record Key(UUID actor, String id) {}
     private record Progress(Combo combo, int nextIndex, long expiresAt) {}
@@ -21,15 +20,12 @@ public final class ComboEngine {
     private UUID triggering;
     private boolean cancelled;
 
-    /** Number of unfinished combos, excluding same-tick input guards. */
     public int size() { return size; }
 
     public String next(UUID actor, Combo combo) {
         return combo.steps().get(index(Objects.requireNonNull(actor), combo)).skillId();
     }
 
-    /** Index of the current step if it will still be valid after the delay.
-     * Returns -1 on expiry, even when the first step has the same skill ID. */
     public int pendingStep(UUID actor, Combo combo, long delayTicks) {
         if (delayTicks < 0) throw new IllegalArgumentException("Negative input delay");
         var progress = players.getOrDefault(Objects.requireNonNull(actor), Map.of()).get(combo.id());
@@ -41,11 +37,6 @@ public final class ComboEngine {
         return pendingStep(actor, combo, 0);
     }
 
-    /**
-     * Reject recursive dispatch and duplicate successes for this player and combo in the same tick.
-     * A failed cast can be retried without extending the window. Forget and clear from a callback
-     * invalidate the pending advancement without changing the outcome of the cast itself.
-     */
     public boolean trigger(UUID actor, Combo combo, Predicate<String> cast) {
         Key key = new Key(Objects.requireNonNull(actor), combo.id());
         if (triggering != null || accepted.contains(key)) return false;
@@ -101,7 +92,6 @@ public final class ComboEngine {
         if (combos != null) combos.forEach((id, progress) -> unschedule(new Key(actor, id), progress));
     }
 
-    /** Called at a tick boundary when a pack is retired. */
     public void clearCombos(Set<String> ids) {
         if (ids.isEmpty()) return;
         accepted.removeIf(key -> ids.contains(key.id));

@@ -7,7 +7,6 @@ import java.util.function.Function;
 import java.util.function.LongSupplier;
 import java.util.logging.Logger;
 
-/** Access the package-local player constructor for empty timelines without a running server. */
 public final class FxTestPlayer {
     private FxTestPlayer() {}
 

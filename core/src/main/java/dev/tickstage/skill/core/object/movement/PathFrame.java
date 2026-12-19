@@ -4,10 +4,6 @@ import dev.tickstage.skill.core.projectile.Vec3;
 import java.util.List;
 import java.util.Objects;
 
-/**
- * The endpoint describes its incoming segment. Coordinates and both optional control points
- * are absolute offsets from the current anchor in the right / up / horizontal-forward basis.
- */
 public record PathFrame(int tick, Vec3 local, String easing, Vec3 c1, Vec3 c2) {
     public PathFrame {
         if (tick < 0 || tick > 72000) throw new IllegalArgumentException("Path tick must be in [0,72000]");
@@ -40,12 +36,10 @@ public record PathFrame(int tick, Vec3 local, String easing, Vec3 c1, Vec3 c2) {
                 throw new IllegalArgumentException("Path ticks must strictly increase");
     }
 
-    /** Sample a validated MotionSpec at an absolute age; no accumulated phase or mutable cursor. */
     static Vec3 sample(List<PathFrame> frames, long age) {
         var first = frames.getFirst();
         var last = frames.getLast();
         if (age >= last.tick) {
-            // Treat -0.0 and +0.0 as the same authored coordinate.
             if (first.local.x() != last.local.x() || first.local.y() != last.local.y()
                     || first.local.z() != last.local.z()) return last.local;
             age %= last.tick;
@@ -71,7 +65,6 @@ public record PathFrame(int tick, Vec3 local, String easing, Vec3 c1, Vec3 c2) {
                 : ObjectMotion.bezier(start.local, end.c1, end.c2, end.local, u);
     }
 
-    /** Control polygon contains the entire curve. Its diameter bounds interception time. */
     static double diameter(List<PathFrame> frames) {
         double minX = 12, maxX = -12, minY = 12, maxY = -12, minZ = 12, maxZ = -12;
         for (var frame : frames) {

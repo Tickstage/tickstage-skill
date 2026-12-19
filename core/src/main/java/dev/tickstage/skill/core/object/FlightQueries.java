@@ -6,8 +6,6 @@ import java.util.HashMap;
 import java.util.Set;
 import java.util.UUID;
 
-/** Reuse up to eight target samples per owner/range within one movement pass.
- * A hit, event or failed query invalidates the samples before callbacks may change the world. */
 final class FlightQueries {
     private UUID owner;
     private double range;

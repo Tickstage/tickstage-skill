@@ -185,7 +185,6 @@ final class PaperCombatWorld implements CombatWorld {
         var source = living(call.caster());
         if (source == null) return;
         if (!call.caster().equals(call.target()) && !validHit(source, living(call.target()))) return;
-        // A provider may deal damage through Bukkit. Do not feed it back into melee passives.
         skillDamageDepth++;
         try {
             actions.execute(call);
@@ -272,7 +271,6 @@ final class PaperCombatWorld implements CombatWorld {
             } else {
                 victim.damage(request.amount(), caster);
             }
-            // Diagnostics must never change gameplay (e.g. life steal or onDamage).
             double loss = before - victim.getHealth();
             raw = loss > 0 ? new DamageResult(DamageResult.Outcome.APPLIED, loss) : DamageResult.unknown();
             return raw;

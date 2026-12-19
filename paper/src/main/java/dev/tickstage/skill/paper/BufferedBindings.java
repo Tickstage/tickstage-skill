@@ -11,7 +11,6 @@ import java.util.function.BiConsumer;
 import java.util.function.BiPredicate;
 import java.util.function.LongPredicate;
 
-/** Separates consuming a keypress from accepting a cast. Only acceptance advances a combo. */
 final class BufferedBindings {
     record Intent(Binding binding, int slot, String material, int step) {
         boolean matches(int currentSlot, String currentMaterial, int currentStep) {
@@ -24,7 +23,6 @@ final class BufferedBindings {
 
     BufferedBindings(ComboEngine combos) { this.combos = combos; }
 
-    /** The callback may offer a delay only if the engine specifically rejected the cast for recovery. */
     boolean press(UUID actor, Binding binding, int slot, String material, Combo combo,
                   BiPredicate<String, LongPredicate> cast) {
         class Offer implements LongPredicate {

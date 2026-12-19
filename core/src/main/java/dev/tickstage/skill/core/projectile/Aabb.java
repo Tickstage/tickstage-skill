@@ -14,7 +14,6 @@ public record Aabb(Vec3 min, Vec3 max) {
         return new Aabb(min.subtract(delta), max.add(delta));
     }
 
-    /** First contact fraction on the closed segment. Starting inside counts as zero. */
     public OptionalDouble intersect(Vec3 from, Vec3 to) {
         double enter = 0, exit = 1;
         for (int axis = 0; axis < 3; axis++) {

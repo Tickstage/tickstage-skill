@@ -34,10 +34,6 @@ import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
-/**
- * Single-threaded simulation. The host drives time one tick at a time.
- * Each caster owns at most one cast, with at most one scheduled continuation.
- */
 public final class SkillEngine implements AutoCloseable {
     private final CombatWorld world;
     private final Reservations reservations;
@@ -57,7 +53,6 @@ public final class SkillEngine implements AutoCloseable {
     private final StatusEngine statuses = new StatusEngine(new StatusEffects());
     private final Map<UUID, Cast> active = new HashMap<>();
     private final Map<Long, LinkedHashSet<Cast>> schedule = new HashMap<>();
-    // Empty id is reserved. A valid skill id is never empty.
     private static final String RECOVERY = "";
     private final Cooldowns cooldowns = new Cooldowns();
     private long now;
@@ -80,8 +75,6 @@ public final class SkillEngine implements AutoCloseable {
         }
     }
 
-    /** Observe future timeline transitions synchronously. Null owner selects every caster.
-     * The returned action removes this registration only. Callbacks are read-only. */
     public Runnable observeCasts(UUID owner, Consumer<CastStatus> listener) {
         if (dispatch.closed()) throw new IllegalStateException("Skill engine closed");
         var observer = new Observer(owner, Objects.requireNonNull(listener));
@@ -91,7 +84,6 @@ public final class SkillEngine implements AutoCloseable {
 
     private void publish(Cast cast) {
         if (!cast.admitted || observers.isEmpty() || dispatch.closed()) return;
-        // Avoid counting derived instances for casts that no controller observes.
         boolean interested = false;
         for (var observer : observers) {
             if (observer.owner == null || observer.owner.equals(cast.caster)) {
@@ -101,8 +93,6 @@ public final class SkillEngine implements AutoCloseable {
         }
         if (!interested) return;
         transitions.addLast(status(cast.handle));
-        // A host callback may synchronously detach another actor. Finish this snapshot
-        // for every subscriber before processing transitions caused by the detach.
         if (notifying) return;
         notifying = true;
         dispatch.enter();
@@ -139,7 +129,6 @@ public final class SkillEngine implements AutoCloseable {
         this(world, resources, limits, event -> {});
     }
 
-    /** Use ObjectEvents for bounded deferred delivery. Observers must not mutate the simulation. */
     public SkillEngine(CombatWorld world, ResourcePort resources, CombatLimits limits,
                        java.util.function.Consumer<ObjectEvent> listener) {
         objectBudget = limits.objectWorkPerTick();
@@ -204,7 +193,6 @@ public final class SkillEngine implements AutoCloseable {
     }
 
     public int activeMotions() { return motions.size(); }
-    /** A bounded snapshot for renderers. Omitting a pose has no effect on gameplay. */
     public List<ObjectEngine.Pose> movingObjects(int limit) { return objects.poses(limit); }
     public int activeObjects() { return objects.size(); }
     public List<ObjectSnapshot> objects(UUID owner, String group) { return objects.snapshots(owner, group); }
@@ -212,7 +200,6 @@ public final class SkillEngine implements AutoCloseable {
 
     public boolean hasZone(UUID actor, String key) { return zones.has(actor, key); }
 
-    /** Explicit host control. Detonation callbacks cannot recursively end another zone. */
     public boolean endZone(UUID actor, String key, boolean expire) {
         if (dispatch.closed() || dispatch.busy()) return false;
         dispatch.enter();
@@ -227,7 +214,6 @@ public final class SkillEngine implements AutoCloseable {
     public Attributes attributes() { return attributes; }
     public long currentTick() { return now; }
     public long capacityRejections() { return reservations.rejected() + objectRejections; }
-    /** Lifetime count of skills past preparation and payment, including delayed releases. */
     public long releases() { return releases; }
     public int activeCasts() { return active.size(); }
     public int pendingTasks() { return pending; }
@@ -236,28 +222,22 @@ public final class SkillEngine implements AutoCloseable {
         return cooldowns.remaining(caster, skillId, now);
     }
 
-    /** Callbacks may interrupt, forget or close. Recursive casts are rejected. */
     public CastResult cast(UUID caster, UUID target, Skill skill) {
         return cast(caster, target, skill, 1);
     }
 
-    /** A trusted caller chooses the level. All levels share the same cooldown and resource costs. */
     public CastResult cast(UUID caster, UUID target, Skill skill, int level) {
         return begin(caster, target, null, skill, level, null);
     }
 
-    /** Recheck host authorization at admission and every preparation boundary before payment.
-     * Once released, delayed effects no longer consult the host policy. */
     public CastResult castChecked(UUID caster, UUID target, Skill skill, int level, BooleanSupplier permit) {
         return begin(caster, target, null, skill, level, Objects.requireNonNull(permit));
     }
 
-    /** Cast at a specific surface without rotating the caster. The host still verifies reachability. */
     public CastResult castAt(UUID caster, GroundPoint point, Skill skill, int level) {
         return beginAt(caster, point, skill, level, null);
     }
 
-    /** Explicit ground target with the same pre-payment policy as castChecked. */
     public CastResult castAtChecked(UUID caster, GroundPoint point, Skill skill, int level, BooleanSupplier permit) {
         return beginAt(caster, point, skill, level, Objects.requireNonNull(permit));
     }
@@ -307,7 +287,6 @@ public final class SkillEngine implements AutoCloseable {
 
     public long recoveryRemaining(UUID actor) { return cooldowns.remaining(actor, RECOVERY, now); }
 
-    /** The current preparation or timeline, excluding independent effects. Null when idle. */
     public String activeSkillId(UUID caster) {
         Cast cast = active.get(caster);
         return cast == null ? null : cast.skill.id();
@@ -323,7 +302,6 @@ public final class SkillEngine implements AutoCloseable {
         return cast == null || cast.chargeStart < 0 || cast.released ? -1 : now - cast.chargeStart;
     }
 
-    /** Early input leaves the scheduled automatic release intact. */
     public CastResult release(UUID caster) {
         if (dispatch.closed()) return CastResult.CLOSED;
         if (dispatch.busy()) return CastResult.BUSY;
@@ -360,7 +338,6 @@ public final class SkillEngine implements AutoCloseable {
             objects.move(world, this::objectImpact);
             if (flights != null) flights.tick();
             var due = schedule.get(now);
-            // A callback can remove other entries, including all remaining work.
             while (!dispatch.closed() && due != null && !due.isEmpty()) {
                 Cast cast = due.removeFirst();
                 pending--;
@@ -373,7 +350,6 @@ public final class SkillEngine implements AutoCloseable {
         }
     }
 
-    /** Recent admission lookup for synchronous adapters. Keep the returned handle for future queries. */
     public CastHandle lastCast(UUID owner) { return latest.get(owner); }
 
     public CastStatus status(CastHandle handle) {
@@ -385,7 +361,6 @@ public final class SkillEngine implements AutoCloseable {
                 effects.activeFx(actor, id), handle.releasedAt, handle.endedAt);
     }
 
-    /** Explicit controller reset. Refuse nested cleanup from callbacks during combat dispatch. */
     public boolean clearCast(CastHandle handle) {
         if (dispatch.closed() || dispatch.busy() || handle == null || !handle.belongsTo(identity)) return false;
         dispatch.enter();
@@ -400,8 +375,6 @@ public final class SkillEngine implements AutoCloseable {
         } finally { dispatch.leave(); }
     }
 
-    /** Pack teardown scans only live instances. Cooldowns and settled gameplay remain intact.
-     * The host must run this outside combat dispatch, before retiring any resource definitions. */
     public int clearSkills(Set<String> ids) {
         var selected = Set.copyOf(ids);
         if (selected.isEmpty()) return 0;
@@ -437,7 +410,6 @@ public final class SkillEngine implements AutoCloseable {
         return true;
     }
 
-    /** Force cancellation even for uninterruptible casts. Retains cooldowns. */
     public boolean cancel(UUID actor) {
         return !notifying && cancelInternal(actor);
     }
@@ -450,10 +422,8 @@ public final class SkillEngine implements AutoCloseable {
         return true;
     }
 
-    /** Death, disconnect or world change invalidates effects but must not reset cooldowns. */
     public void detach(UUID actor) { removeActor(actor, false); }
 
-    /** Permanently discard a combatant, including its cooldowns and resource account. */
     public void forget(UUID actor) { removeActor(actor, true); }
 
     private void removeActor(UUID actor, boolean permanent) {
@@ -484,14 +454,12 @@ public final class SkillEngine implements AutoCloseable {
         dispatch.close();
         observers.clear();
         transitions.clear();
-        // Stopping a visual may dispatch a synchronous host callback.
         for (Cast cast : List.copyOf(active.values())) finish(cast);
         schedule.clear();
         cooldowns.clear();
         motions.close();
         objects.close();
         effects.stopFx(null, 0);
-        // A synchronous shutdown inside an accepted cast can precede the adapter reading its receipt.
         var receipt = latest.lastEntry();
         latest.clear();
         if (receipt != null) latest.put(receipt.getKey(), receipt.getValue());
@@ -545,7 +513,6 @@ public final class SkillEngine implements AutoCloseable {
                 boolean windup = initial && cast.skill.windupTicks() > 0;
                 var charge = cast.skill.charge();
                 boolean preparing = windup || charge != null && cast.chargeStart < 0;
-                // Stop before final validation and payment. Removal callbacks can cancel the cast.
                 if (!preparing) cast.stopFx();
                 if (!cast.alive(cast.caster)) return CastResult.INVALID_CASTER;
                 if (cast.skill.pointTarget()) {
@@ -592,14 +559,12 @@ public final class SkillEngine implements AutoCloseable {
                         return CastResult.NOT_AUTHORIZED;
                     }
                 }
-                // Recheck at the payment boundary. Other actors may have filled the world during windup.
                 Action operation = cast.skill.plan().objectAction;
                 if (operation instanceof Action.Spawn spawn && spawn.spec().motion() != null) {
                     if (space == null) return CastResult.COMBAT_UNAVAILABLE;
                     cast.spawnCenter = space.position(cast.caster).orElse(null);
                     if (cast.spawnCenter == null || !cast.running()) return CastResult.INVALID_CASTER;
                 }
-                // Command dispatch scans the owner's index, including unrelated groups.
                 int work = operation instanceof Action.Spawn spawn ? spawn.count()
                         : operation instanceof Action.Command ? objects.size(cast.caster) : 0;
                 if ((!preparing && work > objectBudget - objectWork) ||
@@ -622,8 +587,6 @@ public final class SkillEngine implements AutoCloseable {
                 }
                 if (needsParty && (!world.areas().allied(cast.caster, cast.caster) || !cast.running()))
                     return CastResult.PARTY_UNAVAILABLE;
-                // A leading set/add sequence can fail on arithmetic or the shared owner key limit.
-                // Evaluate it once against isolated frames, without mutating live state on rejection.
                 Variables staged = null;
                 if (!preparing && cast.skill.release().getFirst() instanceof Action.Write) {
                     staged = cast.power.variables().copy();
@@ -658,7 +621,6 @@ public final class SkillEngine implements AutoCloseable {
                     cast.startFx();
                     if (!cast.running()) return CastResult.INVALID_CASTER;
                 }
-                // Only successful admissions produce a stream. Rejections have no public handle.
                 if (initial) {
                     cast.admitted = true;
                     publish(cast);
@@ -687,7 +649,6 @@ public final class SkillEngine implements AutoCloseable {
                 publish(cast);
                 if (!cast.running()) return CastResult.ACCEPTED;
             } else if (cast.skill.aimTarget() && !cast.captureAim()) {
-                // A released volley never reuses a stale pose if the actor becomes unavailable.
                 return CastResult.ACCEPTED;
             }
             cast.execute();
@@ -705,8 +666,6 @@ public final class SkillEngine implements AutoCloseable {
         }
 
         @Override public void changed(StatusInstance status) {
-            // Publish modifiers before interrupting: stopping a visual can synchronously
-            // end this very status. No contributions may be written after that callback.
             var modifiers = status.definition().modifiers();
             if (!modifiers.isEmpty()) {
                 int count = status.stacks();
@@ -751,7 +710,6 @@ public final class SkillEngine implements AutoCloseable {
         try {
             world.onError(caster, id, error);
         } catch (RuntimeException ignored) {
-            // A broken diagnostic callback must not stop combat.
         }
     }
 
@@ -810,7 +768,6 @@ public final class SkillEngine implements AutoCloseable {
             if (preparationFx == null) return;
             UUID instance = preparationFx;
             preparationFx = null;
-            // A direct interrupt or detach can originate outside the tick/cast dispatch guard.
             dispatch.enter();
             try {
                 world.stopPreparationFx(instance);
@@ -902,7 +859,6 @@ public final class SkillEngine implements AutoCloseable {
             }
         }
 
-        // True resumes the parent sequence immediately. False yields or ends the cast.
         boolean jump(Action.Chain chain) {
             UUID from = caster;
             UUID current = target;
@@ -953,7 +909,6 @@ public final class SkillEngine implements AutoCloseable {
         }
     }
 
-    // Capture release power without retaining a completed Cast or its scheduled actions.
     private ZoneEngine.Listener zoneEffects(Power power, AreaTarget selection, GroundPoint point) {
         return (zoneId, caster, target, center, skillId, actions) -> {
             if (zones.current(zoneId))
@@ -961,8 +916,6 @@ public final class SkillEngine implements AutoCloseable {
         };
     }
 
-    // Flights hold only their own program and origin skill id. Ending the cast
-    // cannot cancel a released projectile or retain a completed cast's state.
     private void launch(UUID owner, UUID primary, String skillId, Action.Projectile shot, Power power, Aim aim) {
         if (flights == null) throw new IllegalStateException("Missing projectile world");
         Vec3 origin, direction;

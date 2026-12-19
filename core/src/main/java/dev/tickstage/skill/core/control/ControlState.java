@@ -10,7 +10,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
-/** Single-threaded aggregate of status controls. StatusEngine owns all expiry times. */
 public final class ControlState {
     private record Key(UUID source, UUID target, String id) {
         Key(StatusInstance status) {
@@ -36,7 +35,6 @@ public final class ControlState {
     private final Map<UUID, Actor> actors = new HashMap<>();
     private int movementCount;
 
-    /** Number of active statuses blocking movement, counting a combined root and stun only once. */
     public int movementCount() { return movementCount; }
 
     private static boolean blocksMovement(StatusInstance status) {
@@ -44,7 +42,6 @@ public final class ControlState {
         return controls.contains(Control.ROOT) || controls.contains(Control.STUN);
     }
 
-    /** Count contributing statuses, independent of stack count or number of control flags. */
     public int size() { return active.size(); }
 
     public boolean has(UUID actor, Control control) {
@@ -52,7 +49,6 @@ public final class ControlState {
         return state != null && state.received.containsKey(control);
     }
 
-    /** Replace the snapshot even when the set of controls did not change. */
     public void changed(StatusInstance status) {
         var key = new Key(status);
         if (status.definition().controls().isEmpty()) {
@@ -74,13 +70,11 @@ public final class ControlState {
         if (blocksMovement(status)) movementCount++;
     }
 
-    /** Identity distinguishes even equal snapshots after a refresh or reapplication. */
     public void ended(StatusInstance status) {
         var key = new Key(status);
         if (active.get(key) == status) remove(key);
     }
 
-    /** Remove incoming and outgoing contributions without scanning unrelated actors. */
     public void forget(UUID actor) {
         var state = actors.get(actor);
         if (state != null) for (var key : List.copyOf(state.involved)) remove(key);

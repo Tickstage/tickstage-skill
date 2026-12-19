@@ -65,11 +65,11 @@ test("literal extensions cannot bypass validation inside nested effects or fragm
 });
 
 function invalidTypes() {
-  // @ts-expect-error extension ids must be namespaced
+  // @ts-expect-error
   extension({ id: "mark" });
-  // @ts-expect-error formulas cannot be booleans
+  // @ts-expect-error
   extension({ id, args: { power: true } });
-  // @ts-expect-error options must be strings
+  // @ts-expect-error
   extension({ id, options: { power: 2 } });
 }
 

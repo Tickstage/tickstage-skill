@@ -86,26 +86,26 @@ test("raw buffer inputs require cancellation and a skill or combo", () => {
 
 function invalidTypes() {
   const base = { trigger: "right_click", material: "BOW", buffer: "3t" } as const;
-  // @ts-expect-error a buffer requires explicit cancellation
+  // @ts-expect-error
   defineBindings([{ ...base, skill: "shot" }]);
-  // @ts-expect-error a buffered combo cannot preserve vanilla input
+  // @ts-expect-error
   defineBindings([{ ...base, combo: "arc", cancel: false }]);
-  // @ts-expect-error control actions cannot be buffered
+  // @ts-expect-error
   defineBindings([{ ...base, action: "release", cancel: true }]);
-  // @ts-expect-error buffer requires a time unit
+  // @ts-expect-error
   defineBindings([{ ...base, skill: "shot", cancel: true, buffer: 3 }]);
-  // @ts-expect-error a control action cannot also start a skill
+  // @ts-expect-error
   defineBindings([{ trigger: "right_click", material: "BOW", skill: "shot", action: "release" }]);
-  // @ts-expect-error a control action cannot advance a combo
+  // @ts-expect-error
   defineBindings([{ trigger: "left_click", material: "BOW", combo: "arc", action: "interrupt" }]);
-  // @ts-expect-error only release and interrupt are supported
+  // @ts-expect-error
   defineBindings([{ trigger: "swap_hand", material: "BOW", action: "cancel" }]);
-  // @ts-expect-error windows require a time unit
+  // @ts-expect-error
   comboStep("slash", 15);
-  // @ts-expect-error a combo step must reference a skill
+  // @ts-expect-error
   defineCombo({ id: "arc", steps: [{ combo: "other" }, comboStep("slash")] });
-  // @ts-expect-error skill and combo are mutually exclusive
+  // @ts-expect-error
   defineBindings([{ trigger: "right_click", material: "STICK", skill: "slash", combo: "arc" }]);
-  // @ts-expect-error a binding must specify one reference
+  // @ts-expect-error
   defineBindings([{ trigger: "swap_hand", material: "STICK" }]);
 }

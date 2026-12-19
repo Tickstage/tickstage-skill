@@ -18,7 +18,6 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Lazily sample online players once per combat tick, without querying nearby mobs or displays. */
 final class ParticleViewers implements Listener {
     record Viewer(Player player, Vec3 position) {}
     private static final Comparator<Viewer> BY_X = Comparator.comparingDouble(v -> v.position.x());
@@ -63,8 +62,6 @@ final class ParticleViewers implements Listener {
         return !worlds.isEmpty();
     }
 
-    /** Same audience as the particle renderer, including spectators. A world identity and
-     * X interval narrow the search before the exact sphere test; stop at the first viewer. */
     boolean nearby(World world, Vec3 position, int range) {
         if (!any()) return false;
         var players = worlds.get(world);
@@ -80,7 +77,6 @@ final class ParticleViewers implements Listener {
         return false;
     }
 
-    /** Conservative X bounds. Each effect still applies its full 3D distance test. */
     List<Viewer> candidates(World world, double min, double max) {
         if (!any()) return List.of();
         var players = worlds.get(world);

@@ -647,7 +647,6 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         getServer().getScheduler().runTaskAsynchronously(this, read);
     }
 
-    /** Only publish a fully validated snapshot at the tick boundary. */
     private void publish(PendingReload request) {
         var next = request.task().resultNow();
         var id = request.id();

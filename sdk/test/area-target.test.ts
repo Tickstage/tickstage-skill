@@ -28,19 +28,19 @@ test("healing circle targets allies first and explicitly heals each party member
 });
 
 test("rejects unknown recipients and prevents swapping at with target", () => {
-  // @ts-expect-error caster is a center, not a group
+  // @ts-expect-error
   assert.throws(() => area({ ...instant, target: "caster" }), /area target/);
-  // @ts-expect-error target is a center, not a group
+  // @ts-expect-error
   assert.throws(() => zone({ ...pulse, target: "target" }), /area target/);
-  // @ts-expect-error group names are lowercase
+  // @ts-expect-error
   assert.throws(() => area({ ...instant, target: "ALLIES" }), /area target/);
 });
 
 function invalidTypes() {
-  // @ts-expect-error at requires an actor
+  // @ts-expect-error
   area({ ...instant, at: "party" });
-  // @ts-expect-error a group cannot anchor a zone
+  // @ts-expect-error
   zone({ ...pulse, at: "allies" });
-  // @ts-expect-error heal applies to a single actor
+  // @ts-expect-error
   heal(5, "party");
 }

@@ -61,7 +61,6 @@ class ObjectVariableTest {
             assertEquals(List.of(one, one), first.stream().map(ObjectSnapshot::objectValues).toList());
             assertTrue(sim.heals().isEmpty());
 
-            // A later summon shares the group and owner but starts with empty object state.
             assertEquals(ACCEPTED, engine.cast(actor, null, spawn));
             assertEquals(ACCEPTED, engine.cast(actor, target, strike));
             sim.advance(24);

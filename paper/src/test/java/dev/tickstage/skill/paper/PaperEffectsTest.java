@@ -66,10 +66,10 @@ class PaperEffectsTest {
 
     @Test void chargesEachRecipientAndSharesBudgetsBetweenLinesUntilTickChanges() {
         var budget = new Budget(10, 14);
-        assertEquals(1, budget.reserve(7, first, 7, 1));  // 8
-        assertEquals(8, budget.reserve(7, first, 8, 1));  // only endpoints
+        assertEquals(1, budget.reserve(7, first, 7, 1));
+        assertEquals(8, budget.reserve(7, first, 8, 1));
         assertEquals(0, budget.reserve(7, first, 1, 1));
-        assertEquals(4, budget.reserve(7, second, 9, 1)); // 4 left on server
+        assertEquals(4, budget.reserve(7, second, 9, 1));
         assertEquals(0, budget.reserve(7, UUID.randomUUID(), 0, 1));
         assertEquals(7 + 2 + 6 + 1, budget.skipped());
         assertEquals(1, budget.reserve(8, first, 9, 1));
@@ -176,10 +176,10 @@ class PaperEffectsTest {
 
     @Test void ringsAndLinesShareBothCapsAndDroppedRingsSpendNothing() {
         var budget = new Budget(20, 27);
-        assertEquals(1, budget.reserve(1, first, 3, 1)); // 4 spent
-        assertEquals(2, budget.reserveRing(1, first, 1)); // 16, personal limit reached
+        assertEquals(1, budget.reserve(1, first, 3, 1));
+        assertEquals(2, budget.reserveRing(1, first, 1));
         assertEquals(0, budget.reserve(1, first, 0, 1));
-        assertEquals(0, budget.reserveRing(1, second, 4)); // 7 server slots left
+        assertEquals(0, budget.reserveRing(1, second, 4));
         assertEquals(1, budget.reserve(1, second, 6, 1));
         assertEquals(0, budget.reserve(1, second, 0, 1));
         assertEquals(16 + 1 + 8 + 1, budget.skipped());

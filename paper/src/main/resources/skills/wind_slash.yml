@@ -4,7 +4,6 @@ target: aim
 cooldown: 2s
 recovery: {duration: 5t}
 release:
-  # 扇形按准星的水平朝向展开，使用发射时的眼睛位置检查遮挡。
   - area:
       shape: sector
       at: caster

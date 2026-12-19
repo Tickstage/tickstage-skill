@@ -1,6 +1,5 @@
 id: thunder_echo
 name: 回响雷击
-# 通过 TickstageSkillApi 按角色等级调用。未指定等级时为 1，冷却和法力消耗共用。
 maxLevel: 10
 target: {range: 18}
 cooldown: 5s

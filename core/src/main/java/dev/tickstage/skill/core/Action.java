@@ -63,7 +63,6 @@ public sealed interface Action {
     }
 
     record Fx(String id, Anchor at, Asset asset) implements Action {
-        /** Immutable, platform-supplied data. Never retain a live entity, world or player here. */
         public interface Asset { String id(); }
         public enum Anchor { CASTER, TARGET, ORIGIN, POINT }
         public Fx(String id, Anchor at) { this(id, at, null); }
@@ -104,7 +103,6 @@ public sealed interface Action {
         }
     }
 
-    /** Ends the caster's named zone. As the first release action this requires an existing zone. */
     record EndZone(String key, boolean expire) implements Action {
         public EndZone { Skill.checkId(key); }
     }
@@ -181,7 +179,6 @@ public sealed interface Action {
             if (effect instanceof Fx fx && fx.at == Fx.Anchor.POINT)
                 throw new IllegalArgumentException("Point FX must be a top-level action");
             if (launches && effect instanceof Projectile) continue;
-            // The enclosing skill verifies that this branch belongs to an object reaction.
             if (branch && effect instanceof Write write
                     && write.key().scope() == dev.tickstage.skill.core.variable.Variables.Scope.OBJECT) continue;
             if (effect instanceof Motion motion && motion.spec().kind() != MotionSpec.Kind.DASH) continue;

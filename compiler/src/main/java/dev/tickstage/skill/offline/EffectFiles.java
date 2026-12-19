@@ -14,7 +14,6 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 
-/** Validate each file once. Only preview callers retain timelines across files. */
 final class EffectFiles {
     private static final long MAX_PREVIEW_BYTES = 64L * 1024 * 1024;
 
@@ -32,7 +31,6 @@ final class EffectFiles {
         var sources = new LinkedHashMap<String, Path>();
         try (var entries = Files.list(directory)) {
             var files = entries.filter(p -> p.getFileName().toString().endsWith(".fxp.json")).sorted().toList();
-            // Reject oversized previews before allocating the first timeline. CLI validation streams one file at a time.
             if (timelines != null) {
                 long remaining = MAX_PREVIEW_BYTES;
                 for (Path file : files) {

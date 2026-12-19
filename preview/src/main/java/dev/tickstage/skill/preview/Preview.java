@@ -17,7 +17,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 
-/** A single offline invocation. Stdout contains only the requested artifact. */
 public final class Preview {
     private static final String HELP = """
             java -jar skill-preview.jar --pack <技能包目录> --chase <对象组>  生成并执行追击场景，报告内含 script。
@@ -65,7 +64,6 @@ public final class Preview {
             var pack = packs.getFirst();
             var trace = Replay.run(pack, options);
             if (options.resourcePack != null) trace = withModels(trace, pack, options.resourcePack);
-            // Gson's HTML escaping keeps arbitrary pack names out of the script context.
             var json = new Gson().toJson(trace);
             String payload = options.html ? html(json, trace.scene() != null) : json;
             byte[] bytes = payload.getBytes(StandardCharsets.UTF_8);

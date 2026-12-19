@@ -64,7 +64,6 @@ const moving = Object.fromEntries((Object.keys(motionBounds) as (keyof typeof mo
     { min, max, description: motionDescriptions[key] })];
 }));
 
-/** Portable discovery data. All examples are single release actions. No runtime functions or host objects. */
 export const mechanismCatalog: { version: 1; actions: Record<PrimaryKey<Action>, Mechanism> } = {
   version: 1,
   actions: {

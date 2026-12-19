@@ -3,10 +3,7 @@ name: 蓄雷枪
 target: {range: 32}
 cost: {mana: 25}
 cooldown: 4s
-# 可在 cast 内添加 fx: 特效ID，默认跟随施法者。释放或打断时停止本次准备特效。
-# Studio 文件的超时和显式移除指令仍生效。内置粒子只播放一次。
 cast: {duration: 4t}
-# 蓄力开始后可用 /tskill release 释放，蓄满自动发射。
 charge: {min: 4t, max: 2s, maxScale: 2.5}
 recovery: {duration: 6t}
 release:

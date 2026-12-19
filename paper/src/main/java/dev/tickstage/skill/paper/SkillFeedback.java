@@ -18,7 +18,6 @@ import java.util.function.BiPredicate;
 
 import static net.kyori.adventure.text.format.NamedTextColor.*;
 
-/** Main-thread HUD for recent player inputs. Uses the engine clock and never issues commands. */
 final class SkillFeedback {
     private static final int MAX_VIEWERS = 512;
     private static final int AFTER_RELEASE = 20;
@@ -47,7 +46,6 @@ final class SkillFeedback {
         this.send = send;
     }
 
-    /** True when the initial message reached the HUD, including one-shot notices. */
     boolean show(UUID actor, Skill skill, CastResult result) {
         if (!enabled || (result != CastResult.ACCEPTED && result != CastResult.COOLDOWN
                 && result != CastResult.INSUFFICIENT_RESOURCE)) return false;
@@ -58,7 +56,6 @@ final class SkillFeedback {
         return notice.last != null;
     }
 
-    // One balance lookup per render. Pick a stable key even for a multi-resource skill.
     private String resource(Skill skill) {
         Set<String> keys = skill.cost().isEmpty() ? skill.casterResources() : skill.cost().keySet();
         String first = null;
@@ -67,7 +64,6 @@ final class SkillFeedback {
         return first;
     }
 
-    /** Refresh the active notice on a passive gain, without replacing charge or cooldown feedback. */
     void passive(UUID actor, Skill skill) {
         if (!enabled || skill.casterResources().isEmpty()) return;
         var notice = viewers.get(actor);
@@ -100,7 +96,6 @@ final class SkillFeedback {
 
     void tick() {
         if (viewers.isEmpty() || engine.currentTick() % 2 != 0) return;
-        // Sending can synchronously disconnect a player or disable the plugin.
         for (var notice : viewers.values().toArray(Notice[]::new)) {
             if (viewers.get(notice.actor) == notice) update(notice);
         }
@@ -174,7 +169,6 @@ final class SkillFeedback {
         return tenths / 10 + "." + tenths % 10;
     }
 
-    // Do not send an empty ActionBar on removal, which could erase another plugin's message.
     boolean interrupted(UUID actor) {
         var notice = viewers.remove(actor);
         if (notice == null || !enabled) return false;

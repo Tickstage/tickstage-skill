@@ -1,6 +1,5 @@
 import { add, command, damage, defineSkill, pull, set, spawn, zone } from "../src/index.ts";
 
-// Commands affect only the current caster's surviving swords.
 const group = "blades:swords";
 
 export const summonSwords = defineSkill({
@@ -35,7 +34,6 @@ export const lineSwords = defineSkill({
   release: [command({ group, verb: "line" })],
 });
 
-// Pull moves targets horizontally toward the caster. Keep the zone anchored to the same actor.
 export const blackHole = defineSkill({
   id: "blades:black_hole", name: "引力黑洞", target: "self", cooldown: "5s",
   release: [zone({
@@ -47,7 +45,6 @@ export const blackHole = defineSkill({
   })],
 });
 
-// Sentinel objects perform the attack themselves, then return to guard until recalled.
 export const sentinels = defineSkill({
   id: "blades:sentinels", name: "浮游炮 · 警戒", target: "self", cooldown: "10s",
   release: [spawn({

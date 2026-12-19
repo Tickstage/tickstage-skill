@@ -6,7 +6,6 @@ import dev.tickstage.skill.core.control.Control;
 import java.util.List;
 import java.util.UUID;
 
-/** PARTY includes the caster in the same geometry, visibility and nearest-N selection as teammates. */
 public enum AreaTarget {
     ENEMIES, ALLIES, PARTY;
 
@@ -16,7 +15,6 @@ public enum AreaTarget {
                 : query.allies(caster, center, aim, shape, limit, sight, this == PARTY);
     }
 
-    /** A host callback can change team membership between two effects or between zone samples. */
     public boolean permits(AreaQuery query, UUID caster, UUID recipient) {
         return switch (this) {
             case ENEMIES -> !caster.equals(recipient);
@@ -25,7 +23,6 @@ public enum AreaTarget {
         };
     }
 
-    /** Validate compiled actions too, including shared fragments and unreachable branches. */
     public void validate(List<Action> actions) {
         if (this == ENEMIES) return;
         for (Action action : actions) {

@@ -25,7 +25,6 @@ import java.util.function.BooleanSupplier;
 import java.util.function.BiConsumer;
 import java.util.function.ToIntBiFunction;
 
-/** Capture confirmed melee events now and dispatch through the shared engine on its next tick. */
 final class PassiveListener implements Listener {
     private static final String USE = "tickstage.skill.use";
     private final Server server;

@@ -11,7 +11,6 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.logging.Logger;
 
-/** One provider owns the whole ledger. Server ticks never regenerate a second balance locally. */
 final class ExternalResources implements ResourcePort {
     private final NamedService<SkillResourceProvider> service;
     private Map<String, ResourceDefinition> definitions;
@@ -24,7 +23,6 @@ final class ExternalResources implements ResourcePort {
                 SkillResourceProvider::id);
     }
 
-    /** Only update the validation schema. The service continues to own every account. */
     void reconfigure(Map<String, ResourceDefinition> definitions) {
         if (busy) throw new IllegalStateException("Resource provider call in progress");
         var next = Map.copyOf(definitions);
@@ -107,7 +105,6 @@ final class ExternalResources implements ResourcePort {
         return value;
     }
 
-    /** Release only our service reference. Provider accounts survive disconnects and shutdown. */
     @Override
     public void clear() {
         service.close();

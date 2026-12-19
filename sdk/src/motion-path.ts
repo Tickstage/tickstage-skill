@@ -5,7 +5,6 @@ import type { ObjectKeyframe, ObjectOffset } from "./types.ts";
 type Travel = {
   ticks: number;
   easing?: ObjectKeyframe["easing"];
-  /** Absolute local control points for to/loop. For by, both are relative to the segment start. */
   curve?: readonly [ObjectOffset, ObjectOffset];
 };
 
@@ -23,11 +22,6 @@ function point(input: ObjectOffset, origin?: ObjectOffset): ObjectOffset {
   return [coordinate(0), coordinate(1), coordinate(2)];
 }
 
-/**
- * Compile segment durations to native motion.path keyframes. All coordinates use the
- * owner's right/up/forward basis. Matching endpoints loop in the runtime; otherwise
- * the final position is held. A terminal loop segment returns exactly to the first point.
- */
 export function motionPath(start: ObjectOffset, ...segments: readonly MotionSegment[]): ObjectKeyframe[] {
   if (segments.length < 1 || segments.length >= MAX_PATH_FRAMES) throw new RangeError("Expected 1.." + (MAX_PATH_FRAMES-1) + " path segments");
   const frames: ObjectKeyframe[] = [{ tick: 0, local: point(start) }];

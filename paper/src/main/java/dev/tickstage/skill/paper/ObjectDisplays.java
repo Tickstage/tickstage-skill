@@ -31,7 +31,6 @@ import java.util.function.Consumer;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
-/** Rendering runs after combat dispatch. Events only queue optional signals, never Bukkit calls. */
 final class ObjectDisplays implements Consumer<ObjectEvent>, AutoCloseable {
     static final String TAG = "tickstage_skill_object";
     interface Attachment {
@@ -106,8 +105,6 @@ final class ObjectDisplays implements Consumer<ObjectEvent>, AutoCloseable {
     int culled() { return culled; }
     int overflow() { return overflow; }
 
-    // Only explicitly configured groups (or a supplied equipment renderer) have visuals.
-    // An unconfigured group must not displace another group's model or play default sounds.
     private boolean configured(String group) {
         return equip != null || group != null && styles.containsKey(group);
     }
@@ -127,15 +124,12 @@ final class ObjectDisplays implements Consumer<ObjectEvent>, AutoCloseable {
         var signal = style(event.group()).signals().get(cue);
         if (cue != Cue.DESTROY && (!sounds || signal.sound().isEmpty() || signal.volume() <= 0)
                 && (effects == null || signal.particle().isEmpty())) return;
-        // One signal per object and stage. A blocked object's pose may still be before the wall.
         pending.computeIfAbsent(event.objectId(), ignored -> new EnumMap<>(Cue.class)).put(cue, event.position());
     }
 
     void tick(SkillEngine engine) {
         if (closed || limit == 0 || equip == null && styles.isEmpty() && active.isEmpty()) return;
         try {
-            // The combat engine already limits moving objects. Do not truncate the snapshot to
-            // display slots: the first objects might be in empty worlds or all share one owner.
             tick(engine.activeObjects() != 0 && audience.any() ? engine.movingObjects(Integer.MAX_VALUE) : List.of());
         } catch (RuntimeException failure) {
             failed(failure);
@@ -195,8 +189,6 @@ final class ObjectDisplays implements Consumer<ObjectEvent>, AutoCloseable {
         }
         overflow = Math.max(0, visible - limit);
         var turns = new ArrayDeque<>(queues.values());
-        // Stable for a second, then rotate which caster gets any extra slots. A single large
-        // group cannot crowd everyone else out. Keep each owner's oldest poses to avoid churn.
         if (overflow > 0) {
             int shift = Math.floorMod(Math.floorDiv(server.getCurrentTick(), 20), turns.size());
             for (int i = 0; i < shift; i++) turns.addLast(turns.removeFirst());
@@ -216,7 +208,6 @@ final class ObjectDisplays implements Consumer<ObjectEvent>, AutoCloseable {
                 var location = sync(pose, worlds.get(pose.owner()));
                 if (location == null) continue;
                 if (pending.containsKey(pose.id())) signal(pose, location, voices);
-                // Enter cues require a witnessed transition. Visibility changes must not replay them.
                 if (previous != null && !closed && active.get(pose.id()).entity == previous.entity)
                     phaseEffects(previous.pose, pose, location, voices);
             } catch (RuntimeException failure) {
@@ -259,7 +250,6 @@ final class ObjectDisplays implements Consumer<ObjectEvent>, AutoCloseable {
         var phase = style(pose.group()).phases().get(pose.state());
         if (phase == null) return;
         if (!pose.state().equals(before.state())) emit(pose, at, pose.state(), phase.enter(), voices);
-        // One sample at the segment's trailing end. Stagger samples to spread the shared particle budget.
         if (closed || effects == null || phase.trail().isEmpty() || before.position().equals(pose.position())
                 || (server.getCurrentTick() + pose.id()) % phase.interval() != 0) return;
         var from = before.position();
@@ -365,7 +355,6 @@ final class ObjectDisplays implements Consumer<ObjectEvent>, AutoCloseable {
     }
 
     private ItemStack item(ObjectStyle style) {
-        // Paper accepts a null stack. An FXP or cue-only group may need an invisible anchor.
         if (style.item().isEmpty()) return null;
         Material material = Material.matchMaterial(style.item());
         if (material == null || material.isAir() || !material.isItem()) {
@@ -394,25 +383,18 @@ final class ObjectDisplays implements Consumer<ObjectEvent>, AutoCloseable {
     static Transformation transform(Vec3 delta, ObjectStyle style, double tip, Quaternionf previous) {
         double yaw = Math.atan2(delta.x(), delta.z());
         float pitch = (float) -Math.atan2(delta.y(), Math.hypot(delta.x(), delta.z()));
-        // Compute yaw in double precision near +/- pi, where float cosFromSin loses the small component.
         var frame = new Quaternionf(0, (float) Math.sin(yaw * .5), 0, (float) Math.cos(yaw * .5)).rotateX(pitch);
         var offset = style.offset();
         var translation = new Vector3f((float) offset.x(), (float) offset.y(), (float) offset.z()).rotate(frame);
         var angles = style.rotation();
         frame.rotateYXZ((float) Math.toRadians(angles.x()), (float) Math.toRadians(angles.y()),
                 (float) Math.toRadians(angles.z()));
-        // Keep the entity (and attached FX) on the traced point. Translate only the item,
-        // in block units, so a model rotation pivots around its tip rather than its center.
         float distance = style.tipOffset() == null ? (float) tip : style.tipOffset();
         if (distance > 0) translation.add(new Vector3f(0, 0, -distance).rotate(frame));
         if (style.model().isEmpty() && style.item().toUpperCase(java.util.Locale.ROOT).endsWith("_SWORD")) {
-            // ItemDisplayRenderer applies Y(pi) after this matrix, turning the vanilla
-            // sprite's (+X,+Y) diagonal into (-X,+Y). Align that actual diagonal to +Z.
             var aim = previous == null ? null : new Quaternionf(frame);
             alignBlade(frame, .35f);
             if (previous != null) {
-                // Crossing vertical can flip yaw by pi. The two faces of the blade are
-                // interchangeable; choose the closer roll, then the shorter quaternion arc.
                 var reverse = alignBlade(aim, .35f + (float) Math.PI);
                 if (Math.abs(previous.dot(reverse)) > Math.abs(previous.dot(frame))) frame = reverse;
                 if (previous.dot(frame) < 0) frame.mul(-1f);
@@ -437,7 +419,6 @@ final class ObjectDisplays implements Consumer<ObjectEvent>, AutoCloseable {
             active.remove(id);
             removed++;
         } catch (RuntimeException failure) {
-            // Retain the slot for cleanup on a subsequent tick instead of orphaning the display.
             failed(failure);
         }
     }

@@ -159,7 +159,6 @@ class ConditionTest {
 
     @Test void expandedConditionEnforcesCombinedLengthAndGroupingDepth() {
         var params = Map.of("x", new Formula.Argument("1".repeat(252), Map.of()));
-        // Each operand expands to 254 characters, with four characters for the comparison.
         assertTrue(Condition.compile("param.x == param.x", params).test(null, caster, target));
         var longCondition = assertThrows(IllegalArgumentException.class,
                 () -> Condition.compile("param.x  == param.x", params));

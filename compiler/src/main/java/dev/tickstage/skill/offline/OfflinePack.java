@@ -35,7 +35,6 @@ import java.util.function.Predicate;
 
 import static dev.tickstage.skill.compiler.DefinitionFiles.read;
 
-/** Validated inputs for offline tools. The checker alone never retains playback timelines. */
 public record OfflinePack(Map<String, Skill> skills, Map<String, ResourceDefinition> resources,
                           Map<String, Playback> effects, Map<String, Combo> combos) {
     public OfflinePack(Map<String, Skill> skills, Map<String, ResourceDefinition> resources, Map<String, Playback> effects) {
@@ -62,7 +61,6 @@ public record OfflinePack(Map<String, Skill> skills, Map<String, ResourceDefinit
         return BUILTIN_ATTRIBUTES.contains(key) || DamagePipeline.DEFAULTS.containsKey(key);
     }
 
-    /** Publish once on successful --pack validation only. File-list and help modes never publish. */
     public static int compile(String[] args, PrintStream out, PrintStream err, Consumer<OfflinePack> publish) {
         return compile(args, out, err, publish, null);
     }

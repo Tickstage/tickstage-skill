@@ -6,7 +6,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
-/** Tick-by-tick expiry avoids scanning all players and skills on every tick. */
 final class Cooldowns {
     private record Key(UUID caster, String skillId) {}
 
@@ -18,7 +17,6 @@ final class Cooldowns {
         return skills == null ? 0 : Math.max(0, skills.getOrDefault(skillId, now) - now);
     }
 
-    // Only called on release, after checking the skill is ready.
     void start(UUID caster, String skillId, long now, long duration) {
         if (duration == 0) return;
         long end = now + duration;

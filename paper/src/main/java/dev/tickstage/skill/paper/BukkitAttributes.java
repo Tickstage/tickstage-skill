@@ -12,7 +12,6 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 
-/** Resolve registry entries on startup. Entity instances and their modified values are always live. */
 final class BukkitAttributes {
     private final Server server;
     private final Map<String, Attribute> attributes = new HashMap<>();
@@ -26,7 +25,6 @@ final class BukkitAttributes {
         requireMainThread();
         for (String key : keys) {
             var name = NamespacedKey.fromString(key);
-            // Bukkit supplies the minecraft namespace for unqualified and leading-colon inputs.
             if (name == null || name.getKey().isEmpty() || !name.toString().equals(key))
                 throw new IllegalArgumentException("需要完整的 Bukkit 属性 ID " + key);
             var attribute = lookup.apply(name);

@@ -29,7 +29,6 @@ import static dev.tickstage.skill.compiler.BindingCompiler.Trigger.*;
 import static dev.tickstage.skill.compiler.DefinitionFiles.read;
 import static dev.tickstage.skill.core.CastResult.*;
 
-/** Run from the SDK integration test against the exact files that passed the CLI pack check. */
 public final class EmberbladeProbe {
     private static final String HEAT = "emberblade:heat", BRAND = "emberblade:brand";
     private final Map<String, Skill> skills;

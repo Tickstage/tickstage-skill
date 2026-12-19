@@ -21,11 +21,6 @@ import java.util.function.Consumer;
 
 import static dev.tickstage.skill.core.object.ObjectEvent.Kind;
 
-/**
- * Single-threaded, independent of the cast that spawned a group. Batch mutations complete before
- * listener delivery. Reentrant cleanup is immediate and its notifications follow the current batch.
- * The callback may not advance time, issue commands or spawn further objects.
- */
 public final class ObjectEngine implements AutoCloseable {
     private static final class Instance {
         final long id, created, expires, castId;
@@ -54,8 +49,6 @@ public final class ObjectEngine implements AutoCloseable {
             String next = spec.verbs().get(verb);
             if (flight != null && "seek".equals(next) && (target == null || owner.equals(target))) return null;
             if (flight != null && flight.guarding) {
-                // Recalling during the automatic return still has to disarm the next acquisition.
-                // Likewise, a manual attack overrides the automatic target even during pursuit.
                 if ("guard".equals(next)) return null;
                 if ("return".equals(next) || "seek".equals(next)) return next;
             }
@@ -95,7 +88,6 @@ public final class ObjectEngine implements AutoCloseable {
     public long currentTick() { return now; }
     public int size() { return active.size(); }
 
-    /** Detached, creation-ordered positions for presentation. Never exposes an object's mutable frame. */
     public record Pose(long id, UUID owner, Vec3 position, String group, Vec3 forward, double tip, String state) {
         public Pose(long id, UUID owner, Vec3 position, String group, Vec3 forward, double tip) {
             this(id, owner, position, group, forward, tip, "orbit");
@@ -159,13 +151,11 @@ public final class ObjectEngine implements AutoCloseable {
         return spawn(owner, spec, count, new Variables());
     }
 
-    /** All or nothing. Values are immutable snapshots, never references to a mutable cast context. */
     public boolean spawn(UUID owner, ObjectSpec spec, int count, Map<String, Double> values) {
         if (!canSpawn(owner, count, spec)) return false;
         return spawn(owner, spec, count, Variables.forObject(new Variables.Owner(), values));
     }
 
-    /** Cast variables are captured by value. Object variables start empty on each new instance. */
     public boolean spawn(UUID owner, ObjectSpec spec, int count, Variables variables) {
         return spawn(owner, spec, count, variables, null, null);
     }
@@ -192,7 +182,6 @@ public final class ObjectEngine implements AutoCloseable {
         if (spec.motion() != null && (center == null || skill == null)) return false;
         Objects.requireNonNull(spec);
         Objects.requireNonNull(variables);
-        // Resolve terrain before publishing any instance. One failed query cannot leave half a group.
         Flight[] paths = null;
         if (spec.motion() != null) {
             paths = new Flight[count];
@@ -220,7 +209,6 @@ public final class ObjectEngine implements AutoCloseable {
         return true;
     }
 
-    /** Address a single live instance without exposing its mutable frame to callers. */
     public boolean add(UUID owner, long objectId, Variables.Key key, double value) {
         var item = active.get(objectId);
         if (delivering || item == null || !item.owner.equals(owner) || key.scope() != Variables.Scope.OBJECT)
@@ -240,7 +228,6 @@ public final class ObjectEngine implements AutoCloseable {
         return false;
     }
 
-    /** A mixed group can contain different ranges after reload. Reject partial launches. */
     public double seekRange(UUID owner, String group, String verb, UUID target) {
         double result = Double.POSITIVE_INFINITY;
         var owned = byOwner.get(owner);
@@ -251,7 +238,6 @@ public final class ObjectEngine implements AutoCloseable {
         return result;
     }
 
-    /** Returns the number of actual changes. Missing verbs and repeating the current state are no-ops. */
     public int command(UUID owner, String group, String verb) {
         return command(owner, group, verb, null);
     }
@@ -260,7 +246,6 @@ public final class ObjectEngine implements AutoCloseable {
         var owned = byOwner.get(owner);
         if (closed || delivering || owned == null) return 0;
         int changed = 0;
-        // Retained objects may have different policies or ranges after a catalog reload.
         record Policy(double range, int limit) {}
         Map<Policy, TargetOrder> orders = null;
         for (var item : owned) {
@@ -295,7 +280,6 @@ public final class ObjectEngine implements AutoCloseable {
         return space.aim(owner).map(a -> a.direction()).orElse(new Vec3(0, 0, 1));
     }
 
-    /** Snapshot the work list because damage callbacks can detach an owner or close the engine. */
     public void move(CombatWorld world, Impact impact) {
         if (closed || delivering || moving.isEmpty()) return;
         var queries = new FlightQueries();
@@ -317,8 +301,6 @@ public final class ObjectEngine implements AutoCloseable {
                 if (outcome != Flight.Outcome.MOVED) queries.invalidate();
                 switch (outcome) {
                     case MOVED -> {
-                        // Scan once per second at 20 TPS. Global IDs spread even single-object groups
-                        // across ticks; the selected flight starts on the next tick, never twice now.
                         if (item.state.equals("guard") && now % 20 == item.id % 20) {
                             queries.invalidate();
                             var enemy = TargetOrder.guard(world, item.owner, flight.spec.range(),
@@ -370,7 +352,6 @@ public final class ObjectEngine implements AutoCloseable {
         return true;
     }
 
-    /** Zero means untracked or no longer live. Terminal events retain their original cast ID. */
     public long castOf(long objectId) {
         var item = active.get(objectId);
         return item == null ? 0 : item.castId;

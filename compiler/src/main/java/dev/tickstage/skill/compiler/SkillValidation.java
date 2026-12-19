@@ -11,7 +11,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
 
-/** Static linking checks. Walk every branch once, including currently unreachable effects. */
 public final class SkillValidation {
     private final Map<String, ResourceDefinition> resources;
     private final Predicate<String> attribute;
@@ -33,7 +32,6 @@ public final class SkillValidation {
         this.fx = fx;
     }
 
-    /** CLI callers can validate FX in isolation without guessing the server's resource catalog. */
     public static SkillValidation effectsOnly(Predicate<String> fx) {
         return new SkillValidation(null, key -> true, type -> true, fx, null);
     }
@@ -99,7 +97,6 @@ public final class SkillValidation {
                     if (resources != null && !resources.containsKey(change.id()))
                         throw new IllegalArgumentException(source + " 未定义的资源 " + change.id());
                 }
-                // A different skill may have created the caster's named zone.
                 case Action.Write write -> checkReferences(source, write.value().attributes(), write.value().resources());
                 case Action.Spawn spawn -> {
                     checkActions(source, spawn.spec().onDamage());

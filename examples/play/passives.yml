@@ -1,0 +1,2 @@
+- {id: ember_edge, trigger: melee_hit, skill: ember_mark}
+- {id: storm_guard, trigger: damaged, skill: storm_field}

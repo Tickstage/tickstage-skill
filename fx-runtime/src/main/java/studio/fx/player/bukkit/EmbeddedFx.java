@@ -21,7 +21,6 @@ import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 import java.util.logging.Logger;
 
-/** Main-thread player driven by the host plugin. Only removes handles owned by its instances. */
 public final class EmbeddedFx implements AutoCloseable {
     private static final PlayOptions HOLD = PlayOptions.DEFAULT.withUntilStopped(true);
     private final Server server;
@@ -66,24 +65,19 @@ public final class EmbeddedFx implements AutoCloseable {
     public int reservedDisplays() { return reserved; }
     public long skipped() { return skipped; }
 
-    /** A rejected visual never blocks skill execution. Tick zero is played synchronously. */
     public boolean play(Playback playback, UUID anchor) {
         return start(playback, anchor, false) != null;
     }
 
-    /** Return the accepted instance ID, even for immediate completion. Hold keeps the final state until stop or timeout. */
     public UUID start(Playback playback, UUID anchor, boolean hold) {
         return start(playback, anchor, hold, null);
     }
 
-    /** Follow a moving display even when a file defaults to a fixed anchor.
-     * Charge the original owner, not the transient entity, for per-caster budgets and cleanup. */
     public UUID startFollowing(Playback playback, UUID owner, UUID display) {
         if (display == null) return skip();
         return start(playback, owner, true, () -> anchors.apply(display));
     }
 
-    /** Play at a fixed point, retaining the owner's lifetime, detach key and budgets. */
     public UUID startAt(Playback playback, UUID owner, UUID world, double x, double y, double z,
                         float yaw, boolean hold) {
         if (server == null) return skip();
@@ -128,7 +122,6 @@ public final class EmbeddedFx implements AutoCloseable {
         } catch (InstanceManager.LimitException | RuntimeException failure) {
             return skip();
         } finally {
-            // Once registered, the end callback owns the reservation, even for tick-zero failures.
             if (instance == null) reserved -= count;
             finish();
         }
@@ -147,7 +140,6 @@ public final class EmbeddedFx implements AutoCloseable {
         return instance != null && instance.running() && !pendingDetach.contains(instance.anchor().key());
     }
 
-    /** Request one stop. During playback callbacks, removal waits until all new handles are recorded. */
     public boolean stop(UUID id) {
         if (!active(id)) return false;
         pendingStop.add(id);
@@ -179,8 +171,6 @@ public final class EmbeddedFx implements AutoCloseable {
         if (!busy) finish();
     }
 
-    // A spawn event may synchronously unload the plugin before EffectInstance records its handle.
-    // Stop only after the current manager call has returned, including callbacks from remove().
     private void finish() {
         busy = true;
         try {
@@ -188,7 +178,6 @@ public final class EmbeddedFx implements AutoCloseable {
                 if (!pendingStop.isEmpty()) {
                     manager.stop(pendingStop.removeFirst(), EndReason.STOPPED);
                 } else {
-                    // Keep the key marked while remove callbacks inspect the other instances.
                     manager.stopByKey(pendingDetach.getFirst(), EndReason.CASTER_GONE);
                     pendingDetach.removeFirst();
                 }
@@ -219,11 +208,9 @@ public final class EmbeddedFx implements AutoCloseable {
         @Override public String key() { return key; }
         @Override public boolean moves() { return !fixed && source.moves(); }
         @Override public AnchorPose pose() {
-            // A peer may have requested this stop earlier in the same tickAll snapshot.
             if (closed || pendingDetach.contains(key) || pendingStop.contains(instanceId)) return null;
             var current = source.pose();
             if (!fixed || current == null) return current;
-            // Freeze the transform, not the owner's lifetime. EffectInstance detects world changes.
             if (origin == null) origin = current;
             return origin.world().equals(current.world()) ? origin : current;
         }

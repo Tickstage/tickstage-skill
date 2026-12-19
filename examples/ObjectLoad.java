@@ -11,7 +11,6 @@ import java.io.PrintStream;
 import java.lang.management.ManagementFactory;
 import java.util.*;
 
-/** Standalone, bounded offline workload. See ObjectLoad.md for timing boundaries. */
 class ObjectLoad {
     static final int TICKS = 200, SWORDS = 12, ROUNDS = 3;
     static final CombatLimits BASE = CombatLimits.DEFAULT;

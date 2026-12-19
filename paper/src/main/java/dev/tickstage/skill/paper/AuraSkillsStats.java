@@ -9,7 +9,6 @@ import java.util.UUID;
 
 import static java.lang.invoke.MethodType.methodType;
 
-/** AuraSkills 2.x public API. Keep namespaced IDs, but resolve the mutable registry on demand. */
 final class AuraSkillsStats implements NativeAttributes.Stats {
     private final MethodHandle instance, registry, getStat, enabled, user, loaded, level;
     private final Map<String, Object> ids = new HashMap<>();

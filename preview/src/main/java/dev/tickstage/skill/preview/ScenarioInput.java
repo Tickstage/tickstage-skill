@@ -17,7 +17,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Set;
 
-/** Strict scenario input. Reject duplicate keys, scalar coercion, and silently ignored assertions. */
 final class ScenarioInput {
     private static final int MAX_BYTES = 256 * 1024;
     private ScenarioInput() {}

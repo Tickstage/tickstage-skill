@@ -11,7 +11,6 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 
-/** Generate ordinary scenario input from compiled actions, including fragment and local expansions. */
 final class ChaseScenario {
     private ChaseScenario() {}
 

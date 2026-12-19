@@ -27,7 +27,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 
-/** Single-threaded offline workload. Each sample covers cast submissions and one simulation tick. */
 public final class SkillBenchmark {
     static final int CASTERS = 100, TARGETS = 500, PERIOD = 200;
     private static final List<String> MIX = List.of("chain_lightning", "storm_field", "storm_lance");
@@ -185,7 +184,6 @@ public final class SkillBenchmark {
             }
             var targets = new UUID[TARGETS];
             var casters = new UUID[CASTERS];
-            // A single dense grid. Each aim point is 3.75 blocks ahead along X.
             for (int i = 0; i < TARGETS; i++) {
                 targets[i] = sim.spawn("red", 1e9, (i % 25) * .75, 0, (i / 25) * .75);
             }
@@ -208,7 +206,7 @@ public final class SkillBenchmark {
                         var skill = scenario.skills.get((i + tick / PERIOD) % scenario.skills.size());
                         var target = switch (skill.target()) {
                             case SELF, AIM, POINT -> null;
-                            case ALLY -> casters[i ^ 1]; // Pair adjacent teammates in each row.
+                            case ALLY -> casters[i ^ 1];
                             case ENEMY -> targets[(i / 10) * 50 + (i % 10) * 2];
                         };
                         attempts++;
@@ -217,10 +215,7 @@ public final class SkillBenchmark {
                 }
                 engine.tick();
                 samples[tick] = System.nanoTime() - start;
-                // Delayed damage, healing and extension callbacks may run well after the input tick.
                 if (sim.impactCount() + counter.calls != outcomes) impacts[impactTicks++] = samples[tick];
-                // Include the same engine tick as the overall measurement. A burst can occur
-                // less than 1% of the time, so the overall P99 can omit every submission.
                 if (tick % interval == 0) submissions[tick / interval] = samples[tick];
             }
             before = State.read(engine);

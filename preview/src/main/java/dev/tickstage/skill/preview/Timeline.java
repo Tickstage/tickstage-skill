@@ -16,7 +16,6 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.UUID;
 
-/** Merge observed world events and Studio commands at their actual ticks. Positions are world anchors. */
 final class Timeline {
     static final int MAX_EVENTS = 20_000;
     private final Map<UUID, String> names;
@@ -132,7 +131,6 @@ final class Timeline {
         var counts = summaries.computeIfAbsent(cue.id(), id -> summarize(playback));
         for (var entry : counts.entrySet()) {
             int tick = (int) cue.tick() + entry.getKey();
-            // Tick zero executes synchronously. A later stop precedes the player's update on that tick.
             if (tick >= frames.size() || (tick > cue.tick() && tick >= stop)) break;
             var position = cue.position();
             if (cue.anchor() != null && tick > cue.tick()) {

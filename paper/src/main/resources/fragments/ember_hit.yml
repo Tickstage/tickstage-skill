@@ -1,12 +1,9 @@
-# 火矢与焰浪共用灼烧效果，法术等级取自本次施法。
 id: fire:ember_hit
 effects:
-  # 在本次叠印前，只读取当前施法者给这个目标留下的层数。
   - damage:
       type: magic
       amount: "2 + skill.level + target.stacks(ember)"
       onDamage:
-        # 命中并实际造成生命损失后才判断余额。焰浪对每个目标分别检查。
         - if: "caster.resource(mana) < 20"
           then: [{resource: {id: mana, add: 2}}]
   - status: ember

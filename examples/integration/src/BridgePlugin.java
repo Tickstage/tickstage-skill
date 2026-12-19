@@ -14,7 +14,6 @@ import java.util.UUID;
 import java.util.logging.Level;
 import static dev.tickstage.skill.paper.api.TickstageSkillApi.Result;
 
-/** Standalone companion for an isolated server. Never automatically runs the verification. */
 public final class BridgePlugin extends JavaPlugin implements Listener {
     private BridgeAccounts accounts;
     private ArmorStand probe;

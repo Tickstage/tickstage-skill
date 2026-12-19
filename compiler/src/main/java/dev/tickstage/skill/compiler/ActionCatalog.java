@@ -11,7 +11,6 @@ import java.io.StringReader;
 import java.io.StringWriter;
 import java.util.*;
 
-/** Portable service declarations only. No plugin code or server objects cross the file boundary. */
 public final class ActionCatalog {
     private final Map<String, ExtensionSignature> signatures;
 
@@ -46,7 +45,6 @@ public final class ActionCatalog {
             }
             writer.endArray().endObject();
         }
-        // All IDs are ASCII. Keep exports readable via DefinitionFiles.read.
         if (text.getBuffer().length() > DefinitionFiles.MAX_BYTES) throw new IOException("扩展动作清单过大");
         return text.toString();
     }

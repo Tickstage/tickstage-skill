@@ -13,7 +13,6 @@ import java.lang.ref.WeakReference;
 import java.util.Set;
 import java.util.UUID;
 
-/** Main thread only. Resolve API handles per plugin lifetime and read live stats on every hit. */
 final class NativeAttributes implements Listener, AutoCloseable {
     interface Stats {
         boolean registered(String key) throws Throwable;
@@ -53,7 +52,6 @@ final class NativeAttributes implements Listener, AutoCloseable {
                     var bound = factory.bind(current.getClass().getClassLoader(), keys);
                     if (owner == current && !closed) stats = bound;
                 } catch (ReflectiveOperationException | SecurityException | LinkageError incompatible) {
-                    // Do not re-link an incompatible API on every cast.
                 }
             }
         }

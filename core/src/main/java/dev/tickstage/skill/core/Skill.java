@@ -9,7 +9,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
-/** Immutable and shareable by casts, even across a registry reload. */
 public record Skill(String id, String name, double range, Preparation preparation, int cooldownTicks,
                     List<Action> release, Map<String, Double> cost, Target target, int recoveryTicks, int maxLevel) {
     public enum Target { SELF, ENEMY, ALLY, AIM, POINT }
@@ -27,7 +26,6 @@ public record Skill(String id, String name, double range, Preparation preparatio
                 recoveryTicks, maxLevel);
     }
 
-    /** The optional effect spans windup and charge, and ends before release. */
     public record Preparation(int windupTicks, boolean interruptible, Charge charge, Action.Fx fx) {
         public Preparation {
             checkTicks(windupTicks, 0);
@@ -97,26 +95,20 @@ public record Skill(String id, String name, double range, Preparation preparatio
         if (target == Target.ALLY) checkAlly(release);
     }
 
-    /** Distinct required contracts, including delayed actions and both sides of every branch. */
     public List<ExtensionSignature> extensions() { return plan().extensions; }
 
-    /** Fixed at compile time. Include implicit mitigation and crit reads only for built-in resolution. */
     public Set<String> requiredAttributes(boolean builtinDamage) {
         return builtinDamage ? plan().builtinAttributes : plan().explicitAttributes;
     }
 
-    /** Resource actions on the caster, including conditional grants. Costs are listed separately. */
     public Set<String> casterResources() { return plan().casterResources; }
 
-    /** Costs and all resource reads and writes, including nested actions and conditions. */
     public Set<String> referencedResources() { return plan().resources; }
 
-    /** Includes reads from nested conditions and effects as well as top-level writes. */
     public boolean usesOwnerVariables() { return plan().owner; }
 
     ReleasePlan plan() { return (ReleasePlan) release; }
 
-    /** Target-independent bounds, also applied to shared fragments before they are linked. */
     public static void checkRelease(List<Action> release) {
         inspect(release);
     }
@@ -281,7 +273,6 @@ public record Skill(String id, String name, double range, Preparation preparatio
                 }
                 case Action.Zone zone -> {
                     var z = zone.spec();
-                    // Bound each wake-up, including an enter/pulse/expire coincidence.
                     int edges = steps(z.onEnter(), depth + 1, dependencies) + steps(z.onExit(), depth + 1, dependencies);
                     yield z.limit() * (edges + steps(z.onPulse(), depth + 1, dependencies) + steps(z.onExpire(), depth + 1, dependencies));
                 }

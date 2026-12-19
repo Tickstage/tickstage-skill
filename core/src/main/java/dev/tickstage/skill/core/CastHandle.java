@@ -3,7 +3,6 @@ package dev.tickstage.skill.core;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 
-/** Opaque identity. Retaining it does not retain a caster, world, catalog or cast program. */
 public final class CastHandle {
     private static final AtomicLong IDS = new AtomicLong();
     private final long id = IDS.incrementAndGet();

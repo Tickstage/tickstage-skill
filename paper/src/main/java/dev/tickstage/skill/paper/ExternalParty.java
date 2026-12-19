@@ -11,7 +11,6 @@ import java.util.function.Predicate;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
-/** Main-thread membership queries. A batch must never cross a provider change. */
 final class ExternalParty implements PaperParty {
     private static final Predicate<Player> NONE = ignored -> false;
 
@@ -37,7 +36,6 @@ final class ExternalParty implements PaperParty {
     private String identify(SkillPartyProvider provider) {
         try {
             String id = provider.id();
-            // Re-registering the same object also invalidates predicates from the previous registration.
             if (providerId.equals(id)) generation++;
             return id;
         } catch (RuntimeException | LinkageError failure) {
@@ -65,7 +63,6 @@ final class ExternalParty implements PaperParty {
         if (!available()) return NONE;
         var source = caster.getUniqueId();
         try {
-            // An asynchronous registration change may race the initial availability check.
             var provider = service.require();
             long batch = generation;
             return other -> allied(provider, batch, source, other.getUniqueId());

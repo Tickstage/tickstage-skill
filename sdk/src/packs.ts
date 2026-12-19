@@ -18,7 +18,6 @@ function ids(names: readonly string[], label: string, min: number) {
   return result;
 }
 
-/** Fast author-side checks. Java validates the full manifest and expanded references. */
 export function orderPacks(packs: readonly NamedSkillPack[]): NamedSkillPack[] {
   if (!Array.isArray(packs) || !packs.length || packs.length > 256) throw new RangeError("Expected 1..256 packs");
   const byId = new Map<string, NamedSkillPack>();

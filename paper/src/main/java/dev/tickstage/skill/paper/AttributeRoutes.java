@@ -11,7 +11,6 @@ import org.bukkit.plugin.ServicesManager;
 import java.util.*;
 import java.util.logging.Logger;
 
-/** Resolve each provider once, but never cache live entity values. No route can commit damage. */
 final class AttributeRoutes {
     private final Map<String, Route> sources = new HashMap<>();
     static final class Route {
@@ -99,7 +98,7 @@ final class AttributeRoutes {
                     if (!mythic.available(spec.key(), checkedMythic ? null : caster, checkedMythic ? null : target)) return false;
                     checkedMythic = true;
                 }
-                case BUKKIT -> { /* resolved at startup */ }
+                case BUKKIT -> {  }
             }
         }
         return true;
@@ -150,7 +149,6 @@ final class AttributeRoutes {
                 + (spec.nonPlayer() == null ? "" : "  非玩家原值 " + spec.nonPlayer());
     }
 
-    /** Reading service availability must not invoke attribute callbacks or expand placeholders. */
     List<String> describe(Collection<Skill> skills, boolean builtin) {
         var lines = new ArrayList<String>();
         for (String key : new TreeSet<>(sources.keySet())) {
@@ -181,7 +179,6 @@ final class AttributeRoutes {
         } catch (LinkageError failure) {
             throw new IllegalStateException("战斗服务属性读取失败 " + key, failure);
         }
-        // A synchronous callback can unregister and even re-register the same provider object.
         if (service.requireRegistration() != registration)
             throw new IllegalStateException("读取期间属性服务已变更 " + key);
         if (!Double.isFinite(value)) throw new ArithmeticException("战斗服务属性不是有限值 " + key);

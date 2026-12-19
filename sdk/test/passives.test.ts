@@ -21,6 +21,6 @@ test("passive ids must be unique across triggers and the list is bounded", () =>
   assert.throws(() => definePassives([thorns, { ...thorns, trigger: "melee_hit" }]), /Duplicate passive/);
   assert.throws(() => definePassives([{ ...thorns, skill: "bad name" }]));
   assert.throws(() => serializePassives([{ ...thorns, id: "Bad" }]));
-  // @ts-expect-error unknown triggers must fail at compile time and in plain JavaScript
+  // @ts-expect-error
   assert.throws(() => definePassives([{ ...thorns, trigger: "hit" }]), /melee_hit/);
 });

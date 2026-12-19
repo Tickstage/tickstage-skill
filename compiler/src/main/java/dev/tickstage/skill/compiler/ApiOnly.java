@@ -10,7 +10,6 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
 
-/** Shared validation before publishing a server catalog or an offline pack. */
 public final class ApiOnly {
     private ApiOnly() {}
 
@@ -42,8 +41,6 @@ public final class ApiOnly {
         history.validateAndRemember(skills.values(), exclusive);
     }
 
-    /** Live objects and owner frames can outlast any number of reloads. Track only their keys,
-     * never old catalogs. A failed validation cannot reserve a key for a later generation. */
     public static final class StateDomains {
         private record Key(String type, String id) {}
         private final Map<Key, Boolean> known = new HashMap<>();

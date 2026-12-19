@@ -5,9 +5,6 @@ import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.UUID;
 
-/** One manual volley, shared by compatible flights. Only IDs survive the query.
- * The first flight keeps the explicit target. Each further rank makes at most one
- * nearest-enemy query, even when the group is much larger than the enemy count. */
 final class TargetOrder {
     private final UUID[] targets;
     private int count, cursor;
@@ -30,7 +27,6 @@ final class TargetOrder {
         return count == 0 ? null : targets[cursor++ % count];
     }
 
-    /** Each guard has its own staggered scan tick, so do not retain a list across ticks. */
     static UUID guard(CombatWorld world, UUID owner, double range, int slot, int limit) {
         int rank = slot % limit;
         if (rank == 0) return world.nearestEnemy(owner, owner, range, Set.of(owner)).orElse(null);

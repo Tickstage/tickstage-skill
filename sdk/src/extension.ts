@@ -26,7 +26,6 @@ export function checkExtension(spec: Extension) {
   const { args = {}, options = {} } = spec;
   checkNames(Object.keys(args), Object.keys(options));
   for (const value of Object.values(args)) {
-    // Unlike a comparison, the original formula is exported without trimming.
     if (typeof value === "string" && value.length > 256) throw new RangeError("Formula exceeds 256 characters");
     operand(value);
   }
@@ -37,7 +36,6 @@ export function checkExtension(spec: Extension) {
   }
 }
 
-/** Run a plugin action on the current recipient. Java validates target scope after expanding fragments. */
 export function extension(spec: Extension) {
   checkExtension(spec);
   return { extension: spec };
@@ -56,7 +54,6 @@ function match(id: string, group: string, expected: readonly string[], actual: o
   }
 }
 
-/** Read a version 1 action snapshot once and return an extension builder that enforces its signatures. */
 export function createExtensionFactory(snapshot: unknown): typeof extension {
   fields(snapshot, ["version", "actions"]);
   if (snapshot.version !== 1 || !Array.isArray(snapshot.actions)) {

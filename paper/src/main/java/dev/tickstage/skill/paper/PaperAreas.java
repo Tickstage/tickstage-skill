@@ -91,7 +91,6 @@ final class PaperAreas implements AreaQuery {
         Aabb box = shape.bounds(origin, direction);
         if (box.min().equals(box.max())) return List.of();
         Vec3 low = box.min(), high = box.max();
-        // Query the loaded entity index only. Expand for Bukkit's strict face overlap.
         var bounds = new BoundingBox(low.x(), low.y(), low.z(), high.x(), high.y(), high.z()).expand(1e-7);
         var filter = friendly ? PaperTargets.PLAYERS : combat.automatic(source);
         var members = friendly ? party.members((Player) source) : null;
@@ -119,7 +118,6 @@ final class PaperAreas implements AreaQuery {
     }
 
     static boolean loadedPath(Vec3 from, Vec3 to, BiPredicate<Integer, Integer> loaded) {
-        // Include the small extension used by voxel traversal at both ends of the ray.
         double pad = 1e-7 * (1 + from.subtract(to).length());
         int x0 = chunk(Math.min(from.x(), to.x()) - pad), x1 = chunk(Math.max(from.x(), to.x()) + pad);
         int z0 = chunk(Math.min(from.z(), to.z()) - pad), z1 = chunk(Math.max(from.z(), to.z()) + pad);

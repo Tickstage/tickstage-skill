@@ -21,7 +21,6 @@ import java.util.UUID;
 import java.util.function.BiPredicate;
 import java.util.function.IntSupplier;
 
-/** Main-thread vanilla input restrictions. Skill casts and forced motion are handled by the engine. */
 final class ControlListener implements Listener, AutoCloseable {
     private final BiPredicate<UUID, Control> controlled;
     private final IntSupplier movementControls;
@@ -37,7 +36,6 @@ final class ControlListener implements Listener, AutoCloseable {
         this.movementControls = movementControls;
     }
 
-    /** Paper can skip constructing EntityMoveEvent when no listeners are registered. */
     void sync(Plugin plugin) {
         if (closed || listening == (movementControls.getAsInt() > 0)) return;
         if (listening) EntityMoveEvent.getHandlerList().unregister(mobMoves);
@@ -70,7 +68,6 @@ final class ControlListener implements Listener, AutoCloseable {
         }
     }
 
-    /** Return null to leave the original destination untouched. Keep falling, jumping and looking. */
     Location restrict(UUID actor, Location from, Location to) {
         if (closed || to == null || (from.getX() == to.getX() && from.getZ() == to.getZ())) return null;
         if (!controlled.test(actor, Control.ROOT) && !controlled.test(actor, Control.STUN)) return null;

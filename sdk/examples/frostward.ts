@@ -1,7 +1,6 @@
 import { damage, endZone, fx, heal, status, zone, type Skill } from "../src/index.ts";
 import { writePack } from "./write-pack.ts";
 
-// 铁剑右键开阵，潜行右键引爆，换手键格挡。受伤触发霜愈需 tickstage.skill.passive.frostward:resolve。
 const circle = "frostward:circle";
 const bind = "frostward:bind";
 const shield = "frostward:shield";

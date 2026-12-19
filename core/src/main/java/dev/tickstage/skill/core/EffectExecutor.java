@@ -20,7 +20,6 @@ import java.util.function.BooleanSupplier;
 import java.util.function.LongSupplier;
 import java.util.function.Predicate;
 
-/** Executes immediate effects. Owns neither cast scheduling nor the lifetime of a released zone or flight. */
 final class EffectExecutor {
     record Power(int level, double scale, dev.tickstage.skill.core.variable.Variables variables, long castId) {
         Power(int level, double scale, dev.tickstage.skill.core.variable.Variables vars) { this(level, scale, vars, 0); }
@@ -29,7 +28,6 @@ final class EffectExecutor {
         static final Power BASE = new Power(1, 1);
     }
 
-    /** Only effects still belonging to an active cast have this additional lifetime check. */
     interface Source {
         boolean running();
         boolean permitsHealing();
@@ -66,7 +64,7 @@ final class EffectExecutor {
             try { world.stopPreparationFx(key); }
             catch (RuntimeException failure) {
                 try { world.onError(origin.owner, origin.skill, failure); }
-                catch (RuntimeException ignored) { /* Finish the remaining effects. */ }
+                catch (RuntimeException ignored) {  }
             }
         }
         return stopping.size();
@@ -123,7 +121,6 @@ final class EffectExecutor {
         return new Batch(caster, origin, target, id, source, power, selection, point);
     }
 
-    /** One recipient and one release snapshot, also shared by nested conditions and post-damage actions. */
     final class Batch implements BooleanSupplier {
         private final UUID caster, origin, target;
         private final String id;
@@ -150,7 +147,6 @@ final class EffectExecutor {
             return dispatch.current(caster, origin, target) && (source == null || source.running());
         }
 
-        /** Called after damage resolution, just before its single commit. */
         @Override public boolean getAsBoolean() { return current(); }
 
         private boolean permitted() {
@@ -165,8 +161,6 @@ final class EffectExecutor {
             }
         }
 
-        /** A killing blow still counts for a surviving object. Never evaluate live actor reads
-         * or choose either side of an unresolvable condition after the recipient is gone. */
         void runObjectReaction(List<Action> actions) {
             if (dispatch.current(target) && world.active(target)) {
                 run(actions);
@@ -231,7 +225,6 @@ final class EffectExecutor {
             if (amount <= 0 || !current() || !world.active(caster) || !world.active(target) || !current()) return;
             var result = damage.apply(new DamageRequest(caster, target, id, amount, hit.type(), power.castId, 0), this);
             if (result.outcome() != DamageResult.Outcome.APPLIED || result.healthLost() <= 0) return;
-            // A killing blow still heals a surviving source. Victim follow-ups require a live recipient.
             if (!dispatch.current(caster) || !world.active(caster) || source != null && !source.running()) return;
             if (hit.lifeSteal() > 0) world.heal(caster, caster, result.healthLost() * hit.lifeSteal());
             if (!hit.onDamage().isEmpty()) run(hit.onDamage());
@@ -283,7 +276,6 @@ final class EffectExecutor {
             try {
                 world.onError(caster, id, failure);
             } catch (RuntimeException ignored) {
-                // A broken diagnostic callback must not stop combat.
             }
         }
     }

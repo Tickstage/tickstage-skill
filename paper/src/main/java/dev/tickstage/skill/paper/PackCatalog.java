@@ -26,7 +26,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 
-/** Immutable published generation. Only the selected pack is read on a targeted reload. */
 final class PackCatalog {
     private record Unit(SkillCatalog catalog, Map<String, ResourceDefinition> resources,
                         Map<String, ObjectStyle> styles, Set<String> namespaces) {}
@@ -53,14 +52,12 @@ final class PackCatalog {
                     throw new IllegalArgumentException("Duplicate namespace " + ns + " in root and " + id);
             combined.add(unit, id);
         });
-        // A missing optional visual may degrade. Never bind it to another pack's short FXP ID.
         checkAttachments(loose, combined.effects, "root");
         units.forEach((id, unit) -> checkAttachments(unit, combined.effects, id));
         resources = Map.copyOf(combined.resources);
         styles = Map.copyOf(combined.styles);
         catalog = new SkillCatalog(Collections.unmodifiableMap(combined.skills), new InputBindings(combined.bindings),
                 Map.copyOf(combined.effects), Map.copyOf(combined.combos), List.copyOf(combined.passives.values()));
-        // StateDomains remembers keys. Run it once, only after every other validation succeeded.
         ApiOnly.validate(loader.apiOnly(), catalog.skills(), catalog.combos().values(),
                 catalog.passives(), catalog.bindings().values(), loader.history());
     }
@@ -111,8 +108,6 @@ final class PackCatalog {
             if (key.equals(id)) next.put(key, read(loader, manifest, next));
             else {
                 var unit = units.get(key);
-                // Only resources can cross pack boundaries. Recheck costs and referenced balances
-                // against new definitions, without observing uncommitted edits to the dependent.
                 if (manifest.depends().contains(id)) {
                     var visible = available(loader, manifest, unit.resources, next);
                     var rules = new SkillValidation(visible, a -> true, t -> true, fx -> true);

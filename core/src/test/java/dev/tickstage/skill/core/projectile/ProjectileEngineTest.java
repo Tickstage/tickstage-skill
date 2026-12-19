@@ -346,7 +346,6 @@ class ProjectileEngineTest {
         engine.tick();
     }
 
-    // Inspect the retained buffer deterministically instead of relying on GC timing.
     private static Object[] snapshot(ProjectileEngine engine) throws ReflectiveOperationException {
         var field = ProjectileEngine.class.getDeclaredField("snapshot");
         field.setAccessible(true);

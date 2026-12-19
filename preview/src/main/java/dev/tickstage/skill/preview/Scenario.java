@@ -28,7 +28,6 @@ import java.util.UUID;
 
 import static dev.tickstage.skill.preview.ScenarioInput.*;
 
-/** Runs a bounded, ordered input script against the normal pack compiler and combat engine. */
 final class Scenario {
     private static final int MAX_OBJECTS = 512;
     private static final int MAX_EVENTS = 16_384;
@@ -47,7 +46,6 @@ final class Scenario {
     private final List<String> errors = new ArrayList<>();
     private final Map<String, UUID> ids = new HashMap<>();
     private final Map<UUID, String> names = new HashMap<>();
-    // Normalize process-wide handles to scenario-local IDs for deterministic replay files.
     private final Map<Long, Integer> casts = new HashMap<>();
     private final Map<UUID, Integer> hits = new HashMap<>();
     private int tick, hitIndex, objectIndex, obstacles;
@@ -156,7 +154,6 @@ final class Scenario {
         return new Report("tickstage.scenario.v1", !failed && errors.isEmpty(), tick, checks, events, errors);
     }
 
-    // One sample per live object per tick. Drop previous positions immediately on termination.
     private void sampleMotion() {
         if (sim.engine().activeObjects() == 0) { last.clear(); return; }
         var next = new HashMap<Long, Vec3>();
@@ -171,7 +168,6 @@ final class Scenario {
     private boolean advance(int at) {
         if (at == tick) return true;
         while (tick < at) {
-            // All actions at this tick have finished. Capture before the next tick mutates positions.
             if (movie != null) movie.record(tick, sim);
             sampleMotion();
             sim.advance(1);
@@ -319,7 +315,6 @@ final class Scenario {
     private void verifyGeometry(JsonObject spec, UUID owner, String group, int count) {
         var poses = sim.engine().movingObjects(MAX_OBJECTS).stream()
                 .filter(p -> p.owner().equals(owner) && p.group().equals(group)).toList();
-        // A partial set would silently ignore logical objects without a motion component.
         boolean complete = poses.size() == count;
         if (spec.has("minSpacing")) {
             double minimum = number(spec.get("minSpacing"), "minSpacing", 0, 1e9);
@@ -364,7 +359,6 @@ final class Scenario {
             if (delta.length() == 0 || pose.forward().length() == 0) return Double.NaN;
             var a = pose.forward().normalize();
             var b = delta.normalize();
-            // The half-angle formula stays accurate for both parallel and opposite headings.
             worst = Math.max(worst, 2 * Math.toDegrees(Math.atan2(a.subtract(b).length(), a.add(b).length())));
         }
         return worst;
@@ -390,7 +384,6 @@ final class Scenario {
         return e;
     }
 
-    // Both streams retain engine order. At equal ticks, list object transitions before damage.
     private void collect() {
         var objects = sim.objectEvents();
         var damage = sim.hits();

@@ -9,11 +9,9 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.Set;
 
-/** One motion per moving actor. A valid replacement starts on the next host tick. */
 public final class MotionEngine implements AutoCloseable {
     private final MotionWorld world;
     private final Map<UUID, Track> tracks = new LinkedHashMap<>();
-    // tracks already indexes the mover. A free dash has no other participant.
     private final Map<UUID, Track> byCounterpart = new HashMap<>();
     private boolean ticking;
     private boolean starting;
@@ -24,12 +22,10 @@ public final class MotionEngine implements AutoCloseable {
 
     public int size() { return tracks.size(); }
 
-    /** Check the current world and heading without reserving or replacing a motion. */
     public boolean canDash(UUID actor, Vec3 direction) {
         return MotionPlan.dashHeading(direction) != null && dashWorld(actor) != null;
     }
 
-    /** An untargeted dash follows the horizontal launch heading for its entire distance. */
     public boolean startDash(UUID actor, Vec3 direction, MotionSpec spec) {
         return startDash(actor, direction, spec, null);
     }
@@ -104,7 +100,6 @@ public final class MotionEngine implements AutoCloseable {
     }
 
     private void finish(Track track) {
-        // A teleport callback may already have replaced or removed this track.
         if (tracks.remove(track.mover, track)) unindex(track);
     }
 
@@ -138,7 +133,6 @@ public final class MotionEngine implements AutoCloseable {
         if (closed || starting || ticking || tracks.isEmpty()) return;
         ticking = true;
         try {
-            // A teleport callback can cancel, replace or close tracks, including the current one.
             for (var track : tracks.values().toArray(Track[]::new)) {
                 if (tracks.get(track.mover) != track) continue;
                 try {
@@ -173,7 +167,6 @@ public final class MotionEngine implements AutoCloseable {
         try {
             world.onMotionError(caster, error);
         } catch (RuntimeException ignored) {
-            // Diagnostics must not cancel unrelated actors.
         }
     }
 

@@ -17,9 +17,7 @@ export interface ObjectGroupSpec<V extends Verbs> {
 }
 
 export type GroupSkill = Omit<Skill, "release" | "target"> & {
-  /** Only writes may precede the control action. */
   before?: readonly ({ set: VariableWrite } | { add: VariableWrite })[];
-  /** FXP timeline begins at release. The last offset delays subsequent actions. */
   studio?: readonly StudioCue[];
   after?: readonly Exclude<Action, { spawn: unknown } | { command: unknown }>[];
 };
@@ -28,7 +26,6 @@ export const defaultMotion: Readonly<ObjectMotion> = Object.freeze({
   radius: 2, height: 1, spin: 5, speed: 0.8, range: 24, collision: 0.2, damage: 3, stagger: 2,
 });
 
-/** Build ordinary skills with a common namespace, one control operation and inferred targeting. */
 export function objectGroup<const V extends Verbs>(spec: ObjectGroupSpec<V>) {
   mapping(spec, ["id", "count", "lifetime", "initial", "verbs", "motion", "onDamage", "maxTargets", "retarget"]);
   mapping(spec.verbs);

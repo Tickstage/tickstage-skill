@@ -8,7 +8,6 @@ import java.util.Map;
 import java.util.Set;
 import studio.fx.player.format.Playback;
 
-/** Server registries are read only while capturing the version-specific capabilities. */
 public final class PlaybackLibrary {
     private final EffectRegistry.Settings settings;
     private final EffectRegistry.ServerCheck check;
@@ -37,7 +36,6 @@ public final class PlaybackLibrary {
         };
     }
 
-    /** No Bukkit registry access during reload. Reject the whole replacement on any error. */
     public Map<String, Playback> load(Path directory) {
         var library = EffectRegistry.load(directory, settings, check, p -> BukkitBackend.expectedDataType(p.kind()));
         if (!library.problems().isEmpty()) {

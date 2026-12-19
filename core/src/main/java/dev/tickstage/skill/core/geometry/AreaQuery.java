@@ -12,31 +12,24 @@ import java.util.UUID;
 import java.util.function.BiPredicate;
 
 public interface AreaQuery {
-    /** Direction is caster to aim, even if the volume and line of sight start at aim. */
     List<UUID> enemies(UUID caster, UUID center, UUID aim, AreaShape shape, int limit, boolean sight);
 
-    /** Use the same sampled pose for the volume and its sight rays. No entity is required at the aim point. */
     default List<UUID> aimed(UUID caster, Aim aim, AreaShape shape, int limit, boolean sight, AreaTarget target) {
         throw new UnsupportedOperationException("Missing directed area queries");
     }
 
-    /** Fixed point anchors have no actor at their center and use direction-independent shapes. */
     default List<UUID> atPoint(UUID caster, GroundPoint point, AreaShape shape, int limit, boolean sight, AreaTarget target) {
         throw new UnsupportedOperationException("Missing ground area queries");
     }
 
-    /** Existing hosts have no implicit allies. A host supporting parties must also implement allied(). */
     default List<UUID> allies(UUID caster, UUID center, UUID aim, AreaShape shape, int limit, boolean sight,
                               boolean includeSelf) {
         return List.of();
     }
 
-    /** True for a currently eligible ally, including the caster if eligible. */
     default boolean allied(UUID caster, UUID target) { return false; }
 
-    /** Retain only the nearest eligible actors. Avoid tracing rays for candidates that cannot win. */
     final class Nearest {
-        // Limit transient storage even when a world query spans thousands of entities.
         private static final int VISIBILITY_BATCH = 256;
         private record Candidate(UUID id, Vec3 point, double distanceSquared) {}
         private static final Comparator<Candidate> ORDER = Comparator
@@ -84,8 +77,6 @@ public interface AreaQuery {
             selected.add(candidate.id());
         }
 
-        // Process the nearest candidates first. Once the next one cannot enter the visible
-        // top K, none of the remaining candidates in this batch needs a block ray trace.
         private void checkVisibility() {
             while (!pending.isEmpty()) {
                 var candidate = pending.remove();

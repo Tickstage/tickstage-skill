@@ -11,7 +11,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
 
-/** Immutable configuration. Bad visual entries never invalidate the underlying skill catalog. */
 record ObjectStyle(String item, String model, Vec3 offset, Float tipOffset, float scale, Facing facing, Vec3 rotation,
                    String fxp, Map<Cue, Signal> signals, Map<String, Phase> phases) {
     record Phase(ObjectStyle appearance, String trail, int interval, Signal enter) {}
@@ -65,7 +64,6 @@ record ObjectStyle(String item, String model, Vec3 offset, Float tipOffset, floa
                         || fields.keySet().stream().anyMatch(k -> !(k instanceof String) || !FIELDS.contains(k)))
                     throw new IllegalArgumentException("phase");
                 var merged = new HashMap<Object, Object>(row);
-                // Switching the material also switches back to its vanilla model unless specified.
                 if (fields.containsKey("item")) merged.remove("item-model");
                 merged.putAll(fields);
                 Object rawInterval = fields.containsKey("interval") ? fields.get("interval") : 1;

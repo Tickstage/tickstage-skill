@@ -3,10 +3,6 @@ package dev.tickstage.skill.core.geometry;
 import dev.tickstage.skill.core.projectile.Aabb;
 import dev.tickstage.skill.core.projectile.Vec3;
 
-/**
- * Closed volumes in blocks. A missing or zero direction selects nothing when an axis is
- * required. Bounds are conservative and may include points outside the volume.
- */
 public sealed interface AreaShape {
     boolean contains(Vec3 origin, Vec3 direction, Vec3 point);
     Aabb bounds(Vec3 origin, Vec3 direction);
@@ -25,7 +21,6 @@ public sealed interface AreaShape {
         }
     }
 
-    /** Vertical cylinder centered on the origin, with full height along Y. */
     record Cylinder(double radius, double height) implements AreaShape {
         public Cylinder {
             dimension(radius);
@@ -43,7 +38,6 @@ public sealed interface AreaShape {
         }
     }
 
-    /** A slice of a vertical cylinder, using the full opening angle in the XZ plane. */
     record Sector(double radius, double height, double angleDegrees) implements AreaShape {
         public Sector {
             dimension(radius);
@@ -74,7 +68,6 @@ public sealed interface AreaShape {
         }
     }
 
-    /** Axis-aligned box with full dimensions along X, Y and Z. */
     record Box(double width, double height, double depth) implements AreaShape {
         public Box {
             dimension(width);
@@ -94,7 +87,6 @@ public sealed interface AreaShape {
         }
     }
 
-    /** Apex at the origin, flat base of the given radius at the end of the axis. */
     record Cone(double length, double radius) implements AreaShape {
         public Cone {
             dimension(length);
@@ -119,7 +111,6 @@ public sealed interface AreaShape {
         }
     }
 
-    /** A segment from the origin to the second cap center, swept by a sphere. */
     record Capsule(double length, double radius) implements AreaShape {
         public Capsule {
             dimension(length);
@@ -158,7 +149,6 @@ public sealed interface AreaShape {
         return new Aabb(center.subtract(extent), center.add(extent));
     }
 
-    // Axis normalization and projection can round an exact cap contact slightly outwards.
     private static double axialTolerance(double length, double radius) {
         return 4 * Math.ulp(Math.max(length, radius));
     }

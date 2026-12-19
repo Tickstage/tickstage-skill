@@ -1,6 +1,5 @@
 package dev.tickstage.skill.core.projectile;
 
-/** Speed in blocks/second. Zero turn means straight flight. Pierce counts additional targets. */
 public record ProjectileSpec(double speed, double range, int lifetimeTicks, double turnDegreesPerTick,
                              double radius, int pierce) {
     public ProjectileSpec {

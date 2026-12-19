@@ -31,7 +31,7 @@ class VariableAdmissionTest {
         assertEquals(VARIABLE_ERROR, engine.cast(actor, null, skill));
         assertEquals(0, engine.activeObjects());
         assertEquals(0, engine.activeCasts());
-        assertEquals(1, engine.releases()); // Only the initial setup skill ran.
+        assertEquals(1, engine.releases());
         assertEquals(0, engine.cooldownRemaining(actor, skill.id()));
         assertEquals(0, engine.recoveryRemaining(actor));
         assertEquals(20, engine.balance(actor, "mana"));

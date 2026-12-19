@@ -13,7 +13,6 @@ import java.util.Map;
 
 import static dev.tickstage.skill.compiler.SkillCompiler.identifier;
 
-/** Preserve declaration order when several passives share a trigger. */
 public final class PassiveCompiler {
     public List<Passive> compile(String source, String yaml, Map<String, Skill> skills) {
         var root = YamlValue.parse(source, yaml);

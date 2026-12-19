@@ -129,8 +129,8 @@ test("Emberblade generates a standalone loop and never overwrites existing outpu
 });
 
 function invalidTypes() {
-  // @ts-expect-error at least the skills collection must be supplied
+  // @ts-expect-error
   compilePack({ statuses: [mark] });
-  // @ts-expect-error result is read-only
+  // @ts-expect-error
   compilePack({ skills: [skill] })["skills/strike.yml"] = "replace";
 }

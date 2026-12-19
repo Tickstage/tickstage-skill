@@ -81,7 +81,6 @@ export function damage(amount: Formula, options?: string | DamageOptions): Immed
   return { damage: { amount, ...options } };
 }
 
-/** Defaults to the caster. Use "target" for the selected ally or each recipient of an area or zone. */
 export function heal(amount: Formula, target?: Target): Immediate {
   return { heal: target === undefined ? amount : { amount, target } };
 }
@@ -122,7 +121,6 @@ function motion(spec: Motion): Motion {
   return spec;
 }
 
-/** In an aim skill, dash along the horizontal projection of the caster's view. */
 export function dash(spec: Motion) {
   return { dash: motion(spec) };
 }
@@ -144,7 +142,6 @@ function checkProjectile({ yaw, pitch }: Projectile) {
   }
 }
 
-// Literal actions can bypass the builder. Java checks targeting after expanding fragments.
 function checkActions(actions: readonly Action[], scope: Scope, release = false) {
   let canControl = true;
   const nested = (children: readonly Action[]) => checkActions(children, scope);
@@ -238,10 +235,6 @@ export function zone(spec: Zone) {
   return { zone: spec };
 }
 
-/**
- * End the caster's keyed zone silently, or resample targets and run only its onExpire effects.
- * As the first release action, a missing zone prevents payment and cooldown.
- */
 export function endZone(key: string, expire = false) {
   identifier(key);
   if (typeof expire !== "boolean") throw new TypeError("Expected boolean expire");
@@ -264,12 +257,10 @@ export function timeline(...cues: Cue[]) {
   return { timeline: cues };
 }
 
-/** Flatten reusable action groups without changing their order or mutating the inputs. */
 export function sequence(...groups: (Action | readonly Action[])[]): Action[] {
   return groups.flat();
 }
 
-/** JSON is a YAML subset. The Java compiler remains the authority for game rules and references. */
 export function serialize(definition: Skill | Combo): string {
   return encode("steps" in definition ? defineCombo(definition) : defineSkill(definition));
 }
@@ -305,20 +296,17 @@ function encode(document: object): string {
   return json;
 }
 
-/** Produce immutable, portable relative paths and YAML-compatible file contents without I/O. */
 export function compilePack(pack: SkillPack): Readonly<Record<string, string>> {
   if (!Array.isArray(pack.skills) || !pack.skills.length) throw new RangeError("Expected at least one skill");
   return packFiles(pack);
 }
 
-// Named packs may contain only shared resources or templates.
 function packFiles(pack: SkillPack): Readonly<Record<string, string>> {
   const files: Record<string, string> = {};
   function add<T extends { id: string }>(directory: string, entries: readonly T[], render: (entry: T) => string) {
     for (const entry of entries) {
       const id = entry.id;
       identifier(id);
-      // '~' is not legal in an id. Prefix Windows device stems, including names like con.foo.
       const stem = id.replace(":", "~");
       const prefix = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/.test(stem) ? "~" : "";
       const path = directory + "/" + prefix + stem + ".yml";
@@ -341,7 +329,6 @@ function packFiles(pack: SkillPack): Readonly<Record<string, string>> {
   return Object.freeze(files);
 }
 
-/** Export a complete, portable TickstageSkill root without writing to disk. */
 export function compilePacks(packs: readonly NamedSkillPack[]): Readonly<Record<string, string>> {
   const files: Record<string, string> = {};
   for (const pack of orderPacks(packs)) {

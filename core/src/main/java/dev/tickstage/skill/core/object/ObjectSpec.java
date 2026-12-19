@@ -9,7 +9,6 @@ import dev.tickstage.skill.core.Action;
 import java.util.Set;
 import dev.tickstage.skill.core.object.movement.MotionSpec;
 
-/** Immutable program retained by each instance even when its originating skill is reloaded. */
 public record ObjectSpec(String group, int lifetimeTicks, String initial, Map<String, String> verbs, MotionSpec motion,
                          List<Action> onDamage, int maxTargets, boolean retarget) {
     public ObjectSpec(String group, int lifetimeTicks, String initial, Map<String, String> verbs, MotionSpec motion,

@@ -21,7 +21,6 @@ class MythicLibStatsTest {
     private static final UUID ACTOR = UUID.randomUUID();
     @TempDir static Path classes;
 
-    // Match the public descriptors from MythicLib 1.7.1 without a runtime dependency on a plugin jar.
     @BeforeAll static void compileFixture() throws IOException {
         var plugin = Files.writeString(classes.resolve("MythicLib.java"), """
                 package io.lumine.mythic.lib;

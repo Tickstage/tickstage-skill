@@ -22,7 +22,6 @@ public record Vec3(double x, double y, double z) {
         return new Vec3(y * v.z - z * v.y, z * v.x - x * v.z, x * v.y - y * v.x);
     }
 
-    // Called on a unit direction. The cross product fixes the plane of the turn.
     Vec3 turnTowards(Vec3 offset, double degrees) {
         if (offset.length() == 0) return this;
         Vec3 goal = offset.normalize();
@@ -30,7 +29,6 @@ public record Vec3(double x, double y, double z) {
         double limit = Math.toRadians(degrees);
         if (Math.atan2(normal.length(), dot(goal)) <= limit) return goal;
         if (normal.length() == 0) {
-            // Exactly opposite headings have no unique turn plane.
             normal = cross(Math.abs(y) < 0.9 ? new Vec3(0, 1, 0) : new Vec3(1, 0, 0));
         }
         Vec3 tangent = normal.normalize().cross(this);

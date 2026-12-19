@@ -1,8 +1,1 @@
-# 默认关闭。删除 [] 并取消示例注释，通过 /tskill reload 启用。
-# 玩家需要 tickstage.skill.use 和 tickstage.skill.passive.<规则ID>，如 tickstage.skill.passive.ember_edge。
-# melee_hit 为玩家近战命中敌怪，damaged 为敌怪近战命中玩家。排除技能伤害、横扫、远程和 PvP。
-# 下一次引擎推进时按顺序尝试，同一玩家同一规则每批只取首次。双方须存活且同世界。
-# 共用主动技能的冷却、资源和施法限制。不能触发蓄力、单体队友或准星方向技能。未成功的触发不会重试。
-# - {id: ember_edge, trigger: melee_hit, skill: ember_mark}
-# - {id: storm_guard, trigger: damaged, skill: storm_field}
 []

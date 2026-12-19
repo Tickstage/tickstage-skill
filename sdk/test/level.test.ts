@@ -12,7 +12,7 @@ test("skill level is optional and both definition and serialization enforce its 
     assert.throws(() => defineSkill({ ...skill, maxLevel }), /maxLevel/);
     assert.throws(() => serialize({ ...skill, maxLevel }), /maxLevel/);
   }
-  // @ts-expect-error maximum levels must be numeric, including for plain JavaScript callers
+  // @ts-expect-error
   assert.throws(() => defineSkill({ ...skill, maxLevel: "3" }), /maxLevel/);
 });
 

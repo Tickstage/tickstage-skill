@@ -47,8 +47,8 @@ test("definitions and references validate identifiers, lengths and serialization
 });
 
 function invalidTypes() {
-  // @ts-expect-error a shared fragment declares effects instead of a skill release
+  // @ts-expect-error
   defineFragment({ id: "burst", release: [damage(1)] });
-  // @ts-expect-error a reference requires a fragment id
+  // @ts-expect-error
   use(1);
 }

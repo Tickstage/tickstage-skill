@@ -23,7 +23,6 @@ for(const edit of [p=>p[0].tick=1,p=>p[1].tick=0,p=>p[1].local[2]=13,p=>p[1].eas
 if(process.argv[2])writeFileSync(process.argv[2],JSON.stringify(sampleSkill,null,2),{flag:'wx'});
 console.log("EDITOR_VERIFY PASS");
 
-// Exercise event handlers offline. This intentionally checks data flow, not browser rendering.
 const noop=()=>{};
 const ctx=new Proxy({createRadialGradient:()=>({addColorStop:noop})},{get:(obj,k)=>obj[k]??noop});
 function element(){

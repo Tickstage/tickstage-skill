@@ -18,7 +18,7 @@ test("spread shot emits three independent projectiles along the caster's aim", (
       onHit: [{ damage: { amount: "3 + caster.attack * 0.5", type: "physical" } }],
     },
   })));
-  // @ts-expect-error aim is a scalar selector
+  // @ts-expect-error
   assert.throws(() => defineSkill({ ...spreadShot, target: { type: "aim" } }), /skill target/);
 });
 
@@ -64,8 +64,8 @@ test("offset validation also checks literal actions in groups and fragments", ()
   for (const invalid of [NaN, Infinity, -Infinity, 90.01, -90.01]) {
     assert.throws(() => projectile({ ...shot, pitch: invalid }), /pitch/);
   }
-  // @ts-expect-error angular offsets must be numbers
+  // @ts-expect-error
   assert.throws(() => projectile({ ...shot, pitch: "15" }), /pitch/);
-  // @ts-expect-error null is not an omitted offset
+  // @ts-expect-error
   assert.throws(() => projectile({ ...shot, yaw: null }), /yaw/);
 });

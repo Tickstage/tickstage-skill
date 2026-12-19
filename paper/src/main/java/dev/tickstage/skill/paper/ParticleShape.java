@@ -3,7 +3,6 @@ package dev.tickstage.skill.paper;
 import dev.tickstage.skill.core.projectile.Vec3;
 import java.util.Locale;
 
-/** One-shot, data-free particle shapes. No engine clock, actors or combat state are mutated. */
 public enum ParticleShape {
     VORTEX(0xad52ff, 0xff92dd), SOLAR(0xff520d, 0xffe384),
     AEGIS(0x32e6ff, 0xb5fff8), BLOOM(0x3dff8c, 0xffed9a),

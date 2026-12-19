@@ -12,7 +12,6 @@ export const emberblade = {
   resources: { [heat]: { name: "热量", max: 100, initial: 20, regenPerSecond: 0 } },
   statuses: [
     { id: brand, duration: "6s", maxStacks: 3, refresh: "reset" },
-    // 护身时反射技能投射物，并增强后续横斩。普通箭矢仍按原版处理。
     { id: mantle, duration: "2s", controls: ["reflect_projectiles"], modifiers: [{ attribute: "attack", add: 2 }] },
   ],
   fragments: [
@@ -25,7 +24,6 @@ export const emberblade = {
     },
     {
       id: burst,
-      // 先按本人留下的印记算伤害。实际造成伤害后才吸血并清除自己的印记。
       effects: [
         fx("lightning_arc"),
         damage("4 + 3 * " + stacks(brand), { type: "magic", lifeSteal: 0.2, onDamage: [removeStatus(brand)] }),
@@ -43,7 +41,6 @@ export const emberblade = {
     },
     {
       id: "emberblade:cleave", name: "回锋", target: "self", cooldown: "12t", recovery: { duration: "8t" },
-      // 对近身敌怪横斩，每个受伤后仍存活的敌人各提供一次叠印与回热。
       release: [area({
         at: "caster", shape: "cylinder", radius: 4, height: 4, limit: 4,
         effects: [damage("2 + caster.attack * 0.5", { onDamage: [use(stoke)] })],
@@ -74,9 +71,7 @@ export const emberblade = {
   bindings: [
     { material: "IRON_SWORD", trigger: "right_click", combo: "emberblade:assault", cancel: true, buffer: "4t" },
     { material: "IRON_SWORD", trigger: "sneak_right_click", skill: "emberblade:rupture", cancel: true, buffer: "3t" },
-    // 铁剑按换手键护身。若技能未受理，仍会正常换手。
     { material: "IRON_SWORD", trigger: "swap_hand", skill: "emberblade:guard", cancel: true },
-    // 烈焰棒右键蓄力，6 刻后左键挥空释放，24 刻自动释放。潜行右键取消且不扣热量。
     { material: "BLAZE_ROD", trigger: "right_click", skill: "emberblade:flare", cancel: true },
     { material: "BLAZE_ROD", trigger: "left_click", action: "release", cancel: true },
     { material: "BLAZE_ROD", trigger: "sneak_right_click", action: "interrupt", cancel: true },

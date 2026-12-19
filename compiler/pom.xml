@@ -7,7 +7,6 @@
   </parent>
   <artifactId>skill-compiler</artifactId>
   <dependencies>
-    <!-- The standalone checker embeds the format reader. The compiler library has no runtime dependency on it. -->
     <dependency>
       <groupId>dev.tickstage.skill</groupId>
       <artifactId>skill-fx-format</artifactId>

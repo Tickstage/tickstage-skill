@@ -4,11 +4,9 @@ import java.util.LinkedHashMap;
 import java.util.Objects;
 import java.util.UUID;
 
-/** Single-threaded. The host drains once per tick, before collecting that tick's new events. */
 public final class PassiveQueue {
     @FunctionalInterface
     public interface Handler {
-        /** The counterpart can be absent. The host resolves the skill and chooses its target. */
         void cast(UUID actor, UUID other, Passive passive);
     }
 
@@ -27,10 +25,8 @@ public final class PassiveQueue {
 
     public int size() { return pending.size(); }
 
-    /** Lifetime count of rejected offers and failed handler calls. Explicit cleanup is excluded. */
     public long dropped() { return dropped; }
 
-    /** First event wins for each actor and passive ID until the next drain. */
     public boolean offer(UUID actor, UUID other, Passive passive) {
         Objects.requireNonNull(actor);
         Objects.requireNonNull(passive);
@@ -42,7 +38,6 @@ public final class PassiveQueue {
         return true;
     }
 
-    /** Remove each item before dispatch so callbacks may forget either endpoint or clear the rest. */
     public void drain(Handler handler) {
         if (draining || pending.isEmpty()) return;
         Objects.requireNonNull(handler);
@@ -54,7 +49,6 @@ public final class PassiveQueue {
                 try {
                     handler.cast(entry.getKey().actor, intent.other, intent.passive);
                 } catch (RuntimeException error) {
-                    // The cast may already have taken effect. Never retry it.
                     dropped++;
                 }
             }

@@ -34,7 +34,6 @@ javac --release 21 -encoding UTF-8 -proc:none -cp "$cp:$stage/classes" -d "$stag
 java -ea -cp "$cp:$stage/classes:$stage/tests" dev.tickstage.example.AccountsTest
 jar --create --file "$plugins/TickstageBridgeExample.jar" -C "$stage/classes" . -C . plugin.yml
 jar --create --no-manifest --file "$stage/TickstageBridgeExample.zip" -C "$stage/server" .
-# Only publish into a generated build directory. Never replace a running server or its world.
 if [ -d target/server ]; then
   if [ -f target/server/server.properties ] || [ -f target/server/eula.txt ] || [ -d target/server/world ]; then
     echo 'Refusing to replace a Paper server at target/server' >&2
