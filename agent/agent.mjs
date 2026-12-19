@@ -4,6 +4,7 @@ import {cpSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFil
 import {dirname, join, resolve} from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {spawnSync} from 'node:child_process';
+import {analyze, diagnose} from './diagnose.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = dirname(here);
@@ -36,19 +37,19 @@ function ensureNew(path) {
   if (existsSync(path)) throw Error('Output already exists: ' + path);
 }
 
-function scenario(pack, file) {
-  phase = 'scenario';
-  const r = run('java',['-jar',jar,'--pack',pack,'--scenario',file]);
+function scenario(pack, file, chase = false) {
+  phase = chase ? 'chase' : 'scenario';
+  const r = run('java',['-jar',jar,'--pack',pack,chase?'--chase':'--scenario',file]);
   let report;
   try { report = JSON.parse(r.stdout); }
   catch { throw Error(r.stderr || r.stdout || 'Missing scenario report'); }
-  return { ...report, phase, ok:r.status === 0 && report.ok === true };
+  return analyze({ ...report, phase, ok:r.status === 0 && report.ok === true });
 }
 
 let importTS;
 async function main() {
   if (!op || op === 'help') return {ok:true,commands:['init NEW_DIR','mechanisms [NAME]',
-    'check PROJECT','build PROJECT NEW_PACK','verify PROJECT NEW_PACK','scenario PACK FILE.json','preview PACK SKILL NEW.html','replay PACK SCENARIO.json NEW.html']};
+    'check PROJECT','build PROJECT NEW_PACK','verify PROJECT NEW_PACK','scenario PACK FILE.json','chase PACK GROUP NEW.json','preview PACK SKILL NEW.html','replay PACK SCENARIO.json NEW.html']};
   if ((op === 'preview' || op === 'replay') && args.length === 3) {
     phase=op;
     const output=resolve(args[2]);
@@ -59,6 +60,19 @@ async function main() {
       throw Error(result.stderr || result.stdout.slice(0,1000) || 'Preview failed');
     writeFileSync(output,result.stdout,{flag:'wx'});
     return {ok:result.status===0,phase,output};
+  }
+  if (op === 'chase' && args.length === 3) {
+    const output=resolve(args[2]);
+    ensureNew(output);
+    const {script,...report}=scenario(resolve(args[0]),args[1],true);
+    if (script) {
+      // Map.of has no stable iteration order across JVMs. Preserve array order and sort mapping keys.
+      const canonical=(_,value)=>value && typeof value==='object' && !Array.isArray(value)
+        ? Object.fromEntries(Object.entries(value).sort(([a],[b])=>a<b?-1:a>b?1:0)) : value;
+      writeFileSync(output,JSON.stringify(script,canonical,2)+'\n',{flag:'wx'});
+      report.output=output;
+    }
+    return report;
   }
   if (op === 'scenario' && args.length === 2) return scenario(...args.map(x=>resolve(x)));
   if (op === 'mechanisms' && args.length <= 1) {
@@ -109,10 +123,7 @@ async function main() {
     const result=run('java',['-jar',checker,'--pack',pack]);
     if (result.status!==0) {
       const lines=(result.stderr || result.stdout).replaceAll(pack+'/','').trim().split('\n');
-      return {ok:false,phase,diagnostics:lines.map(message=>{
-        const m=message.match(/^(.+?\.yml):(\d+):(\d+) (.*)$/);
-        return m ? {file:m[1],line:+m[2],column:+m[3],message:m[4]} : {message};
-      })};
+      return {ok:false,phase,diagnostics:lines.map(diagnose)};
     }
     let report;
     if (op==='verify') {

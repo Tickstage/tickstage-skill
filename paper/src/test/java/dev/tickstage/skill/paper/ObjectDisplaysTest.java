@@ -528,4 +528,97 @@ class ObjectDisplaysTest {
         assertEquals(.62f, transforms.getLast().getTranslation().z, 1e-5);
         d.close();
     }
+
+    private Pose flight(String state, double x) {
+        return new Pose(1, actor, new Vec3(x, 2, 3), "a", new Vec3(1, 0, 0), .62, state);
+    }
+
+    @Test void phaseTransitionsReuseDisplayAndPlaybackEvenWithoutMotion() {
+        var styles = ObjectStyle.load(List.of(Map.of("group", "a", "fxp", "a:attach", "phases", Map.of(
+                "formation", Map.of("item", "GOLDEN_SWORD", "scale", 1.25),
+                "aim", Map.of("item", "GOLDEN_SWORD", "scale", 1.5, "tip-offset", .82,
+                        "enter", Map.of("sound", "minecraft:block.note_block.chime")),
+                "seek", Map.of("item", "DIAMOND_SWORD")))), message -> fail(message));
+        var starts = new ArrayList<UUID>();
+        var stops = new ArrayList<UUID>();
+        var d = new ObjectDisplays(server, Logger.getAnonymousLogger(), 4, true, audience, 48,
+                display -> equipped++, styles, null, new ObjectDisplays.Attachment() {
+                    public UUID start(String key, UUID owner, UUID anchor) { starts.add(anchor); return anchor; }
+                    public boolean active(UUID id) { return true; }
+                    public void stop(UUID id) { stops.add(id); }
+                }, false);
+        d.tick(List.of(flight("orbit", 0)));
+        d.tick(List.of(flight("formation", 0)));
+        d.tick(List.of(flight("aim", 0)));
+        d.tick(List.of(flight("aim", 0)));
+        assertEquals(2, equipped);
+        assertEquals(3, transforms.size());
+        assertEquals(1.5, transforms.getLast().getScale().x);
+        assertEquals(-.82, transforms.getLast().getTranslation().x, 1e-5);
+        assertEquals(0, moves);
+        assertEquals(List.of("minecraft:block.note_block.chime"), heard);
+        d.tick(List.of(flight("seek", 1)));
+        d.tick(List.of(flight("return", 0)));
+        assertEquals(4, equipped);
+        assertEquals(1.05, transforms.getLast().getScale().x, 1e-5);
+        assertEquals(1, spawns);
+        assertEquals(List.of(entityId), starts);
+        assertTrue(stops.isEmpty());
+        d.close();
+        assertEquals(List.of(entityId), stops);
+        assertEquals(1, removals);
+    }
+
+    @Test void trailsUsePriorLoadedPointObeyIntervalAndDropWithoutReplay() {
+        var styles = ObjectStyle.load(List.of(Map.of("group", "a", "phases", Map.of(
+                "seek", Map.of("trail", "a:trail", "interval", 2, "enter", Map.of("particle", "a:start"))))),
+                message -> fail(message));
+        var calls = new ArrayList<String>();
+        var d = new ObjectDisplays(server, Logger.getAnonymousLogger(), 2, true, audience, 48,
+                display -> equipped++, styles, (at, key, range) -> {
+                    assertEquals(48, range);
+                    calls.add(key + "@" + at.getX());
+                    return !key.equals("a:trail"); // budget denied
+                }, null, false);
+        d.tick(List.of(flight("orbit", 0)));
+        tick = 1;
+        d.tick(List.of(flight("seek", 1)));
+        tick = 2;
+        d.tick(List.of(flight("seek", 2)));
+        tick = 3;
+        d.tick(List.of(flight("seek", 2))); // stationary
+        assertEquals(List.of("a:start@1.0", "a:trail@0.0"), calls);
+        assertEquals(1, d.degraded());
+        assertEquals(1, d.size());
+        tick = 5;
+        unloadedChunk = 0;
+        d.tick(List.of(flight("seek", 16)));
+        tick = 7;
+        viewerPresent = false;
+        d.tick(List.of(flight("seek", 17)));
+        assertEquals(0, d.size());
+        tick = 9;
+        viewerPresent = true;
+        d.tick(List.of(flight("seek", 18)));
+        assertEquals(2, calls.size());
+        assertEquals(0, d.failures());
+        d.close();
+    }
+
+    @Test void invalidPhasesAreIsolatedAndMaterialChangesClearInheritedModel() {
+        var warnings = new ArrayList<String>();
+        var style = ObjectStyle.load(List.of(Map.of("group", "a", "scale", .8, "item-model", "a:base",
+                "phases", Map.of("badstate", Map.of(), "orbit", Map.of("interval", 1.2),
+                        "formation", Map.of("scale", -1), "guard", Map.of("facing", "fixed"),
+                        "aim", Map.of("item", "GOLDEN_SWORD"), "seek", Map.of("item-model", "a:arrow"),
+                        "return", Map.of("interval", 41)))), warnings::add).get("a");
+        assertEquals(4, warnings.size());
+        assertEquals(3, style.phases().size());
+        assertEquals("a:base", style.phases().get("guard").appearance().model());
+        var aim = style.phases().get("aim").appearance();
+        assertEquals("GOLDEN_SWORD", aim.item());
+        assertEquals("", aim.model());
+        assertEquals(.8f, aim.scale());
+        assertEquals("a:arrow", style.phases().get("seek").appearance().model());
+    }
 }

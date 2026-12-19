@@ -1,6 +1,7 @@
 package dev.tickstage.skill.core.object;
 
 import dev.tickstage.skill.core.Skill;
+import dev.tickstage.skill.core.variable.Variables;
 
 import java.util.Map;
 import java.util.List;
@@ -27,6 +28,9 @@ public record ObjectSpec(String group, int lifetimeTicks, String initial, Map<St
             if (action instanceof Action.Branch b) {
                 if (depth >= 4) throw new IllegalArgumentException("onDamage exceeds 4 branches in depth");
                 total += budget(b.thenActions(), depth+1) + budget(b.elseActions(), depth+1);
+            } else if (action instanceof Action.Write write) {
+                if (write.key().scope() != Variables.Scope.OBJECT)
+                    throw new IllegalArgumentException("spawn.onDamage writes require var.object.*");
             } else if (!(action instanceof Action.Fx fx && fx.at() != Action.Fx.Anchor.POINT
                     || action instanceof Action.Status || action instanceof Action.RemoveStatus
                     || action instanceof Action.Resource || action instanceof Action.Heal

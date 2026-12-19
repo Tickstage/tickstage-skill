@@ -127,6 +127,7 @@ mkdir "$stage/check-tools"
   cd "$stage/check-tools"
   jar -xf "$out/TickstageSkill-Tools.zip"
   node agent/check.mjs
+  node agent/check-chase.mjs "$stage/check-Swords/plugins/TickstageSkill"
   node agent/agent.mjs scenario "$stage/check-Swords/plugins/TickstageSkill" agent/swords-scenario.json > swords-report.json || { head -c 2000 swords-report.json; exit 1; }
   node sdk/examples/preview.ts replay.html
   test -s replay.html

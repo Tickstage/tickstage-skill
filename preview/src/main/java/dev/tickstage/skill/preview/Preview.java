@@ -20,6 +20,7 @@ import java.util.TreeMap;
 /** A single offline invocation. Stdout contains only the requested artifact. */
 public final class Preview {
     private static final String HELP = """
+            java -jar skill-preview.jar --pack <技能包目录> --chase <对象组>  生成并执行追击场景，报告内含 script。
             java -jar skill-preview.jar --pack <技能包目录> --scenario <场景.json>
             场景按给定顺序执行同刻步骤，默认 JSON，--format html 输出逐刻回放。0 通过，1 验证失败，2 输入错误。
             java -jar skill-preview.jar --pack <技能包目录> (--skill <技能ID> | --combo <连招ID> --press 12,24)
@@ -47,7 +48,7 @@ public final class Preview {
             out.print(HELP);
             return 0;
         }
-        if (java.util.Arrays.asList(args).contains("--scenario")) return Scenario.run(args, out);
+        if (java.util.Arrays.asList(args).contains("--scenario") || java.util.Arrays.asList(args).contains("--chase")) return Scenario.run(args, out);
         var packArgs = new ArrayList<String>();
         var options = new Options();
         try {

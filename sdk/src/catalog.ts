@@ -50,7 +50,7 @@ const area = {
 };
 const writes = { key: field("variable", true), value: amount };
 const control = "只在 release 顶层使用，一个技能最多一个 spawn 或 command，前面只能是 set 或 add。";
-const variable = "只在 release 顶层使用，键为 var.cast.<名称> 或 var.owner.<名称>，每域最多 64 个非零值，绝对值不超过 10 亿。";
+const variable = "release 顶层写 var.cast.<名称> 或 var.owner.<名称>，spawn.onDamage 及其条件分支仅写 var.object.<名称>。每域最多 64 个非零值，绝对值不超过 10 亿。";
 const fragment = { id, args: field("map<formula>") };
 const hit = [{ damage: 4 }];
 const motionDescriptions: Record<keyof typeof motionBounds, string> = {
@@ -87,7 +87,7 @@ export const mechanismCatalog: { version: 1; actions: Record<PrimaryKey<Action>,
       "motion.path[].c1": field("vec3", false, { min: -12, max: 12, description: "到达该帧的三次贝塞尔曲线第一个绝对局部控制点。" }),
       "motion.path[].c2": field("vec3", false, { min: -12, max: 12, description: "与 c1 同时指定的第二个绝对局部控制点。" }),
       onDamage: field("immediate[]", false, { min: 1, max: 8,
-        description: "每个对象首次确认扣血后触发一次。允许 " + impactKeys.join("、") + "。" }),
+        description: "对象每次确认扣血后触发，set/add 仅写 var.object.*。允许 " + impactKeys.join("、") + "。" }),
     }, { spawn: { group: "demo:orbs", count: 4, lifetime: "8s", initial: "orbit",
       verbs: { attack: "seek", recall: "return", arm: "guard" }, motion: defaultMotion } },
     control, "提供 motion 时仅 path、formation、stages、aimTicks、acceleration、turn、tip 可选。省略 motion 时仅切换逻辑状态。",

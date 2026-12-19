@@ -4,6 +4,7 @@ import com.google.gson.Gson;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import dev.tickstage.skill.core.CastResult;
+import dev.tickstage.skill.core.variable.Variables;
 import dev.tickstage.skill.core.object.ObjectEngine.Pose;
 import dev.tickstage.skill.core.object.ObjectSnapshot;
 import dev.tickstage.skill.core.projectile.Vec3;
@@ -32,11 +33,15 @@ final class Scenario {
     private static final int MAX_OBJECTS = 512;
     private static final int MAX_EVENTS = 16_384;
     private static final int MAX_CHECKS = 4096;
-    private static final Set<String> FLAGS = Set.of("--scenario", "--format", "--pack", "--effects", "--pack-sha1", "--config");
+    private static final Set<String> FLAGS = Set.of("--chase", "--scenario", "--format", "--pack", "--effects", "--pack-sha1", "--config");
     private record Check(int tick, String actor, String field, Object expected, Object actual, boolean ok) {}
     private record Report(String schema, boolean ok, int ticks, List<Check> checks, List<JsonObject> events,
                           List<String> errors) {}
 
+    private record Group(UUID actor, String group) {}
+    private final Map<Group, Integer> contacts = new HashMap<>(), damaged = new HashMap<>();
+    private Map<Long, Vec3> last = new HashMap<>();
+    private final Map<Long, Double> traveled = new HashMap<>();
     private final List<Check> checks = new ArrayList<>();
     private final List<JsonObject> events = new ArrayList<>();
     private final List<String> errors = new ArrayList<>();
@@ -61,11 +66,13 @@ final class Scenario {
     static int run(String[] args, PrintStream out) {
         Report report;
         int code;
+        JsonObject generated = null;
         String page = null;
         try {
             var options = new HashSet<String>();
             var packArgs = new ArrayList<String>();
             Path file = null;
+            String group = null;
             boolean html = false;
             for (int i = 0; i < args.length; i += 2) {
                 String flag = args[i];
@@ -73,6 +80,7 @@ final class Scenario {
                         || args[i + 1].isBlank() || args[i + 1].startsWith("--"))
                     throw new IllegalArgumentException("Invalid scenario option " + flag);
                 if (flag.equals("--scenario")) file = Path.of(args[i + 1]);
+                else if (flag.equals("--chase")) group = args[i + 1];
                 else if (flag.equals("--format")) {
                     html = switch (args[i + 1]) {
                         case "html" -> true;
@@ -81,9 +89,9 @@ final class Scenario {
                     };
                 } else { packArgs.add(flag); packArgs.add(args[i + 1]); }
             }
-            if (file == null || !options.contains("--pack"))
-                throw new IllegalArgumentException("Expected --pack and --scenario");
-            var script = read(file);
+            if ((file == null) == (group == null) || !options.contains("--pack") || (group != null && html))
+                throw new IllegalArgumentException("Expected --pack with either --scenario or --chase (JSON only)");
+            var script = file == null ? null : read(file);
             var packs = new ArrayList<OfflinePack>();
             var diagnostics = new ByteArrayOutputStream();
             try (var quiet = new PrintStream(OutputStream.nullOutputStream());
@@ -92,6 +100,7 @@ final class Scenario {
                     throw new IllegalArgumentException(diagnostics.toString(StandardCharsets.UTF_8).strip());
             }
             var pack = packs.getFirst();
+            if (group != null) script = generated = ChaseScenario.generate(pack, group);
             try (var world = new SkillSimulation(pack.resources())) {
                 var movie = html ? new ScenarioMovie() : null;
                 report = new Scenario(pack, world, movie).execute(script);
@@ -103,6 +112,11 @@ final class Scenario {
             report = new Report("tickstage.scenario.v1", false, 0, List.of(), List.of(),
                     List.of(message.substring(0, Math.min(message.length(), 4096))));
             code = 2;
+        }
+        if (generated != null) {
+            var json = new Gson().toJsonTree(report).getAsJsonObject();
+            json.add("script", generated);
+            page = json.toString();
         }
         out.writeBytes((page == null ? new Gson().toJson(report) : page).getBytes(StandardCharsets.UTF_8));
         out.println();
@@ -132,7 +146,26 @@ final class Scenario {
         if (errors.isEmpty()) advance(limit);
         if (checks.isEmpty() && errors.isEmpty()) throw new IllegalArgumentException("Expected at least one cast or assertion");
         if (movie != null) movie.record(tick, sim);
+        sampleMotion();
+        for (var event : events) {
+            if ("object".equals(event.get("type").getAsString()) && "SPAWNED".equals(event.get("kind").getAsString())) {
+                var distance = traveled.get(event.get("id").getAsLong());
+                if (distance != null) event.addProperty("travel", distance);
+            }
+        }
         return new Report("tickstage.scenario.v1", !failed && errors.isEmpty(), tick, checks, events, errors);
+    }
+
+    // One sample per live object per tick. Drop previous positions immediately on termination.
+    private void sampleMotion() {
+        if (sim.engine().activeObjects() == 0) { last.clear(); return; }
+        var next = new HashMap<Long, Vec3>();
+        for (var pose : sim.engine().movingObjects(MAX_OBJECTS)) {
+            var previous = last.get(pose.id());
+            next.put(pose.id(), pose.position());
+            traveled.merge(pose.id(), previous == null ? 0d : pose.position().subtract(previous).length(), Double::sum);
+        }
+        last = next;
     }
 
     private boolean advance(int at) {
@@ -140,6 +173,7 @@ final class Scenario {
         while (tick < at) {
             // All actions at this tick have finished. Capture before the next tick mutates positions.
             if (movie != null) movie.record(tick, sim);
+            sampleMotion();
             sim.advance(1);
             tick++;
             if (!withinBudget()) return false;
@@ -230,7 +264,7 @@ final class Scenario {
 
     private void verify(JsonElement entry) {
         var spec = fields(entry, "assert", "actor", "group", "objects", "state", "hits", "health", "resources",
-                "minSpacing", "aim");
+                "minSpacing", "aim", "contacts", "damaged", "objectValues");
         var actor = actor(spec, "actor");
         int before = checks.size();
         if (spec.has("hits")) check(actor, "hits", integer(spec, "hits", 0, MAX_EVENTS), hits.getOrDefault(actor, 0));
@@ -241,8 +275,16 @@ final class Scenario {
                 check(actor, "resources." + e.getKey(), number(e.getValue(), e.getKey(), 0, 1e9), sim.engine().balance(actor, e.getKey()));
             }
         }
+        boolean counted = spec.has("contacts") || spec.has("damaged");
+        if (counted) {
+            var group = new Group(actor, id(spec, "group"));
+            if (spec.has("contacts")) check(actor, group.group() + ".contacts", integer(spec, "contacts", 0, MAX_EVENTS),
+                    contacts.getOrDefault(group, 0));
+            if (spec.has("damaged")) check(actor, group.group() + ".damaged", integer(spec, "damaged", 0, MAX_EVENTS),
+                    damaged.getOrDefault(group, 0));
+        }
         boolean geometry = spec.has("minSpacing") || spec.has("aim");
-        if (spec.has("objects") || spec.has("state") || geometry) {
+        if (spec.has("objects") || spec.has("state") || spec.has("objectValues") || geometry) {
             String group = id(spec, "group");
             List<ObjectSnapshot> objects = sim.engine().objects(actor, group);
             if (spec.has("objects")) check(actor, group + ".objects", integer(spec, "objects", 0, MAX_OBJECTS), objects.size());
@@ -250,8 +292,27 @@ final class Scenario {
                 var states = objects.stream().map(ObjectSnapshot::state).distinct().sorted().toList();
                 check(actor, group + ".state", id(spec, "state"), states.size() == 1 ? states.getFirst() : states);
             }
+            if (spec.has("objectValues")) {
+                var values = fields(spec.get("objectValues"), "objectValues");
+                if (values.size() < 1 || values.size() > Variables.MAX_KEYS)
+                    throw new IllegalArgumentException("Expected 1.." + Variables.MAX_KEYS + " object values");
+                for (var value : values.entrySet()) {
+                    String name = Variables.Key.parse("var.object." + value.getKey()).name();
+                    double expected = number(value.getValue(), name, -Variables.MAX_VALUE, Variables.MAX_VALUE);
+                    String field = group + ".objectValues." + name;
+                    if (objects.isEmpty()) {
+                        check(actor, field, expected, "empty group", false);
+                        continue;
+                    }
+                    var mismatch = objects.stream().filter(o ->
+                            Math.abs(o.objectValues().getOrDefault(name, 0d) - expected) > 1e-8).findFirst();
+                    var sample = mismatch.orElse(objects.getFirst());
+                    if (mismatch.isPresent()) field += "#" + sample.objectId();
+                    check(actor, field, expected, sample.objectValues().getOrDefault(name, 0d));
+                }
+            }
             if (geometry) verifyGeometry(spec, actor, group, objects.size());
-        } else if (spec.has("group")) throw new IllegalArgumentException("group needs objects, state, minSpacing or aim");
+        } else if (spec.has("group") && !counted) throw new IllegalArgumentException("group needs objects, state, minSpacing, aim, contacts, damaged or objectValues");
         if (before == checks.size()) throw new IllegalArgumentException("Empty assertion");
     }
 
@@ -343,6 +404,18 @@ final class Scenario {
                 e.addProperty("kind", o.kind().name());
                 e.addProperty("group", o.group());
                 e.addProperty("state", o.state());
+                if (o.position() != null) {
+                    var at = new com.google.gson.JsonArray();
+                    at.add(o.position().x());
+                    at.add(o.position().y());
+                    at.add(o.position().z());
+                    e.add("position", at);
+                }
+                switch (o.kind()) {
+                    case HIT -> contacts.merge(new Group(o.owner(), o.group()), 1, Integer::sum);
+                    case DAMAGED -> damaged.merge(new Group(o.owner(), o.group()), 1, Integer::sum);
+                    default -> {}
+                }
                 if (o.verb() != null) e.addProperty("verb", o.verb());
             } else {
                 var hit = damage.get(hitIndex++);

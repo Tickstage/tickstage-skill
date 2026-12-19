@@ -974,3 +974,20 @@ test("Java checks staged formation boundaries and multi-target options on SDK ou
   spawn.motion.stages[0].tick = 11;
   check(false);
 });
+
+test("Java accepts serialized object counters and rejects writes to shared frames in callbacks", async t => {
+  const { objectGroup, objectWhen, objectSet, objectAdd } = await import("../src/index.ts");
+  const key = "var.object.hits";
+  const group = objectGroup({ id: "probe:counter", verbs: { fire: "seek" },
+    onDamage: [objectAdd(key, 1), objectWhen(compare(key, ">=", 2), [heal(key), objectSet(key, 0)])] });
+  const skill = JSON.parse(serialize(group.summon({ id: "deploy" })));
+  const dir = mkdtempSync(join(tmpdir(), "skill-counter-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, "deploy.yml");
+  for (const scope of ["object", "owner", "cast"]) {
+    skill.release[0].spawn.onDamage[1].then[1].set.key = "var." + scope + ".hits";
+    writeFileSync(file, JSON.stringify(skill));
+    const run = spawnSync("java", ["-jar", jar, file], { encoding: "utf8" });
+    assert.equal(run.status === 0, scope === "object", run.stdout + run.stderr);
+  }
+});

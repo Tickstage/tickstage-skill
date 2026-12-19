@@ -177,7 +177,7 @@ public final class SkillCompiler {
 
         boolean allows(String key) {
             if (this == OBJECT_DAMAGE) return switch (key) {
-                case "if", "then", "else", "fx", "status", "removeStatus", "resource", "heal", "extension" -> true;
+                case "if", "then", "else", "fx", "status", "removeStatus", "resource", "heal", "extension", "set", "add" -> true;
                 default -> false;
             };
             return switch (key) {
@@ -348,6 +348,8 @@ public final class SkillCompiler {
                         Variables.Key variable;
                         try { variable = Variables.Key.parse(key.string()); }
                         catch (IllegalArgumentException error) { throw key.error(error.getMessage()); }
+                        if (scope == Scope.OBJECT_DAMAGE && variable.scope() != Variables.Scope.OBJECT)
+                            throw key.error("spawn.onDamage writes require var.object.*");
                         yield new Action.Write(variable, formula(write.require("value"), params), action.getKey().equals("add"));
                     }
                     case "damage" -> hit(body);

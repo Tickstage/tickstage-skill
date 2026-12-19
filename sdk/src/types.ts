@@ -158,11 +158,16 @@ export interface ObjectMotion {
   stagger: number;
 }
 
+export type ObjectVariableKey = `var.object.${string}`;
+export interface ObjectWrite { key: ObjectVariableKey; value: Formula }
+export type ObjectImpact = Immediate | { set: ObjectWrite } | { add: ObjectWrite }
+  | { if: Condition; then: readonly ObjectImpact[]; else?: readonly ObjectImpact[] };
+
 export interface ObjectSpawn {
   maxTargets?: number;
   retarget?: boolean;
-  /** Once per object on its first confirmed health loss. Only non-damaging callbacks are allowed. */
-  onDamage?: readonly Immediate[];
+  /** Runs for each confirmed health loss. Object writes survive until this instance ends. */
+  onDamage?: readonly ObjectImpact[];
   motion?: ObjectMotion;
   group: string;
   lifetime: Duration;

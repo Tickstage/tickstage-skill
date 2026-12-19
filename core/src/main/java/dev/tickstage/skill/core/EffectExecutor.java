@@ -148,14 +148,44 @@ final class EffectExecutor {
             }
         }
 
+        /** A killing blow still counts for a surviving object. Never evaluate live actor reads
+         * or choose either side of an unresolvable condition after the recipient is gone. */
+        void runObjectReaction(List<Action> actions) {
+            if (dispatch.current(target) && world.active(target)) {
+                run(actions);
+                return;
+            }
+            if (!dispatch.current(caster) || !world.active(caster) || !source.running()) return;
+            updateAfterKill(actions);
+        }
+
+        private void updateAfterKill(List<Action> actions) {
+            for (var action : actions) {
+                if (action instanceof Action.Write write) {
+                    var f = write.value();
+                    if (f.attributes().isEmpty() && f.statuses().isEmpty() && f.resources().isEmpty())
+                        writeVariable(write, f.number(values, caster, target, power.level));
+                } else if (action instanceof Action.Branch branch) {
+                    var test = branch.condition();
+                    if (test.attributes().isEmpty() && test.statuses().isEmpty() && test.resources().isEmpty())
+                        updateAfterKill(test.test(values, caster, target, power.level)
+                                ? branch.thenActions() : branch.elseActions());
+                }
+            }
+        }
+
+        private void writeVariable(Action.Write write, double value) {
+            if (write.add()) power.variables.add(write.key(), value);
+            else power.variables.set(write.key(), value);
+        }
+
         void apply(Action action) {
             if (!permitted() || !current()) return;
             switch (action) {
                 case Action.Write write -> {
                     double n = write.value().number(values, caster, target, power.level);
                     if (!current()) return;
-                    if (write.add()) power.variables.add(write.key(), n);
-                    else power.variables.set(write.key(), n);
+                    writeVariable(write, n);
                 }
                 case Action.Branch branch -> run(branch.condition().test(values, caster, target, power.level)
                         ? branch.thenActions() : branch.elseActions());

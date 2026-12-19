@@ -227,6 +227,11 @@ public record Skill(String id, String name, double range, Preparation preparatio
     }
 
     private static int steps(List<Action> release, int depth, ReleasePlan.Dependencies dependencies) {
+        return steps(release, depth, dependencies, false);
+    }
+
+    private static int steps(List<Action> release, int depth, ReleasePlan.Dependencies dependencies,
+                             boolean objectReaction) {
         if (depth > 12) throw new IllegalArgumentException("Action nesting exceeds 12");
 
         int steps = 0;
@@ -235,15 +240,15 @@ public record Skill(String id, String name, double range, Preparation preparatio
                 case Action.Spawn spawn -> {
                     if (spawn.spec().motion() != null && spawn.spec().motion().damage() > 0)
                         dependencies.implicit.addAll(dev.tickstage.skill.core.combat.DamagePipeline.builtinAttributes("physical"));
-                    yield spawn.count() * (1 + steps(spawn.spec().onDamage(), depth + 1, dependencies));
+                    yield spawn.count() * (1 + steps(spawn.spec().onDamage(), depth + 1, dependencies, true));
                 }
                 case Action.Write write -> {
-                    dependencies.variable(write.key());
-                    dependencies.formula(write.value());
+                    dependencies.variable(write.key(), objectReaction);
+                    dependencies.formula(write.value(), objectReaction);
                     yield 1;
                 }
                 case Action.Extension effect -> {
-                    effect.args().values().forEach(dependencies::formula);
+                    effect.args().values().forEach(formula -> dependencies.formula(formula, objectReaction));
                     var previous = dependencies.contracts.putIfAbsent(effect.id(), effect.signature());
                     if (previous != null && !previous.equals(effect.signature()))
                         throw new IllegalArgumentException("Conflicting parameters for " + effect.id());
@@ -259,7 +264,7 @@ public record Skill(String id, String name, double range, Preparation preparatio
                     yield 1;
                 }
                 case Action.Heal heal -> {
-                    dependencies.formula(heal.amount());
+                    dependencies.formula(heal.amount(), objectReaction);
                     yield 1;
                 }
                 case Action.Status status -> {
@@ -268,11 +273,11 @@ public record Skill(String id, String name, double range, Preparation preparatio
                     yield 1;
                 }
                 case Action.Branch b -> {
-                    b.condition().variables().forEach(dependencies::variable);
+                    b.condition().variables().forEach(key -> dependencies.variable(key, objectReaction));
                     dependencies.explicit.addAll(b.condition().attributes());
                     dependencies.resources.addAll(b.condition().resources());
-                    yield 1 + Math.max(steps(b.thenActions(), depth + 1, dependencies),
-                            steps(b.elseActions(), depth + 1, dependencies));
+                    yield 1 + Math.max(steps(b.thenActions(), depth + 1, dependencies, objectReaction),
+                            steps(b.elseActions(), depth + 1, dependencies, objectReaction));
                 }
                 case Action.Zone zone -> {
                     var z = zone.spec();

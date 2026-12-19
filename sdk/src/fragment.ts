@@ -22,7 +22,11 @@ function mapping(value: unknown): asserts value is Record<string, unknown> {
 }
 
 // Static lookup IDs such as caster.resource(param.mana) are literals, never arguments.
-export function checkScope(value: Formula, params?: FragmentParams) {
+export function checkScope(value: Formula, params?: FragmentParams, object = false) {
+  if (typeof value === "string" && !object && value.includes("var.object.")) {
+    const arithmetic = value.replace(/(?:caster|target)\.(?:stacks|resource)\s*\([^()]*\)/g, "");
+    if (/\bvar\.object\./.test(arithmetic)) throw new RangeError("Object variables require spawn.onDamage");
+  }
   if (typeof value !== "string" || !value.includes("param.")) return;
   for (const match of value.matchAll(/(?:caster|target)\.(?:stacks|resource)\s*\([^()]*\)|\bparam\.([\w.]*)/g)) {
     const name = match[1];

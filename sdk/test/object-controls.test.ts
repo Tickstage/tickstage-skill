@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  call, compare, damage, extension, fx, heal, knockback, mechanismCatalog, objectGroup, pull,
+  objectAdd, objectSet, objectWhen, call, compare, damage, extension, fx, heal, knockback, mechanismCatalog, objectGroup, pull,
   removeStatus, resource, serialize, spawn, status, use, when, type Immediate, type ObjectKeyframe,
   type ObjectSpawn,
 } from "../src/index.ts";
@@ -71,12 +71,28 @@ test("object callbacks reject recursive and unsupported effects in typed helpers
   assert.throws(() => spawn({ ...base, onDamage: [] }));
   for (const effect of [
     damage(1), knockback(2), pull(1), call("bad"), use("bad"), fx("lightning_arc", "point"),
-    heal("var.object.count"), heal("param.missing"), { projectile: {} }, { spawn: base },
+    heal("var.object.Bad"), heal("param.missing"), { projectile: {} }, { spawn: base },
     { delay: "1t" }, { command: { group: "test:probe", verb: "fire" } },
     { heal: { amount: 1, onDamage: [heal(2)] } }, { fx: "lightning_arc", damage: 1 },
   ]) {
     const invalid = { ...base, onDamage: [when(condition, [heal(2)], [effect as Immediate])] };
     assert.throws(() => spawn(invalid));
     assert.throws(() => serialize({ id: "test", release: [{ spawn: invalid }] }));
+  }
+});
+
+test("confirmed impacts may count and reset hits inside a branch, isolated from skill variables", () => {
+  const hits = "var.object.hits";
+  const branch = objectWhen(compare(hits, ">=", 2), [heal(hits), objectSet(hits, 0)]);
+  const callback = [objectAdd(hits, 1), branch];
+  const skill = { id: "probe", release: [spawn({ ...base, onDamage: callback })] };
+  assert.deepEqual(JSON.parse(serialize(skill)).release[0].spawn.onDamage, callback);
+  assert.throws(() => objectAdd("var.object.Bad", 1));
+  assert.throws(() => objectAdd(hits, "param.missing"));
+  assert.throws(() => serialize({ id: "bad", release: [heal(hits)] }), /spawn.onDamage/);
+  assert.throws(() => serialize({ id: "bad", release: [when(compare(hits, ">", 0), [heal(1)])] }));
+  for (const key of ["var.owner.hits", "var.cast.x", "var.object.", "var.object.x.y"]) {
+    const bad = { set: { key, value: 1 } } as unknown as Immediate;
+    assert.throws(() => spawn({ ...base, onDamage: [objectWhen(condition, [bad])] }));
   }
 });

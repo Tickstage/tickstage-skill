@@ -40,7 +40,7 @@ motion.tip 是模型中心到前端的距离。轨迹坐标是碰撞检测的参
 
 - 每个技能的 release 最多包含一次 spawn 或 command，前面只能有 set、add。推荐用 self 目标。每次可生成 1 到 64 个对象，寿命为 1 到 72000 tick。对象按施法者和完整组名隔离，建议使用带包名前缀的组名。旧对象使用创建时的指令表。
 - command 只改变支持该指令且需要切换状态的对象。没有匹配对象时返回 NO_OBJECT，不扣费，不启动冷却。前摇结束会再次检查。离场、死亡和关闭引擎会清理对象，取消原施法不会追溯销毁已生成对象。
-- var.cast.x 只属于一次施法，var.owner.x 在同一施法者、同一技能 ID 命名空间内共享，无前缀的技能共享默认空间，离场清除。变量名使用小写字母开头，后续可含小写字母、数字和下划线，总长最多 32。每个作用域最多存 64 个非零数，读取缺失键得到 0，写 0 释放位置，绝对值上限 10 亿。前置 set/add 先试算，失败返回 VARIABLE_ERROR，不扣费、不进冷却。已释放后的写入失败会终止后续动作，不退款。对象创建时复制施法变量，每个对象有独立的数值存储。对象变量仅供对象引擎使用。
+- var.cast.x 只属于一次施法，var.owner.x 在同一施法者、同一技能 ID 命名空间内共享，无前缀的技能共享默认空间，离场清除。变量名使用小写字母开头，后续可含小写字母、数字和下划线，总长最多 32。每个作用域最多存 64 个非零数，读取缺失键得到 0，写 0 释放位置，绝对值上限 10 亿。前置 set/add 先试算，失败返回 VARIABLE_ERROR，不扣费、不进冷却。已释放后的写入失败会终止后续动作，不退款。对象创建时复制施法变量，每个对象有独立的数值存储。var.object.x 在同一对象的多次出击间保留，对象销毁时清除，仅能在 spawn.onDamage 内使用。
 - 通过 limits.objects、objects-per-owner、object-work-per-tick 限制总数、每人数量及每刻创建和指令工作量。容量不足时拒绝整次操作。SkillSimulation.objectEvents() 可读出逐对象生命周期记录。宿主可将 ObjectEvents 作为 SkillEngine 的监听器，在每刻结束后用 drain 限量读取，dropped() 报告观测队列溢出。观测事件不驱动战斗结算。
 - config.yml 中的 api-only-skills 必须引用现有技能，禁止从玩家绑定、连招和被动引用这些 ID。修改该配置后重启。重载时按启动设置检查新目录，失败时保留上一版。
 
@@ -88,7 +88,7 @@ cancel 仅停止当前施法时间轴。clearCast(handle) 停止该次时间轴�
 
 motion.path 是可选的 2 至 64 个关键帧。每帧指定 tick 和 local 三元数组，按向右、向上、水平向前表示相对施法者的位置。每个分量在 -12 到 12 格内。首帧从 0 刻开始，后续时间严格递增。抵达帧可用 linear、easeIn、easeOut、easeInOut 缓动，也可同时设置局部控制点 c1 和 c2，生成三次贝塞尔段。首尾相同则循环，否则保持末帧。速度和地形仍限制真实移动。轨迹适用于 orbit、guard 和返回阵位。多对象按槽位绕竖轴复制。
 
-spawn.onDamage 仅在实际扣血得到确认后执行，每次有效命中执行一次。允许 1 至 8 个顶层动作，条件最多 4 层，两侧分支合计不超过 16 个节点，受技能总展开限制。支持 if、fx、status、removeStatus、resource、heal、extension，禁止递归伤害。目标死亡后需要有效目标的动作不会再执行。变量与等级来自发起召唤的施法，不能从召回命令窃取更高等级。HIT 只代表接触，DAMAGED 表示确认掉血。显示、声音与粒子不参与伤害结算。
+spawn.onDamage 仅在实际扣血得到确认后执行，每次有效命中执行一次。允许 1 至 8 个顶层动作，条件最多 4 层，两侧分支合计不超过 16 个节点，受技能总展开限制。支持 if、fx、status、removeStatus、resource、heal、extension 和仅写入 var.object 的 set、add，禁止递归伤害。目标死亡后需要有效目标的动作不会再执行。变量与等级来自发起召唤的施法，不能从召回命令窃取更高等级。HIT 只代表接触，DAMAGED 表示确认掉血。显示、声音与粒子不参与伤害结算。
 
 在 object-displays.groups 下按组配置 item、item-model、offset、scale、facing、rotation、fxp，以及 spawn、damaged、recall、destroy 四个阶段的声音和粒子。组配置需重启。缺失或超预算的 FXP 只降级显示。自定义模型需要正确分发配套资源包，服务端不能保证客户端渲染了任意指定的资源键。
 
@@ -119,3 +119,32 @@ motion:
     - tick: 42
       formation: {columns: 6, spacing: 1.55, rowHeight: 1.25, height: 1.15, forward: 1.5, arc: -0.6, duration: 14}
 ```
+
+## 逐对象计数和阶段外观
+
+以下片段放进运动对象的 spawn。每次确认目标实际掉血时，该对象的 hits 加一。第二次触发电弧并清零，其他对象的计数保持不变。命中导致目标死亡时仍可执行纯数值和变量更新。需要读取已失效实体属性、资源或状态的条件会跳过两个分支，实体效果也跳过。
+
+```yaml
+onDamage:
+  - add: {key: var.object.hits, value: 1}
+  - if: "var.object.hits >= 2"
+    then:
+      - fx: {id: lightning_arc, at: target}
+      - set: {key: var.object.hits, value: 0}
+```
+
+SDK 中用 objectAdd、objectSet、objectWhen 与 compare 组合上述动作。只有对象回调允许访问 var.object。普通 release 的 set 和 add 仍写入施法或施法者作用域。计数与阈值动作都计入原有的回调节点上限。
+
+在 config.yml 的 object-displays.groups 对应组中配置 phases，重启生效。阶段名为 orbit、guard、formation、aim、seek、return。aim 表示追击开始后尚在瞄准或等待错峰发射，战斗状态依旧是 seek。阶段继承组外观，可覆盖 item、item-model、scale、offset、rotation、facing、tip-offset。trail 指定移动时使用的粒子，interval 为采样间隔（1 至 40 刻）。enter 只在可见对象切换阶段时播放，初次展示用 spawn。粒子受距离、区块和预算限制，外观不改变命中。
+
+```yaml
+phases:
+  formation: {item: GOLDEN_SWORD}
+  aim: {item: DIAMOND_SWORD, enter: {particle: "minecraft:electric_spark"}}
+  seek: {item: NETHERITE_SWORD, trail: "minecraft:flame", interval: 1}
+  return: {item: DIAMOND_SWORD, trail: "minecraft:soul_fire_flame", interval: 2}
+```
+
+## 自动追击场景
+
+在解压后的 Tools 目录运行 `node agent/agent.mjs chase <技能包目录> blades:swords chase.json`。工具从编译后的对象组查找召唤、可选列阵与追击指令，并尝试生成和执行离线场景。输出路径须不存在。检查报告中的轨迹、接触、实际掉血与诊断提示，再用 `node agent/agent.mjs replay <技能包目录> chase.json chase.html` 查看回放。工具不修改源技能包。离线伤害和 Paper 原版受伤保护规则有差异。

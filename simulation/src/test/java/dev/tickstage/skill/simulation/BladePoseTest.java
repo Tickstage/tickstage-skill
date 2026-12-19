@@ -57,11 +57,13 @@ class BladePoseTest {
         var slots = sim.engine().movingObjects(12);
         assertEquals(12, slots.size());
         assertEquals(2, slots.stream().map(p -> p.position().y()).distinct().count());
+        assertTrue(slots.stream().allMatch(p -> p.state().equals("formation")));
         command("attack");
         sim.advance(6);
         var before = sim.engine().movingObjects(12);
         for (int i = 0; i < 12; i++) {
             var p = before.get(i);
+            assertEquals("aim", p.state());
             assertEquals(.62, p.tip());
             assertEquals(slots.get(i).position(), p.position());
             assertTrue(p.forward().dot(sim.position(target).subtract(p.position()).normalize()) > .999);
@@ -71,6 +73,7 @@ class BladePoseTest {
             sim.advance(1);
             var after = sim.engine().movingObjects(12);
             if (tick == 0) {
+                assertEquals("seek", after.getFirst().state());
                 assertEquals(.14, after.get(0).position().subtract(before.get(0).position()).length(), 1e-8);
                 assertEquals(before.subList(1, 12), after.subList(1, 12));
             }
@@ -79,6 +82,7 @@ class BladePoseTest {
                 if (!struck.add(id)) continue;
                 var p = after.stream().filter(v -> v.id() == id).findFirst().orElseThrow();
                 var old = before.stream().filter(v -> v.id() == id).findFirst().orElseThrow();
+                assertEquals("return", p.state());
                 assertEquals(11.62, p.position().x(), 1e-6);
                 assertEquals(1, p.forward().dot(p.position().subtract(old.position()).normalize()), 1e-8);
             }

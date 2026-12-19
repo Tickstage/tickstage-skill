@@ -143,6 +143,14 @@ object-displays:
       scale: 1.05
       facing: forward
       offset: [0, 0, 0]
+      # phases 支持 orbit、formation、aim、seek、return、guard。未设置的外观字段沿用组配置。
+      # 指定 item 会清除原 item-model，若需使用资源包请同时指定 item-model。
+      # enter 只在可见期间切换阶段时触发。trail 在移动时每隔 interval 刻采样一次（1..40），沿用粒子预算。
+      # phases:
+      #   formation: {item: GOLDEN_SWORD}
+      #   aim: {item: DIAMOND_SWORD, enter: {particle: "minecraft:electric_spark"}}
+      #   seek: {item: NETHERITE_SWORD, scale: 1.1, tip-offset: 0.66, trail: "minecraft:flame", interval: 1}
+      #   return: {item: DIAMOND_SWORD, trail: "minecraft:soul_fire_flame", interval: 2}
       spawn: {particle: "minecraft:end_rod"}
       # contact: {particle: "minecraft:electric_spark"}
       # blocked: {particle: "minecraft:smoke", sound: "minecraft:block.stone.hit"}

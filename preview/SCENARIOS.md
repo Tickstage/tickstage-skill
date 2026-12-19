@@ -62,3 +62,25 @@ java -jar preview/target/skill-preview.jar --pack /path/to/plugins/TickstageSkil
 角色标记和飞行图标只用于展示坐标与状态。没有坐标的逻辑对象只计入数量和状态。碰撞盒显示脚本指定的角色宽度和高度，以及按运动半径展开的碰撞体。若同一拥有者的同一组含多种半径，省略该组碰撞框，避免猜测。场景不包含 Minecraft 客户端模型或原版无敌帧。
 
 退出码 1 仍会生成带错误提示的 HTML，默认跳到第一个失败断言。退出码 2 输出 JSON 诊断，表示没有可用回放。HTML 单独限制为 120000 个角色及对象采样点、32 MiB 数据，超出时请减少时间或对象数量。
+
+## 从已编译的对象组生成追击场景
+
+在 Tools 根目录运行以下命令，第二个参数是对象组名，不是技能 ID。输出使用新路径，已有场景不会被覆盖。
+
+```sh
+node agent/agent.mjs chase /path/to/plugins/TickstageSkill blades:swords chase.json
+node agent/agent.mjs scenario /path/to/plugins/TickstageSkill chase.json
+node agent/agent.mjs replay /path/to/plugins/TickstageSkill chase.json chase.html
+```
+
+生成器读取 Java 编译产物，寻找指定组唯一的自身召唤、可选的自身列阵和敌方追击指令，动词从 verbs 解析。支持 initial 为 orbit 的移动对象。多个候选、警戒组、指令缺失或出击早于寿命结束无法保证时，返回建议并保留原包。直接调用 Java 可用 `--pack <目录> --chase <组名>`，从 JSON 的 script 字段取得场景。
+
+基准场景放置一个静止目标，检查召唤数量、列阵点至少相隔 0.05 格、接触次数，以及正伤害配置下的确认扣血次数。时序考虑前摇、自动满蓄、后摇、编队阶段和错峰。长距离、极低加速度、特殊效果和多目标行为应另补手写场景。生成后模拟失败仍写出可供复查的输入，退出码非零。编译错误不会生成输入。命令不自动修改技能，diagnostics 保留原始错误、断言实测值及适用的修复建议。
+
+Agent 的 chase 和 scenario 返回 summary。trajectories 按对象包含所属施法、出生刻、逐刻采样的累计移动距离（含环绕与归位）、首次接触刻、首次阻挡点及事件次数。无运动采样的对象不报告距离。healthLost 和 hitsByTarget 汇总全部伤害，包含非对象伤害。contacts 和 damaged 仅统计对象事件。以下断言要求该施法者在指定组累计接触和确认扣血各两次，并要求组内每个存活对象的 var.object.hits 都为 1。
+
+```json
+{"tick":40,"assert":{"actor":"hero","group":"custom:lights","objects":2,"contacts":2,"damaged":2,"objectValues":{"hits":1}}}
+```
+
+objectValues 使用不带前缀的键名，缺失变量按 0 读取，空组断言失败。失败时 field 末尾标注首个不符合预期的对象编号。需要核对对象数量时应同时断言 objects。

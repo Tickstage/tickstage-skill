@@ -1,7 +1,7 @@
-import { operand, type Formula } from "./condition.ts";
+import { operand, type Condition, type Formula } from "./condition.ts";
 import { checkExtension } from "./extension.ts";
 import { checkScope } from "./fragment.ts";
-import type { Immediate, ObjectFormation, ObjectKeyframe, ObjectMotion, ObjectSpawn, ObjectCommand, VariableKey, VariableWrite } from "./types.ts";
+import type { ObjectImpact, ObjectVariableKey, ObjectWrite, ObjectFormation, ObjectKeyframe, ObjectMotion, ObjectSpawn, ObjectCommand, VariableKey, VariableWrite } from "./types.ts";
 import { checkDuration, identifier } from "./validation.ts";
 
 export function mapping(value: unknown, keys?: string[]) {
@@ -122,22 +122,22 @@ function checkPath(path: readonly ObjectKeyframe[] | undefined) {
   }
 }
 
-export const impactKeys = ["if", "fx", "status", "removeStatus", "resource", "heal", "extension"] as const;
+export const impactKeys = ["if", "set", "add", "fx", "status", "removeStatus", "resource", "heal", "extension"] as const;
 
 /** The callback runs detached from the casting stack. Count both branches, even if mutually exclusive. */
-function checkImpact(effects: readonly Immediate[], depth = 0): number {
+function checkImpact(effects: readonly ObjectImpact[], depth = 0): number {
   const limit = depth === 0 ? 8 : 16;
   if (!Array.isArray(effects) || effects.length < 1 || effects.length > limit)
     throw new RangeError("Expected 1.." + limit + " spawn.onDamage effects");
   let total = effects.length;
-  for (const action of effects as readonly Immediate[]) {
+  for (const action of effects as readonly ObjectImpact[]) {
     mapping(action);
     if ("if" in action) {
       if (depth >= 4) throw new RangeError("spawn.onDamage supports at most 4 nested conditions");
       mapping(action, ["if", "then", "else"]);
-      if (typeof action.if !== "string" || !action.if.trim() || action.if.length > 512 || /\bvar\.object\./.test(action.if))
+      if (typeof action.if !== "string" || !action.if.trim() || action.if.length > 512)
         throw new RangeError("Invalid spawn.onDamage condition");
-      checkScope(action.if);
+      checkScope(action.if, undefined, true);
       total += checkImpact(action.then, depth + 1);
       if (action.else !== undefined) total += checkImpact(action.else, depth + 1);
       if (total > 16) throw new RangeError("Expanded spawn.onDamage exceeds 16 actions");
@@ -146,9 +146,11 @@ function checkImpact(effects: readonly Immediate[], depth = 0): number {
     const fields = Object.keys(action);
     if (fields.length !== 1 || !impactKeys.some(key => key === fields[0]))
       throw new TypeError("Unsupported spawn.onDamage action: " + fields.join(","));
-    if ("extension" in action) {
+    if ("set" in action || "add" in action) {
+      checkObjectWrite("set" in action ? action.set : action.add);
+    } else if ("extension" in action) {
       checkExtension(action.extension);
-      for (const arg of Object.values(action.extension.args ?? {})) checkScope(arg);
+      for (const arg of Object.values(action.extension.args ?? {})) checkScope(arg, undefined, true);
     } else if ("fx" in action) {
       const fx = action.fx;
       const id = typeof fx === "string" ? fx : fx.id;
@@ -164,7 +166,7 @@ function checkImpact(effects: readonly Immediate[], depth = 0): number {
       if (typeof heal === "object") mapping(heal, ["amount", "target"]);
       const amount = typeof heal === "object" ? heal.amount : heal;
       operand(amount);
-      checkScope(amount);
+      checkScope(amount, undefined, true);
     } else if ("resource" in action) {
       mapping(action.resource, ["id", "target", "add", "consume"]);
       identifier(action.resource.id);
@@ -215,6 +217,28 @@ export function command(spec: ObjectCommand) {
   identifier(spec.group);
   identifier(spec.verb);
   return { command: spec };
+}
+
+function checkObjectWrite(write: ObjectWrite) {
+  mapping(write, ["key", "value"]);
+  if (typeof write.key !== "string" || !/^var\.object\.[a-z][a-z0-9_]{0,31}$/.test(write.key))
+    throw new RangeError("Expected an object variable key");
+  operand(write.value);
+  checkScope(write.value, undefined, true);
+  return write;
+}
+
+export function objectSet(key: ObjectVariableKey, value: Formula) {
+  return { set: checkObjectWrite({ key, value }) };
+}
+
+export function objectAdd(key: ObjectVariableKey, value: Formula) {
+  return { add: checkObjectWrite({ key, value }) };
+}
+
+export function objectWhen(condition: Condition, then: readonly ObjectImpact[], otherwise?: readonly ObjectImpact[]): ObjectImpact {
+  if (!then.length || otherwise?.length === 0) throw new RangeError("Expected non-empty branch");
+  return otherwise ? { if: condition, then, else: otherwise } : { if: condition, then };
 }
 
 export function checkWrite(write: VariableWrite) {

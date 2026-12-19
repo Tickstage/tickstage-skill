@@ -18,7 +18,7 @@ import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 
 /** One main-thread dispatcher per server plugin, shared by every particle effect. */
-final class PaperEffects {
+final class PaperEffects implements ObjectDisplays.Particles {
     private static final int RANGE = 48;
     // Multiples of four keep all cardinal highlights at every sampling density.
     static final int RING_POINTS = 32;
@@ -155,7 +155,7 @@ final class PaperEffects {
     }
 
     /** A single data-free contact particle per nearby viewer, under the regular particle budget. */
-    boolean objectParticle(Location at, String key, int range) {
+    @Override public boolean objectParticle(Location at, String key, int range) {
         if (!budget.enabled() || !audience.any()) return false;
         var name = org.bukkit.NamespacedKey.fromString(key);
         var particle = name == null ? null : org.bukkit.Registry.PARTICLE_TYPE.get(name);

@@ -169,7 +169,7 @@ public final class SkillEngine implements AutoCloseable {
             };
             try {
                 effects.batch(owner, owner, target, skill, source, new Power(level, 1, frame, castId),
-                        null, null).run(spec.onDamage());
+                        null, null).runObjectReaction(spec.onDamage());
             } catch (RuntimeException error) {
                 report(owner, skill, error);
             }

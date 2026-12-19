@@ -40,11 +40,14 @@ final class ObjectDisplays implements Consumer<ObjectEvent>, AutoCloseable {
         void stop(UUID instance);
     }
 
-    private record Voice(UUID owner, String group, Cue cue) {}
+    interface Particles {
+        boolean objectParticle(Location at, String key, int range);
+    }
+    private record Voice(UUID owner, String group, String cue) {}
     private record Visual(ItemDisplay entity, Pose pose, Vec3 forward, UUID instance, Quaternionf rotation) {}
 
     private final Map<String, ObjectStyle> styles;
-    private final PaperEffects effects;
+    private final Particles effects;
     private final Attachment attachment;
     private final boolean packConfigured;
     private long degraded;
@@ -66,7 +69,7 @@ final class ObjectDisplays implements Consumer<ObjectEvent>, AutoCloseable {
     }
 
     ObjectDisplays(Server server, Logger log, int limit, boolean sounds, ParticleViewers audience, int range,
-                   Consumer<ItemDisplay> equip, Map<String, ObjectStyle> styles, PaperEffects effects,
+                   Consumer<ItemDisplay> equip, Map<String, ObjectStyle> styles, Particles effects,
                    Attachment attachment, boolean packConfigured) {
         this.styles = styles;
         this.effects = effects;
@@ -194,8 +197,13 @@ final class ObjectDisplays implements Consumer<ObjectEvent>, AutoCloseable {
         for (var pose : wanted.values()) {
             if (closed) break;
             try {
+                var previous = active.get(pose.id());
                 var location = sync(pose, worlds.get(pose.owner()));
-                if (location != null && pending.containsKey(pose.id())) signal(pose, location, voices);
+                if (location == null) continue;
+                if (pending.containsKey(pose.id())) signal(pose, location, voices);
+                // Enter cues require a witnessed transition. Visibility changes must not replay them.
+                if (previous != null && !closed && active.get(pose.id()).entity == previous.entity)
+                    phaseEffects(previous.pose, pose, location, voices);
             } catch (RuntimeException failure) {
                 failed(failure);
             }
@@ -220,13 +228,36 @@ final class ObjectDisplays implements Consumer<ObjectEvent>, AutoCloseable {
                 if (!audience.nearby(world, point, range)
                         || !world.isChunkLoaded(at.getBlockX() >> 4, at.getBlockZ() >> 4)) continue;
             }
-            var signal = style(pose.group()).signals().get(cue);
-            if (sounds && !signal.sound().isEmpty() && signal.volume() > 0
-                    && voices.size() < 16 && voices.add(new Voice(pose.owner(), pose.group(), cue)))
-                world.playSound(at, signal.sound(), SoundCategory.PLAYERS, signal.volume(), signal.pitch());
-            if (!signal.particle().isEmpty() && effects != null
-                    && !effects.objectParticle(at, signal.particle(), range)) degraded++;
+            emit(pose, at, cue.name(), style(pose.group()).signals().get(cue), voices);
         }
+    }
+
+    private void emit(Pose pose, Location at, String cue, ObjectStyle.Signal signal, HashSet<Voice> voices) {
+        if (sounds && !signal.sound().isEmpty() && signal.volume() > 0
+                && voices.size() < 16 && voices.add(new Voice(pose.owner(), pose.group(), cue)))
+            at.getWorld().playSound(at, signal.sound(), SoundCategory.PLAYERS, signal.volume(), signal.pitch());
+        if (!signal.particle().isEmpty() && effects != null
+                && !effects.objectParticle(at, signal.particle(), range)) degraded++;
+    }
+
+    private void phaseEffects(Pose before, Pose pose, Location at, HashSet<Voice> voices) {
+        var phase = style(pose.group()).phases().get(pose.state());
+        if (phase == null) return;
+        if (!pose.state().equals(before.state())) emit(pose, at, pose.state(), phase.enter(), voices);
+        // One sample at the segment's trailing end. Stagger samples to spread the shared particle budget.
+        if (closed || effects == null || phase.trail().isEmpty() || before.position().equals(pose.position())
+                || (server.getCurrentTick() + pose.id()) % phase.interval() != 0) return;
+        var from = before.position();
+        var world = at.getWorld();
+        if (!audience.nearby(world, from, range)
+                || !world.isChunkLoaded((int) Math.floor(from.x()) >> 4, (int) Math.floor(from.z()) >> 4)) return;
+        if (!effects.objectParticle(new Location(world, from.x(), from.y(), from.z()), phase.trail(), range)) degraded++;
+    }
+
+    private ObjectStyle appearance(Pose pose) {
+        var group = style(pose.group());
+        var phase = group.phases().get(pose.state());
+        return phase == null ? group : phase.appearance();
     }
 
     private Location sync(Pose pose, World world) {
@@ -242,7 +273,7 @@ final class ObjectDisplays implements Consumer<ObjectEvent>, AutoCloseable {
             if (active.containsKey(pose.id())) return null;
             previous = null;
         }
-        ObjectStyle style = style(pose.group());
+        ObjectStyle style = appearance(pose);
         Vec3 forward = facing(style, pose, previous);
         if (previous == null) {
             if (active.size() >= limit) return null;
@@ -261,7 +292,7 @@ final class ObjectDisplays implements Consumer<ObjectEvent>, AutoCloseable {
                 else active.put(pose.id(), new Visual(entity, pose, forward, instance, transform.getLeftRotation()));
             }
         } else if (!pos.equals(previous.pose.position()) || !forward.equals(previous.forward)
-                || pose.tip() != previous.pose.tip()) {
+                || pose.tip() != previous.pose.tip() || !pose.state().equals(previous.pose.state())) {
             var entity = previous.entity;
             try {
                 if (!pos.equals(previous.pose.position()) && (!entity.teleport(at) || closed)) {
@@ -269,7 +300,10 @@ final class ObjectDisplays implements Consumer<ObjectEvent>, AutoCloseable {
                     return null;
                 }
                 var rotation = previous.rotation;
-                if (!forward.equals(previous.forward) || pose.tip() != previous.pose.tip()) {
+                var oldStyle = appearance(previous.pose);
+                if (!oldStyle.item().equals(style.item()) || !oldStyle.model().equals(style.model()))
+                    equip(entity, style);
+                if (oldStyle != style || !forward.equals(previous.forward) || pose.tip() != previous.pose.tip()) {
                     var transform = transform(forward, style, pose.tip(), rotation);
                     entity.setInterpolationDelay(0);
                     entity.setTransformation(transform);
@@ -301,14 +335,18 @@ final class ObjectDisplays implements Consumer<ObjectEvent>, AutoCloseable {
         entity.setGravity(false);
         entity.addScoreboardTag(TAG);
         if (pose.group() != null && !pose.group().isEmpty()) entity.addScoreboardTag("tickstage_group_" + pose.group());
-        if (equip != null) equip.accept(entity);
-        else entity.setItemStack(item(style));
+        equip(entity, style);
         entity.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.NONE);
         entity.setBillboard(Display.Billboard.FIXED);
         entity.setTeleportDuration(1);
         entity.setInterpolationDuration(1);
         entity.setInterpolationDelay(0);
         entity.setTransformation(transform);
+    }
+
+    private void equip(ItemDisplay entity, ObjectStyle style) {
+        if (equip != null) equip.accept(entity);
+        else entity.setItemStack(item(style));
     }
 
     private ItemStack item(ObjectStyle style) {

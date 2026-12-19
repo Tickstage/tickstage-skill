@@ -28,22 +28,22 @@ final class ReleasePlan extends AbstractList<Action> implements RandomAccess {
 
         boolean variables;
         boolean owner;
-        void variable(Variables.Key key) {
-            if (key.scope() == Variables.Scope.OBJECT)
+        void variable(Variables.Key key, boolean objectReaction) {
+            if (!objectReaction && key.scope() == Variables.Scope.OBJECT)
                 throw new IllegalArgumentException("Object variable outside object context: " + key.name());
             variables = true;
             owner |= key.scope() == Variables.Scope.OWNER;
         }
 
-        void formula(Formula value) {
-            value.variables().forEach(this::variable);
+        void formula(Formula value, boolean objectReaction) {
+            value.variables().forEach(key -> variable(key, objectReaction));
             explicit.addAll(value.attributes());
             resources.addAll(value.resources());
         }
 
         void damage(Action.Damage hit) {
             if (hit == null) return;
-            formula(hit.amount());
+            formula(hit.amount(), false);
             implicit.addAll(DamagePipeline.builtinAttributes(hit.type()));
         }
     }

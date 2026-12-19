@@ -140,8 +140,8 @@ public sealed interface Action {
     record Branch(Condition condition, List<Action> thenActions, List<Action> elseActions) implements Action {
         public Branch {
             Objects.requireNonNull(condition);
-            thenActions = immediate(thenActions, false);
-            elseActions = elseActions.isEmpty() ? List.of() : immediate(elseActions, false);
+            thenActions = immediate(thenActions, false, true);
+            elseActions = elseActions.isEmpty() ? List.of() : immediate(elseActions, false, true);
         }
     }
 
@@ -171,12 +171,19 @@ public sealed interface Action {
     }
 
     static List<Action> immediate(List<Action> effects, boolean launches) {
+        return immediate(effects, launches, false);
+    }
+
+    private static List<Action> immediate(List<Action> effects, boolean launches, boolean branch) {
         var copy = List.copyOf(effects);
         if (copy.isEmpty() || copy.size() > 16) throw new IllegalArgumentException("Expected 1..16 effects");
         for (Action effect : copy) {
             if (effect instanceof Fx fx && fx.at == Fx.Anchor.POINT)
                 throw new IllegalArgumentException("Point FX must be a top-level action");
             if (launches && effect instanceof Projectile) continue;
+            // The enclosing skill verifies that this branch belongs to an object reaction.
+            if (branch && effect instanceof Write write
+                    && write.key().scope() == dev.tickstage.skill.core.variable.Variables.Scope.OBJECT) continue;
             if (effect instanceof Motion motion && motion.spec().kind() != MotionSpec.Kind.DASH) continue;
             if (!(effect instanceof Extension || effect instanceof Heal || effect instanceof Branch || effect instanceof Fx || effect instanceof Damage || effect instanceof Resource || effect instanceof Status || effect instanceof RemoveStatus))
                 throw new IllegalArgumentException("Expected an immediate effect");

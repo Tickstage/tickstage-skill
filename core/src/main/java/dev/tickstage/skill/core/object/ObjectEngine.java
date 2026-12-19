@@ -93,7 +93,10 @@ public final class ObjectEngine implements AutoCloseable {
     public int size() { return active.size(); }
 
     /** Detached, creation-ordered positions for presentation. Never exposes an object's mutable frame. */
-    public record Pose(long id, UUID owner, Vec3 position, String group, Vec3 forward, double tip) {
+    public record Pose(long id, UUID owner, Vec3 position, String group, Vec3 forward, double tip, String state) {
+        public Pose(long id, UUID owner, Vec3 position, String group, Vec3 forward, double tip) {
+            this(id, owner, position, group, forward, tip, "orbit");
+        }
         public Pose(long id, UUID owner, Vec3 position, String group, Vec3 forward) {
             this(id, owner, position, group, forward, 0);
         }
@@ -107,7 +110,8 @@ public final class ObjectEngine implements AutoCloseable {
         if (limit == 0 || moving.isEmpty()) return List.of();
         var poses = new ArrayList<Pose>(Math.min(limit, moving.size()));
         for (var item : moving.values()) {
-            poses.add(new Pose(item.id, item.owner, item.flight.path.position(), item.spec.group(), item.flight.forward(), item.spec.motion().tip()));
+            poses.add(new Pose(item.id, item.owner, item.flight.path.position(), item.spec.group(), item.flight.forward(),
+                    item.spec.motion().tip(), item.flight.displayState(item.state, now)));
             if (poses.size() == limit) break;
         }
         return List.copyOf(poses);

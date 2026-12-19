@@ -86,10 +86,12 @@ test("object control must be first after variable writes and cannot nest or repe
 test("runtime variables are scoped, named and checked as formulas", () => {
   assert.equal(compare("var.cast.power + var.owner.bonus", ">", 0), "var.cast.power + var.owner.bonus > 0");
   assert.deepEqual(add("var.owner.counter", "var.cast.x + 1"), { add: { key: "var.owner.counter", value: "var.cast.x + 1" } });
-  for (const key of ["var.global.x", "var.object.x", "var.cast.X", "var.owner.", "var.cast." + "a".repeat(33)]) {
+  for (const key of ["var.global.x", "var.object.X", "var.cast.X", "var.owner.", "var.cast." + "a".repeat(33)]) {
     assert.throws(() => set(key as VariableKey, 1), /variable/);
     assert.throws(() => compare(key, "==", 1));
   }
+  assert.throws(() => set("var.object.x" as VariableKey, 1));
+  assert.throws(() => set("var.cast.x", "var.object.x"));
   assert.throws(() => set("var.cast.x", "param.unbound"));
   assert.throws(() => add("var.cast.x", "1 +"));
 });

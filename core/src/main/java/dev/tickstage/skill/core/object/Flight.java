@@ -64,6 +64,13 @@ final class Flight {
         obstructed = 0;
     }
 
+    private int launchDelay() { return spec.aimTicks() + (guarding ? 0 : delay); }
+
+    String displayState(String state, long now) {
+        int wait = launchDelay();
+        return "seek".equals(state) && wait > 0 && now - changed <= wait ? "aim" : state;
+    }
+
     enum Outcome { MOVED, LOST, HIT, BLOCKED, ARRIVED, STUCK }
     UUID victim;
     Vec3 blockedAt;
@@ -92,7 +99,7 @@ final class Flight {
             }
             if (goal == null || goal.subtract(center).length() > spec.range()) return Outcome.LOST;
             // Hold the formation slot (including a moving anchor) until this object's launch.
-            int launchDelay = spec.aimTicks() + (guarding ? 0 : delay);
+            int launchDelay = launchDelay();
             if (phase <= launchDelay) {
                 aiming = true;
                 mode = fromFormation ? "formation" : "orbit";
