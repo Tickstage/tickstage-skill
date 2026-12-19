@@ -117,3 +117,10 @@ resource-pack:
 # 同组多项优先法力，再按 ID 排序选一项。可在 resources.yml 为资源设置 name。
 feedback:
   action-bar: true
+
+# 给启用 motion 的对象添加原版铁剑展示。展示数量和声音对战斗结算没有影响。
+# 关闭或设为 0 时不创建实体。最多 512 个。只访问已加载区块。
+object-displays:
+  enabled: false
+  limit: 96
+  sounds: true

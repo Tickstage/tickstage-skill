@@ -59,3 +59,9 @@ node agent/agent.mjs preview demo-pack demo:bolt demo.html
 编辑 demo/skill.mts 的默认导出和 demo/scenario.json。check 执行类型检查、SDK 生成与 Java 编译，build 另需新目录且不执行场景，verify 要求场景也通过才导出。所有命令输出 JSON，失败返回非零。TypeScript 诊断指向源码行列，Java 编译诊断指向生成的 YAML。每次使用新输出目录，避免覆盖既有技能包。示例按第 0、1、10 刻输入，验证冷却拒绝和两次成功命中，目标剩余 88 点生命。agent/swords-scenario.json 配合 Swords 的 plugins/TickstageSkill 目录，验证追击、召回、阻挡和清理。
 
 objectGroup 会为组内技能补命名空间、推断目标和追击范围，默认召唤冷却等于对象寿命。参见 sdk/examples/orbs-pack.ts。前置变量写入读取扣费前的资源，场景报告里的 HIT 表示碰撞接触，实际伤害看 hit 记录和目标生命。警戒状态被手动攻击或召回接管后，需重新发出 guard 指令才会恢复自动索敌。列阵沿玩家当前朝向的横轴展开，贴墙时环位会裁剪。limits.moving-objects 默认限制全服最多 1024 个运动对象，此值为配置上限，尚未作为服务器承载能力验收。
+
+## 多阶段技能表现
+
+Swords 已启用 object-displays。普通服默认关闭，可在 config.yml 设置 enabled、limit、sounds 后重启。每个运动对象使用一把原版铁剑作为可选展示，按位移更新位置和朝向。展示预算和声音不参与命中结算。可用 /tskill performance 检查实体数量与异常。需要自定义 Studio 模型、动画和音效时，参见 sdk/STUDIO.md 的三段组合示例。
+
+Tools 的 replays/Swords.html 为逐刻交互回放。自行生成时运行 `node agent/agent.mjs replay <技能包目录> agent/swords-scenario.json scene.html`。可以拖动时间轴、查看碰撞箱与轨迹。断言失败时仍输出可定位的 HTML 并返回非零退出码。详见 SCENARIOS.md。

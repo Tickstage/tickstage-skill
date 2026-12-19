@@ -89,6 +89,20 @@ public final class ObjectEngine implements AutoCloseable {
     public long currentTick() { return now; }
     public int size() { return active.size(); }
 
+    /** Detached, creation-ordered positions for presentation. Never exposes an object's mutable frame. */
+    public record Pose(long id, UUID owner, Vec3 position) {}
+
+    public List<Pose> poses(int limit) {
+        if (limit < 0) throw new IllegalArgumentException("Negative pose limit");
+        if (limit == 0 || moving.isEmpty()) return List.of();
+        var poses = new ArrayList<Pose>(Math.min(limit, moving.size()));
+        for (var item : moving.values()) {
+            poses.add(new Pose(item.id, item.owner, item.flight.path.position()));
+            if (poses.size() == limit) break;
+        }
+        return List.copyOf(poses);
+    }
+
     public int size(UUID owner) {
         var owned = byOwner.get(owner);
         return owned == null ? 0 : owned.size();

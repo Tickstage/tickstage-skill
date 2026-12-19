@@ -63,6 +63,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
     private boolean enemyCastersTargetPlayers;
     private PaperEffects effects;
     private EmbeddedFx playback;
+    private ObjectDisplays displays;
     private static final int SAMPLE_WINDOW = 1200;
     private final TickSamples samples = new TickSamples(SAMPLE_WINDOW);
     private CastMetrics casts;
@@ -157,7 +158,13 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         actions.refresh();
         combat = new PaperCombatWorld(getServer(), getLogger(), bridge, effects,
                 playback, this::syncControls, enemyCastersTargetPlayers, party, actions);
-        engine = new SkillEngine(combat, accounts, limits);
+        if (getConfig().getBoolean("object-displays.enabled", false)) {
+            displays = new ObjectDisplays(getServer(), getLogger(),
+                    getConfig().getInt("object-displays.limit", 96),
+                    getConfig().getBoolean("object-displays.sounds", true));
+        }
+        engine = displays == null ? new SkillEngine(combat, accounts, limits)
+                : new SkillEngine(combat, accounts, limits, displays);
         getServer().getPluginManager().registerEvents(new ActorRemovalListener(engine::forget, engine::detach), this);
         casts = new CastMetrics(engine, SAMPLE_WINDOW);
         var labels = new java.util.HashMap<String, String>();
@@ -209,6 +216,10 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         if (controls != null) {
             controls.close();
             controls = null;
+        }
+        if (displays != null) {
+            displays.close();
+            displays = null;
         }
         if (engine != null) engine.close();
         if (playback != null) playback.close();
@@ -306,6 +317,8 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
             case "performance" -> {
                 sender.sendMessage("Studio 特效 " + playback.size() + "  已预留展示实体 " + playback.reservedDisplays()
                         + "  累计跳过 " + playback.skipped());
+                if (displays != null) sender.sendMessage("运动展示实体 " + displays.size()
+                        + " / " + displays.limit() + "  累计展示异常 " + displays.failures());
                 sender.sendMessage("被动规则 " + catalog.passives().size() + "  累计合并、丢弃或异常 " + passives.dropped());
                 sender.sendMessage(timing("引擎推进", "刻", samples.snapshot()));
                 sender.sendMessage(ExternalActions.timing(actions.timings()));
@@ -618,6 +631,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         feedback.tick();
         bridge.watch().tick();
         playback.tick();
+        if (displays != null) displays.tick(engine.movingObjects(displays.limit()));
         samples.record(System.nanoTime() - started);
     }
 

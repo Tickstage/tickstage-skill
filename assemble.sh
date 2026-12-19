@@ -43,6 +43,8 @@ cp preview/target/skill-preview.jar "$tools/preview/target/"
 mkdir "$tools/sdk"
 cp -R sdk/src sdk/examples sdk/dist "$tools/sdk/"
 cp -R "$root/agent" "$tools/agent"
+cp "$root/sdk/STUDIO.md" "$tools/sdk/"
+cp paper/src/main/resources/config.yml "$tools/sdk/examples/studio-config.yml"
 cp "$root/examples/swords-scenario.json" "$tools/agent/"
 cp "$root/preview/SCENARIOS.md" "$tools/"
 # Node 24 executes the project source directly. Include the checker and standard library for offline typing.
@@ -110,12 +112,14 @@ mkdir -p "$stage/Swords/plugins"
 node sdk/examples/swords-pack.ts "$stage/Swords/plugins/TickstageSkill"
 cp paper/target/TickstageSkill.jar "$stage/Swords/plugins/"
 cp paper/src/main/resources/config.yml "$stage/Swords/plugins/TickstageSkill/"
+sed '/^object-displays:/,$s/^  enabled: false/  enabled: true/' paper/src/main/resources/config.yml > "$stage/Swords/plugins/TickstageSkill/config.yml"
 archive Swords
 mkdir "$stage/check-Swords"
 (cd "$stage/check-Swords" && jar -xf "$out/TickstageSkill-Swords.zip")
 java -jar "$tools/skill-check.jar" --pack "$stage/check-Swords/plugins/TickstageSkill"
 cp "$root/examples/SwordTrace.java" "$tools/"
 java -cp "$tools/preview/target/skill-preview.jar" "$tools/SwordTrace.java" "$stage/check-Swords/plugins/TickstageSkill" > "$tools/replays/swords.tsv" 2> "$tools/replays/swords.log" || { cat "$tools/replays/swords.log" >&2; exit 1; }
+node "$tools/agent/agent.mjs" replay "$stage/check-Swords/plugins/TickstageSkill" "$tools/agent/swords-scenario.json" "$tools/replays/Swords.html"
 archive Tools
 mkdir "$stage/check-tools"
 (

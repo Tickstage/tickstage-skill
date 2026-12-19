@@ -797,7 +797,7 @@ test("the HTML example writes one new replay and refuses to replace it", t => {
   assert.equal(readFileSync(output, "utf8"), "keep");
 });
 
-test("the Studio kit pins one archive, embeds two independent 3D replays and refuses stale inputs", t => {
+test("the Studio kit pins one archive, validates a three-stage object combo and refuses stale inputs", t => {
   const root = mkdtempSync(join(tmpdir(), "studio-kit-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const contents = join(root, "pack");
@@ -837,7 +837,35 @@ test("the Studio kit pins one archive, embeds two independent 3D replays and ref
   assert.ok(readFileSync(join(server, "config.yml"), "utf8").includes(hash("sha1")));
   const checked = spawnSync("java", ["-jar", jar, "--pack", server, "--pack-sha1", hash("sha1")], { encoding: "utf8" });
   assert.equal(checked.status, 0, checked.stderr);
-  assert.match(checked.stdout, /OK bindings 2/);
+  assert.match(checked.stdout, /OK bindings 3/);
+  assert.match(checked.stdout, /OK combos 1/);
+  const comboHtml = readFileSync(join(kit, "preview/prism_sequence.html"), "utf8");
+  const matchCombo = comboHtml.match(/<script type="application\/json" id="trace">(.*?)<\/script>/);
+  assert.ok(matchCombo);
+  const trace = JSON.parse(matchCombo[1]) as import("../src/preview.ts").SkillPreview;
+  assert.equal(trace.combo?.id, "prism:sequence");
+  assert.deepEqual(trace.events.filter(e => e.type === "cast").map(e => e.tick), [0, 24, 58]);
+  assert.deepEqual(trace.events.filter(e => e.type === "release").map(e => e.tick), [4, 24, 58]);
+  const hits = trace.events.filter(e => e.type === "hit");
+  assert.ok(hits.length > 0 && hits.every(e => e.tick > 24 && e.tick < 58 && e.actual === 5));
+  assert.ok(trace.scene);
+  const scene = trace.scene;
+  assert.equal(scene.assets.sha256, hash("sha256"));
+  assert.deepEqual(scene.sounds.map(sound => sound.tick), [4, 26, 58]);
+  const cues = trace.events.filter(e => e.type === "fx");
+  assert.deepEqual(cues.map(e => [e.tick, e.id, e.to]), [
+    [4, "frost_lantern", "caster"], [26, "rune_crystal", "enemy1"], [58, "frost_lantern", "caster"],
+  ]);
+  assert.equal(new Set(cues.map(e => e.instance)).size, 3);
+  for (const cue of cues) {
+    const pose = scene.frames[cue.tick + 10].find(p => p.instance === cue.instance);
+    assert.equal(pose?.model, "testfx:fixture/b");
+    assert.equal(pose?.anchor[0], cue.to === "enemy1" ? 9 : 0);
+    assert.equal(scene.frames[cue.tick + 20].some(p => p.instance === cue.instance), false);
+    const emissions = scene.emissions.filter(e => e.instance === cue.instance);
+    assert.deepEqual(emissions.map(e => e.tick), [cue.tick + 10, cue.tick + 10]);
+    assert.ok(scene.sounds.some(sound => sound.instance === cue.instance && sound.tick === cue.tick));
+  }
   for (const id of ids) {
     const html = readFileSync(join(kit, "preview", id + ".html"), "utf8");
     const match = html.match(/<script type="application\/json" id="trace">(.*?)<\/script>/);

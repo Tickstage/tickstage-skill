@@ -29,7 +29,7 @@ import static dev.tickstage.skill.preview.ScenarioInput.*;
 final class Scenario {
     private static final int MAX_EVENTS = 16_384;
     private static final int MAX_CHECKS = 4096;
-    private static final Set<String> FLAGS = Set.of("--scenario", "--pack", "--effects", "--pack-sha1", "--config");
+    private static final Set<String> FLAGS = Set.of("--scenario", "--format", "--pack", "--effects", "--pack-sha1", "--config");
     private record Check(int tick, String actor, String field, Object expected, Object actual, boolean ok) {}
     private record Report(String schema, boolean ok, int ticks, List<Check> checks, List<JsonObject> events,
                           List<String> errors) {}
@@ -45,7 +45,10 @@ final class Scenario {
     private final SkillSimulation sim;
     private final OfflinePack pack;
 
-    private Scenario(OfflinePack pack, SkillSimulation sim) {
+    private final ScenarioMovie movie;
+
+    private Scenario(OfflinePack pack, SkillSimulation sim, ScenarioMovie movie) {
+        this.movie = movie;
         this.pack = pack;
         this.sim = sim;
     }
@@ -53,17 +56,25 @@ final class Scenario {
     static int run(String[] args, PrintStream out) {
         Report report;
         int code;
+        String page = null;
         try {
             var options = new HashSet<String>();
             var packArgs = new ArrayList<String>();
             Path file = null;
+            boolean html = false;
             for (int i = 0; i < args.length; i += 2) {
                 String flag = args[i];
                 if (!FLAGS.contains(flag) || !options.add(flag) || i + 1 == args.length
                         || args[i + 1].isBlank() || args[i + 1].startsWith("--"))
                     throw new IllegalArgumentException("Invalid scenario option " + flag);
                 if (flag.equals("--scenario")) file = Path.of(args[i + 1]);
-                else { packArgs.add(flag); packArgs.add(args[i + 1]); }
+                else if (flag.equals("--format")) {
+                    html = switch (args[i + 1]) {
+                        case "html" -> true;
+                        case "json" -> false;
+                        default -> throw new IllegalArgumentException("Expected --format json or html");
+                    };
+                } else { packArgs.add(flag); packArgs.add(args[i + 1]); }
             }
             if (file == null || !options.contains("--pack"))
                 throw new IllegalArgumentException("Expected --pack and --scenario");
@@ -77,7 +88,9 @@ final class Scenario {
             }
             var pack = packs.getFirst();
             try (var world = new SkillSimulation(pack.resources())) {
-                report = new Scenario(pack, world).execute(script);
+                var movie = html ? new ScenarioMovie() : null;
+                report = new Scenario(pack, world, movie).execute(script);
+                if (html) page = movie.html(report);
             }
             code = report.ok() ? 0 : 1;
         } catch (IOException | RuntimeException invalid) {
@@ -86,7 +99,7 @@ final class Scenario {
                     List.of(message.substring(0, Math.min(message.length(), 4096))));
             code = 2;
         }
-        out.writeBytes(new Gson().toJson(report).getBytes(StandardCharsets.UTF_8));
+        out.writeBytes((page == null ? new Gson().toJson(report) : page).getBytes(StandardCharsets.UTF_8));
         out.println();
         return out.checkError() ? 1 : code;
     }
@@ -113,12 +126,15 @@ final class Scenario {
         }
         if (errors.isEmpty()) advance(limit);
         if (checks.isEmpty() && errors.isEmpty()) throw new IllegalArgumentException("Expected at least one cast or assertion");
+        if (movie != null) movie.record(tick, sim);
         return new Report("tickstage.scenario.v1", !failed && errors.isEmpty(), tick, checks, events, errors);
     }
 
     private boolean advance(int at) {
         if (at == tick) return true;
         while (tick < at) {
+            // All actions at this tick have finished. Capture before the next tick mutates positions.
+            if (movie != null) movie.record(tick, sim);
             sim.advance(1);
             tick++;
             if (!withinBudget()) return false;
@@ -150,6 +166,7 @@ final class Scenario {
             var box = array(spec, "hitbox", 2, 2);
             sim.setHitbox(actor, number(box.get(0), "width", 0, 64), number(box.get(1), "height", 0, 64));
         }
+        if (movie != null) movie.actor(actor, spec, health);
         sim.setAttribute(actor, "attack", 10);
         sim.setAttribute(actor, "armor", 0);
         if (spec.has("attributes"))
@@ -175,6 +192,7 @@ final class Scenario {
         int level = spec.has("level") ? integer(spec, "level", 1, skill.maxLevel()) : 1;
         var expected = spec.has("expect") ? CastResult.valueOf(id(spec, "expect")) : CastResult.ACCEPTED;
         var result = sim.engine().cast(actor, target, skill, level);
+        if (movie != null && result == CastResult.ACCEPTED) movie.track(actor, skill);
         var e = event(tick, "cast", actor);
         e.addProperty("skill", key);
         if (target != null) e.addProperty("target", names.get(target));

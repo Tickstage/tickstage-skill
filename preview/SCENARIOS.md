@@ -35,4 +35,18 @@ java -jar preview/target/skill-preview.jar --pack /path/to/plugins/TickstageSkil
 
 ## 输出
 
-标准输出始终为单个 JSON 文档，schema 为 tickstage.scenario.v1。退出码 0 表示所有检查通过，1 表示行为不符、运行异常或模拟超出预算，2 表示参数、场景输入或技能包编译错误。检查失败时读取 checks 中 ok 为 false 的记录，查看 tick、actor、field、expected 和 actual；输入或模拟错误见 errors。events 记录脚本动作、对象生命周期和实际伤害，同刻不同引擎事件流按对象事件在前、伤害在后合并。
+默认标准输出为单个 JSON 文档，schema 为 tickstage.scenario.v1。退出码 0 表示所有检查通过，1 表示行为不符、运行异常或模拟超出预算，2 表示参数、场景输入或技能包编译错误。检查失败时读取 checks 中 ok 为 false 的记录，查看 tick、actor、field、expected 和 actual；输入或模拟错误见 errors。events 记录脚本动作、对象生命周期和实际伤害，同刻不同引擎事件流按对象事件在前、伤害在后合并。
+
+## HTML 场景回放
+
+省略 `--format` 或使用 `--format json` 可获得上述 JSON。加上 `--format html` 即可将同一场景保存为可直接打开的离线网页，无需服务器或外部依赖。
+
+```sh
+java -jar preview/target/skill-preview.jar --pack /path/to/plugins/TickstageSkill --scenario swords-scenario.json --format html > swords.html
+```
+
+页面保存第 0 刻至结束刻的真实模拟快照。同一刻的动作全部执行后采样，时间轴上的伤害柱表示该刻总伤害。点击施法标签、失败检查或时序图可以跳转到对应刻。使用空格播放或暂停，左右方向键逐刻移动。拖动画布旋转视角，滚轮缩放，可切换轨迹和碰撞盒。
+
+角色标记和飞行图标只用于展示坐标与状态。没有坐标的逻辑对象只计入数量和状态。碰撞盒显示脚本指定的角色宽度和高度，以及按运动半径展开的碰撞体。若同一拥有者的同一组含多种半径，省略该组碰撞框，避免猜测。场景不包含 Minecraft 客户端模型或原版无敌帧。
+
+退出码 1 仍会生成带错误提示的 HTML，默认跳到第一个失败断言。退出码 2 输出 JSON 诊断，表示没有可用回放。HTML 单独限制为 120000 个角色及对象采样点、32 MiB 数据，超出时请减少时间或对象数量。

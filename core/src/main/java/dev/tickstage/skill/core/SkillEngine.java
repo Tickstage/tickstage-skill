@@ -125,6 +125,8 @@ public final class SkillEngine implements AutoCloseable {
     }
 
     public int activeMotions() { return motions.size(); }
+    /** A bounded snapshot for renderers. Omitting a pose has no effect on gameplay. */
+    public List<ObjectEngine.Pose> movingObjects(int limit) { return objects.poses(limit); }
     public int activeObjects() { return objects.size(); }
     public List<ObjectSnapshot> objects(UUID owner, String group) { return objects.snapshots(owner, group); }
     public int activeZones() { return zones.size(); }

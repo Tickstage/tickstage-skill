@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { compilePack, type SkillPack } from "../src/index.ts";
 import { previewHtml } from "../src/preview.ts";
+import { prismCombo, prismInputs, prismSteps } from "./studio-blades.ts";
 import { frostLantern, runeCrystal } from "./skills.ts";
 
 const [output, studio] = process.argv.slice(2);
@@ -13,8 +14,10 @@ if (!output?.trim() || !studio?.trim() || process.argv.length !== 4)
 
 const root = resolve(output);
 const pack: SkillPack = {
-  skills: [runeCrystal, frostLantern],
+  skills: [runeCrystal, frostLantern, ...prismSteps],
+  combos: [prismCombo],
   bindings: [
+    { trigger: "right_click", material: "IRON_SWORD", combo: prismCombo.id, cancel: true },
     { trigger: "right_click", material: "AMETHYST_SHARD", skill: runeCrystal.id, cancel: true },
     { trigger: "sneak_right_click", material: "AMETHYST_SHARD", skill: frostLantern.id, cancel: true },
   ],
@@ -29,10 +32,13 @@ async function asset(file: string, maxMiB: number) {
   return readFile(path);
 }
 
-// Pin the exact bytes used for both previews and the final pack before creating any output.
+// Pin the exact bytes used for all previews and the final pack before creating any output.
 const archive = await asset("resourcepack.zip", 32);
 const sha1 = createHash("sha1").update(archive).digest("hex");
-const template = await readFile(new URL("../../paper/src/main/resources/config.yml", import.meta.url), "utf8");
+const template = await readFile(new URL("./studio-config.yml", import.meta.url), "utf8").catch(error => {
+  if (error.code !== "ENOENT") throw error;
+  return readFile(new URL("../../paper/src/main/resources/config.yml", import.meta.url), "utf8");
+});
 const config = template.replace(/^  sha1: ""$/m, '  sha1: "' + sha1 + '"');
 if (template === config) throw new Error("未找到默认资源包校验项");
 const files = new Map<string, string | Buffer>(Object.entries(compilePack(pack)));
@@ -57,6 +63,10 @@ try {
     });
     previews.set(id + ".html", html);
   }
+  previews.set("prism_sequence.html", await previewHtml(pack, {
+    combo: prismCombo.id, press: prismInputs, effects, resourcePack, packSha1: sha1,
+    distance: 9, targets: 1, ticks: 170,
+  }));
 } finally {
   await rm(staging, { recursive: true, force: true });
 }

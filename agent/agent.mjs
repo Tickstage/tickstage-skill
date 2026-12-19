@@ -48,15 +48,17 @@ function scenario(pack, file) {
 let importTS;
 async function main() {
   if (!op || op === 'help') return {ok:true,commands:['init NEW_DIR','mechanisms [NAME]',
-    'check PROJECT','build PROJECT NEW_PACK','verify PROJECT NEW_PACK','scenario PACK FILE.json','preview PACK SKILL NEW.html']};
-  if (op === 'preview' && args.length === 3) {
-    phase='preview';
+    'check PROJECT','build PROJECT NEW_PACK','verify PROJECT NEW_PACK','scenario PACK FILE.json','preview PACK SKILL NEW.html','replay PACK SCENARIO.json NEW.html']};
+  if ((op === 'preview' || op === 'replay') && args.length === 3) {
+    phase=op;
     const output=resolve(args[2]);
     ensureNew(output);
-    const result=run('java',['-jar',jar,'--pack',resolve(args[0]),'--skill',args[1],'--format','html']);
-    if (result.status!==0) throw Error(result.stderr || 'Preview failed');
+    const subject=op==='preview'?['--skill',args[1]]:['--scenario',resolve(args[1])];
+    const result=run('java',['-jar',jar,'--pack',resolve(args[0]),...subject,'--format','html']);
+    if (!/<html[ >]/i.test(result.stdout) || (result.status!==0 && !(op==='replay' && result.status===1)))
+      throw Error(result.stderr || result.stdout.slice(0,1000) || 'Preview failed');
     writeFileSync(output,result.stdout,{flag:'wx'});
-    return {ok:true,phase,output};
+    return {ok:result.status===0,phase,output};
   }
   if (op === 'scenario' && args.length === 2) return scenario(...args.map(x=>resolve(x)));
   if (op === 'mechanisms' && args.length <= 1) {
