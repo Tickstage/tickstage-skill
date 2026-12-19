@@ -7,24 +7,27 @@ import java.util.List;
 import java.util.UUID;
 
 public enum AreaTarget {
-    ENEMIES, ALLIES, PARTY;
+    ENEMIES, MOB_PLAYERS, ALLIES, PARTY;
+
+    public boolean hostile() { return this == ENEMIES || this == MOB_PLAYERS; }
 
     public List<UUID> select(AreaQuery query, UUID caster, UUID center, UUID aim, AreaShape shape,
                              int limit, boolean sight) {
+        if (this == MOB_PLAYERS) return List.of();
         return this == ENEMIES ? query.enemies(caster, center, aim, shape, limit, sight)
                 : query.allies(caster, center, aim, shape, limit, sight, this == PARTY);
     }
 
     public boolean permits(AreaQuery query, UUID caster, UUID recipient) {
         return switch (this) {
-            case ENEMIES -> !caster.equals(recipient);
+            case ENEMIES, MOB_PLAYERS -> !caster.equals(recipient);
             case ALLIES -> !caster.equals(recipient) && query.allied(caster, recipient);
             case PARTY -> query.allied(caster, recipient);
         };
     }
 
     public void validate(List<Action> actions) {
-        if (this == ENEMIES) return;
+        if (hostile()) return;
         for (Action action : actions) {
             switch (action) {
                 case Action.Heal ignored -> {}

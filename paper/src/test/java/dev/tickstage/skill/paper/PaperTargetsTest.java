@@ -3,6 +3,8 @@ package dev.tickstage.skill.paper;
 import dev.tickstage.skill.core.DamageRequest;
 import dev.tickstage.skill.core.DamageResult;
 import dev.tickstage.skill.core.geometry.AreaShape;
+import dev.tickstage.skill.core.geometry.AreaTarget;
+import dev.tickstage.skill.core.projectile.Aim;
 import dev.tickstage.skill.core.projectile.Vec3;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
@@ -189,5 +191,36 @@ class PaperTargetsTest {
         assertEquals(DamageResult.unknown(), enabled.damage(new DamageRequest(monster.id, ally.id, "strike", 4, "physical")));
         monster.dead = true;
         assertNoPlayer();
+    }
+
+    @Test void mobPlayersIsExplicitAndRespectsProtection() {
+        var aim = new Aim(new Vec3(0, 1, 0), new Vec3(0, 0, 1));
+        var shape = new AreaShape.Sector(7, 8, 90);
+        var query = disabled.areas();
+        assertEquals(List.of(ally.id), query.aimed(monster.id, aim, shape, 8, true, AreaTarget.ENEMIES));
+        assertEquals(List.of(player.id, next.id), query.aimed(monster.id, aim, shape, 8, true, AreaTarget.MOB_PLAYERS));
+        player.admin = true;
+        assertTrue(query.aimed(player.id, aim, shape, 8, true, AreaTarget.MOB_PLAYERS).isEmpty());
+        player.mode = GameMode.CREATIVE;
+        next.invulnerable = true;
+        assertTrue(query.aimed(monster.id, aim, shape, 8, true, AreaTarget.MOB_PLAYERS).isEmpty());
+        player.mode = GameMode.ADVENTURE;
+        assertEquals(List.of(player.id), query.aimed(monster.id, aim, shape, 8, true, AreaTarget.MOB_PLAYERS));
+        pvp = false;
+        assertTrue(query.aimed(monster.id, aim, shape, 8, true, AreaTarget.MOB_PLAYERS).isEmpty());
+    }
+
+    @Test void warningFollowsBothEdgesAndArcForEveryFacing() {
+        var shape = new AreaShape.Sector(7, 8, 90);
+        var zero = new Vec3(0, 0, 0);
+        for (var direction : List.of(new Vec3(1, 0, 0), new Vec3(-1, 1, -1), new Vec3(0, 0, 1))) {
+            for (int i = 1; i < PaperEffects.RING_POINTS; i++) {
+                var point = PaperEffects.sectorOffset(shape, direction, i).multiply(7);
+                assertTrue(shape.contains(zero, direction, point.multiply(.999999)));
+                if (i >= 8 && i <= 24) assertEquals(7, point.length(), 1e-8);
+                else assertEquals(Math.sqrt(.5), (point.x() * direction.x() + point.z() * direction.z())
+                        / point.length() / Math.hypot(direction.x(), direction.z()), 1e-8);
+            }
+        }
     }
 }

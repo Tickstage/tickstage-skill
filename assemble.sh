@@ -14,6 +14,8 @@ out="$stage/out"
 mkdir "$out"
 
 cp pom.xml "$stage/"
+mkdir "$stage/examples"
+cp -R examples/warden "$stage/examples/"
 for module in core compiler simulation fx-format fx-runtime paper preview; do
   mkdir "$stage/$module"
   cp -R "$module/src" "$module/pom.xml" "$stage/$module/"
@@ -139,8 +141,12 @@ mkdir "$stage/check-tools"
   '
 )
 node "$root/examples/package-content.mjs" "$stage" "$root/examples/displays"
+warden="$stage/Warden/plugins/TickstageSkill"
+mkdir -p "$warden/packs"
+cp -R "$root/examples/warden" "$warden/packs/"
+java -jar "$tools/skill-check.jar" --packs "$warden"
 mkdir "$stage/combined"
-for name in Play Storm Emberblade Swords Gallery; do
+for name in Play Storm Emberblade Swords Gallery Warden; do
   archive "$name"
   (cd "$stage/combined" && jar -xf "$out/TickstageSkill-$name.zip")
 done
@@ -149,4 +155,4 @@ test ! -e "$stage/combined/plugins/TickstageSkill.jar"
 java -jar "$tools/skill-check.jar" --packs "$stage/combined/plugins/TickstageSkill"
 rm -f "$root/target/dist/TickstageSkill-Classes.zip"
 mv "$out"/*.jar "$out"/*.zip "$root/target/dist/"
-echo "已生成 TickstageSkill.jar、内容包 Play、Emberblade、Storm、Swords、Gallery 和离线工具包 Tools，目录 $root/target/dist"
+echo "已生成 TickstageSkill.jar、内容包 Play、Emberblade、Storm、Swords、Gallery、Warden 和离线工具包 Tools，目录 $root/target/dist"

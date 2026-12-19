@@ -569,4 +569,15 @@ class PaperSkillServiceTest {
         assertThrows(IllegalStateException.class, () -> api.stacks(caster, target, "mark"));
         assertThrows(IllegalStateException.class, () -> api.cooldownRemaining(caster, "flash"));
     }
+
+    @Test void metadataReadsCurrentPackAndRejectsUnknownLevels() {
+        var compiler = new dev.tickstage.skill.compiler.SkillCompiler();
+        catalog.put("wave", compiler.compile("wave", "id: wave\ntarget: {type: enemy, range: 12}\nrelease: [{damage: 1}]"));
+        assertEquals("enemy", api.targetType("wave"));
+        assertEquals(12, api.range("wave", 1));
+        assertEquals(-1, api.range("wave", 2));
+        catalog.clear();
+        assertEquals("", api.targetType("wave"));
+        assertEquals(-1, api.range("wave", 1));
+    }
 }

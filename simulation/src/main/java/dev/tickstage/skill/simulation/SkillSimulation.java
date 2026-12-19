@@ -1,6 +1,7 @@
 package dev.tickstage.skill.simulation;
 
 import dev.tickstage.skill.core.CombatWorld;
+import dev.tickstage.skill.core.projectile.Aim;
 import dev.tickstage.skill.core.Action;
 import dev.tickstage.skill.core.CombatLimits;
 import dev.tickstage.skill.core.object.ObjectEvent;
@@ -285,6 +286,15 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
     }
 
     public void setGroundLoaded(boolean loaded) { groundLoaded = loaded; }
+
+    public record Telegraph(long tick, UUID caster, GroundPoint point, Aim aim, AreaShape shape) {}
+    private final List<Telegraph> warnings = new ArrayList<>();
+
+    public List<Telegraph> warnings() { return List.copyOf(warnings); }
+
+    @Override public void telegraph(UUID caster, GroundPoint point, Aim aim, AreaShape shape) {
+        warnings.add(new Telegraph(engine.currentTick(), caster, point, aim, shape));
+    }
 
     public List<Boundary> boundaries() { return List.copyOf(boundaries); }
 

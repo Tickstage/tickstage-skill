@@ -1,0 +1,14 @@
+id: warden:sunder_cone
+name: 裂地横扫
+target: aim
+cast: {duration: 30t, interruptible: true}
+release:
+  - area:
+      at: caster
+      target: mob_players
+      shape: sector
+      radius: 7
+      angle: 90
+      height: 8
+      effects:
+        - damage: {type: magic, amount: 8}

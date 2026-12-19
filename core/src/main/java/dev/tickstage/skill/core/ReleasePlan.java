@@ -76,7 +76,7 @@ final class ReleasePlan extends AbstractList<Action> implements RandomAccess {
                 areas++;
                 needsParty |= zone.spec().target() != AreaTarget.ENEMIES;
             }
-            if (action instanceof Action.Area area) needsParty |= area.target() != AreaTarget.ENEMIES;
+            if (action instanceof Action.Area area) needsParty |= !area.target().hostile();
             if (action instanceof Action.Motion) hasMotion = true;
             if (action instanceof Action.Projectile) shots++;
             if (action instanceof Action.Repeat repeat) {

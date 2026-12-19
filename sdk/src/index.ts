@@ -211,7 +211,7 @@ function checkAreaTarget(target?: AreaTarget) {
 }
 
 export function area(spec: Area) {
-  checkAreaTarget(spec.target);
+  if (spec.target !== "mob_players") checkAreaTarget(spec.target);
   checkPointShape(spec);
   return { area: spec };
 }

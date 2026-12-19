@@ -517,7 +517,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         var result = casts.cast(actor, target == null ? null : target.getUniqueId(), skill, level,
                 caster instanceof Player player ? () -> player.isOnline()
                         && sender.hasPermission(sender == caster ? USE : ADMIN)
-                        && levels.level(actor, skill) >= level : null);
+                        && levels.level(actor, skill) >= level : () -> sender.hasPermission(ADMIN));
         if (result == CastResult.RECOVERING && offer != null && offer.test(engine.recoveryRemaining(actor)))
             return false;
         boolean displayed = sender == caster && caster instanceof Player && feedback.show(actor, skill, result);

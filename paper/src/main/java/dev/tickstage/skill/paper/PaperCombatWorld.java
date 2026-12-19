@@ -2,6 +2,7 @@ package dev.tickstage.skill.paper;
 
 import dev.tickstage.skill.core.Action;
 import dev.tickstage.skill.core.Skill;
+import dev.tickstage.skill.core.projectile.Aim;
 import dev.tickstage.skill.core.CombatWorld;
 import dev.tickstage.skill.core.DamageRequest;
 import dev.tickstage.skill.core.DamageResult;
@@ -200,7 +201,8 @@ final class PaperCombatWorld implements CombatWorld {
 
     @Override
     public boolean combatAvailable(Skill skill, UUID caster, UUID target) {
-        return bridge.available(skill, caster, target);
+        return (!skill.targetsPlayersFromMob() || living(caster) instanceof org.bukkit.entity.Enemy)
+                && bridge.available(skill, caster, target);
     }
 
     @Override
@@ -289,6 +291,14 @@ final class PaperCombatWorld implements CombatWorld {
 
     @Override public boolean pointActive(UUID caster, GroundPoint point) {
         return PaperGround.active(living(caster), point);
+    }
+
+    @Override public void telegraph(UUID caster, GroundPoint point, Aim aim, AreaShape shape) {
+        var source = living(caster);
+        if (source == null || point != null && !PaperGround.active(source, point)) return;
+        var pos = point == null ? aim.origin() : point.position();
+        var center = new Location(source.getWorld(), pos.x(), pos.y() - (point == null ? source.getEyeHeight() : 0), pos.z());
+        effects.warning(center, shape, aim == null ? null : aim.direction());
     }
 
     @Override public void zoneBoundary(UUID caster, UUID center, GroundPoint point, AreaShape shape) {

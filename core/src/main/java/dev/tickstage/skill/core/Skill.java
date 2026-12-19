@@ -13,6 +13,10 @@ public record Skill(String id, String name, double range, Preparation preparatio
                     List<Action> release, Map<String, Double> cost, Target target, int recoveryTicks, int maxLevel) {
     public enum Target { SELF, ENEMY, ALLY, AIM, POINT }
 
+    public boolean targetsPlayersFromMob() {
+        return release.getFirst() instanceof Action.Area area && area.target() == AreaTarget.MOB_PLAYERS;
+    }
+
     public boolean pointTarget() { return target == Target.POINT; }
     public boolean needsNoEntity() { return aimTarget() || pointTarget(); }
 
@@ -85,6 +89,13 @@ public record Skill(String id, String name, double range, Preparation preparatio
         release = new ReleasePlan(release, cost.keySet());
         java.util.Objects.requireNonNull(target);
         checkPoint(target, preparation.fx(), release);
+        for (var action : release) {
+            if (action instanceof Action.Area area && area.target() == AreaTarget.MOB_PLAYERS
+                    && (release.size() != 1 || preparation.windupTicks() == 0 || preparation.charge() != null
+                    || !(target == Target.POINT && area.shape() instanceof AreaShape.Cylinder
+                    || target == Target.AIM && area.shape() instanceof AreaShape.Sector)))
+                throw new IllegalArgumentException("mob_players requires a windup and one point cylinder or aimed sector");
+        }
         if (target == Target.AIM) {
             if (preparation.fx() != null && preparation.fx().at() == Action.Fx.Anchor.TARGET)
                 throw new IllegalArgumentException("Aimed preparation FX requires caster or origin");

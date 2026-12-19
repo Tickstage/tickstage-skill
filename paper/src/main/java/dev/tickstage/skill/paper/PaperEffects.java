@@ -114,7 +114,33 @@ final class PaperEffects implements ObjectDisplays.Particles {
         }
     }
 
+    private static final Particle.DustOptions WARNING = new Particle.DustOptions(Color.fromRGB(255, 63, 18), 1.5f);
+
+    static Vec3 sectorOffset(AreaShape.Sector sector, Vec3 direction, int index) {
+        double half = Math.toRadians(sector.angleDegrees() / 2);
+        double forward = Math.atan2(direction.z(), direction.x());
+        int side = RING_POINTS / 4;
+        double angle = forward + half * Math.clamp((index - 2.0 * side) / side, -1, 1);
+        double scale = Math.min(1, (double) Math.min(index, RING_POINTS - index) / side);
+        return new Vec3(Math.cos(angle) * scale, 0, Math.sin(angle) * scale);
+    }
+
+    void warning(Location center, AreaShape shape, Vec3 direction) {
+        if (!budget.enabled() || !audience.any()) return;
+        if (shape instanceof AreaShape.Cylinder cylinder) {
+            draw(center, .12, UNIT_CIRCLE, cylinder.radius(), cylinder.radius(), WARNING);
+        } else if (shape instanceof AreaShape.Sector sector) {
+            var offsets = new Vec3[RING_POINTS];
+            for (int i = 0; i < offsets.length; i++) offsets[i] = sectorOffset(sector, direction, i);
+            draw(center, .12, offsets, sector.radius(), sector.radius(), WARNING);
+        }
+    }
+
     private void draw(Location center, double height, Vec3[] offsets, double halfX, double halfZ) {
+        draw(center, height, offsets, halfX, halfZ, BLUE);
+    }
+
+    private void draw(Location center, double height, Vec3[] offsets, double halfX, double halfZ, Particle.DustOptions tint) {
         var world = center.getWorld();
         double padding = offsets == RING ? 0 : Math.max(halfX, halfZ);
         double radius = RANGE + padding;
@@ -136,7 +162,7 @@ final class PaperEffects implements ObjectDisplays.Particles {
             var recipients = viewers.sampleAt(i);
             if (recipients.isEmpty()) continue;
             var offset = offsets[i];
-            var color = i % (RING_POINTS / 4) == 0 ? WHITE : BLUE;
+            var color = i % (RING_POINTS / 4) == 0 ? WHITE : tint;
             world.spawnParticle(Particle.DUST, recipients, null, center.getX() + offset.x() * halfX, center.getY() + height,
                     center.getZ() + offset.z() * halfZ, 1, 0, 0, 0, 0, color, true);
             sent += recipients.size();

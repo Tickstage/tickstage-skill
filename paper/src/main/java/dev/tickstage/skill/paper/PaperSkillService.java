@@ -57,16 +57,8 @@ final class PaperSkillService implements TickstageSkillApi {
     }
 
     @Override
-    public Result cast(UUID caster, UUID target, String skillId, int level) {
-        return castInternal(caster, target, skillId, level, null);
-    }
-
-    @Override
     public Result cast(UUID caster, UUID target, String skillId, int level, BooleanSupplier permit) {
-        return castInternal(caster, target, skillId, level, Objects.requireNonNull(permit));
-    }
-
-    private Result castInternal(UUID caster, UUID target, String skillId, int level, BooleanSupplier permit) {
+        Objects.requireNonNull(permit);
         checkThread();
         if (engine == null) return Result.CLOSED;
         if (events.delivering()) return Result.BUSY;
@@ -76,16 +68,8 @@ final class PaperSkillService implements TickstageSkillApi {
     }
 
     @Override
-    public Result castAt(UUID caster, GroundPoint point, String skillId, int level) {
-        return castInternal(caster, point, skillId, level, null);
-    }
-
-    @Override
     public Result castAt(UUID caster, GroundPoint point, String skillId, int level, BooleanSupplier permit) {
-        return castInternal(caster, point, skillId, level, Objects.requireNonNull(permit));
-    }
-
-    private Result castInternal(UUID caster, GroundPoint point, String skillId, int level, BooleanSupplier permit) {
+        Objects.requireNonNull(permit);
         checkThread();
         if (engine == null) return Result.CLOSED;
         if (events.delivering()) return Result.BUSY;

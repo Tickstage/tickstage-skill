@@ -28,7 +28,7 @@ fi
 cp -R pack "$plugins/TickstageSkill"
 java -jar "$stage/check.jar" --pack "$plugins/TickstageSkill" --actions actions.json
 cp="$jar:$paper"
-while IFS= read -r file; do cp="$cp:$file"; done < <(find "$cache/net/kyori" "$cache/net/md-5" -name '*.jar' | sort)
+while IFS= read -r file; do cp="$cp:$file"; done < <(find "$cache/net/kyori" "$cache/net/md-5" -name '*.jar' ! -name '*-sources.jar' ! -name '*-javadoc.jar' | sort)
 javac --release 21 -encoding UTF-8 -proc:none -cp "$cp" -d "$stage/classes" src/*.java
 javac --release 21 -encoding UTF-8 -proc:none -cp "$cp:$stage/classes" -d "$stage/tests" test/*.java
 java -ea -cp "$cp:$stage/classes:$stage/tests" dev.tickstage.example.AccountsTest

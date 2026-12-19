@@ -1,0 +1,13 @@
+id: warden:quake_slam
+name: 震地重击
+target: {type: point, range: 16}
+cast: {duration: 24t, interruptible: true}
+release:
+  - area:
+      at: point
+      target: mob_players
+      shape: cylinder
+      radius: 4
+      height: 5
+      effects:
+        - damage: {type: magic, amount: 6}

@@ -78,7 +78,8 @@ interface AreaSelection {
   sight?: boolean;
 }
 
-export type Area = (ZoneShape | (DirectionalShape & { at?: Target })) & AreaSelection & {
+export type Area = (ZoneShape | (DirectionalShape & { at?: Target })) & Omit<AreaSelection, "target"> & {
+  target?: AreaTarget | "mob_players";
   effects: readonly Immediate[];
 };
 

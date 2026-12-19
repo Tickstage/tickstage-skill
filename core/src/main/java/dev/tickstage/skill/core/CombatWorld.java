@@ -15,6 +15,8 @@ import java.util.UUID;
 public interface CombatWorld {
     boolean active(UUID actor);
 
+    default void telegraph(UUID caster, GroundPoint point, Aim aim, AreaShape shape) {}
+
     default boolean combatAvailable() { return true; }
 
     default boolean combatAvailable(Skill skill) { return combatAvailable(); }

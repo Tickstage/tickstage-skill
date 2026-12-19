@@ -83,7 +83,9 @@ final class PaperAreas implements AreaQuery {
 
     private List<UUID> select(LivingEntity source, Vec3 origin, Vec3 direction, AreaShape shape, int limit,
                               boolean sight, AreaTarget recipients, Vec3 sightOrigin) {
-        boolean friendly = recipients != AreaTarget.ENEMIES;
+        boolean players = recipients == AreaTarget.MOB_PLAYERS;
+        if (players && !(source instanceof org.bukkit.entity.Enemy)) return List.of();
+        boolean friendly = !recipients.hostile();
         if (friendly && (!PaperParty.eligible(source) || !party.available())) return List.of();
         World world = source.getWorld();
         var nearest = new Nearest(origin, direction, shape, limit,
@@ -92,7 +94,7 @@ final class PaperAreas implements AreaQuery {
         if (box.min().equals(box.max())) return List.of();
         Vec3 low = box.min(), high = box.max();
         var bounds = new BoundingBox(low.x(), low.y(), low.z(), high.x(), high.y(), high.z()).expand(1e-7);
-        var filter = friendly ? PaperTargets.PLAYERS : combat.automatic(source);
+        var filter = friendly || players ? PaperTargets.PLAYERS : combat.automatic(source);
         var members = friendly ? party.members((Player) source) : null;
         for (var entity : world.getNearbyEntities(bounds, filter)) {
             var candidate = (LivingEntity) entity;

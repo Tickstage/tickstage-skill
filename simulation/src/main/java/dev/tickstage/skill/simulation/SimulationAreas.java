@@ -44,14 +44,14 @@ public final class SimulationAreas implements AreaQuery {
     public List<UUID> aimed(UUID caster, Aim aim, AreaShape shape, int limit, boolean sight, AreaTarget target) {
         if (!simulation.active(caster)) return List.of();
         return select(caster, aim.origin(), aim.direction(), shape, limit, sight,
-                target != AreaTarget.ENEMIES, target == AreaTarget.PARTY);
+                !target.hostile(), target == AreaTarget.PARTY);
     }
 
     @Override
     public List<UUID> atPoint(UUID caster, GroundPoint point, AreaShape shape, int limit, boolean sight, AreaTarget target) {
         if (!simulation.pointActive(caster, point)) return List.of();
         return select(caster, point.position(), new Vec3(0, 0, 1), shape, limit, sight,
-                target != AreaTarget.ENEMIES, target == AreaTarget.PARTY, point.above());
+                !target.hostile(), target == AreaTarget.PARTY, point.above());
     }
 
     private List<UUID> select(UUID caster, Vec3 origin, Vec3 direction, AreaShape shape, int limit,

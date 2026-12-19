@@ -387,7 +387,9 @@ public final class SkillCompiler {
                     "radius", "height", "angle", "width", "depth", "length");
             var anchor = areaAnchor(fields.get("at"), AreaAnchor.TARGET);
             var shape = areaShape(fields, anchor == AreaAnchor.POINT);
-            var target = areaTarget(fields.get("target"));
+            var recipients = fields.get("target");
+            var target = recipients != null && recipients.string().equals("mob_players")
+                    ? AreaTarget.MOB_PLAYERS : areaTarget(recipients);
             int limit = fields.get("limit") == null ? 16 : fields.get("limit").integer(1, 64);
             boolean sight = fields.get("sight") == null || fields.get("sight").bool();
             return new Action.Area(shape, anchor, limit, sight, areaEffects(fields.require("effects"), target), target);

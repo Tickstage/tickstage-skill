@@ -51,6 +51,7 @@ public final class SkillEngine implements AutoCloseable {
     private final MotionEngine motions;
     private final ControlState controls = new ControlState();
     private final StatusEngine statuses = new StatusEngine(new StatusEffects());
+    private final java.util.LinkedHashSet<Cast> warnings = new java.util.LinkedHashSet<>();
     private final Map<UUID, Cast> active = new HashMap<>();
     private final Map<Long, LinkedHashSet<Cast>> schedule = new HashMap<>();
     private static final String RECOVERY = "";
@@ -337,6 +338,7 @@ public final class SkillEngine implements AutoCloseable {
             objects.tick();
             objects.move(world, this::objectImpact);
             if (flights != null) flights.tick();
+            if (!warnings.isEmpty()) for (Cast cast : List.copyOf(warnings)) cast.refreshWarning();
             var due = schedule.get(now);
             while (!dispatch.closed() && due != null && !due.isEmpty()) {
                 Cast cast = due.removeFirst();
@@ -475,6 +477,7 @@ public final class SkillEngine implements AutoCloseable {
 
     private void finish(Cast cast) {
         if (active.remove(cast.caster, cast)) {
+            warnings.remove(cast);
             cast.handle.endedAt = now;
             cast.claim.release();
             unschedule(cast);
@@ -551,14 +554,7 @@ public final class SkillEngine implements AutoCloseable {
                         return CastResult.EXTENSION_UNAVAILABLE;
                     }
                 }
-                if (cast.permit != null) {
-                    try {
-                        if (!cast.permit.getAsBoolean() || !cast.running()) return CastResult.NOT_AUTHORIZED;
-                    } catch (RuntimeException failure) {
-                        report(cast.caster, cast.skill.id(), failure);
-                        return CastResult.NOT_AUTHORIZED;
-                    }
-                }
+                if (!cast.authorized()) return CastResult.NOT_AUTHORIZED;
                 Action operation = cast.skill.plan().objectAction;
                 if (operation instanceof Action.Spawn spawn && spawn.spec().motion() != null) {
                     if (space == null) return CastResult.COMBAT_UNAVAILABLE;
@@ -628,6 +624,10 @@ public final class SkillEngine implements AutoCloseable {
                 }
                 if (windup) {
                     cast.scheduleAfter(cast.skill.windupTicks());
+                    if (cast.skill.targetsPlayersFromMob()) {
+                        warnings.add(cast);
+                        cast.warn();
+                    }
                     return CastResult.ACCEPTED;
                 }
                 if (charge != null) {
@@ -794,9 +794,38 @@ public final class SkillEngine implements AutoCloseable {
             pending++;
         }
 
+        boolean authorized() {
+            try {
+                return (permit == null || permit.getAsBoolean()) && running();
+            } catch (RuntimeException failure) {
+                report(caster, skill.id(), failure);
+                return false;
+            }
+        }
+
+        void refreshWarning() {
+            if (!running() || due <= now || (due - now) % 3 != 0) return;
+            if (authorized()) warn();
+            else if (running()) {
+                handle.result = CastResult.NOT_AUTHORIZED;
+                handle.phase = CastStatus.Phase.FAILED;
+                finish(this);
+            }
+        }
+
+        void warn() {
+            try {
+                world.telegraph(caster, point, aim, ((Action.Area) skill.release().getFirst()).shape());
+            } catch (RuntimeException error) {
+                report(caster, skill.id(), error);
+            }
+        }
+
         boolean captureAim() {
+            if (skill.targetsPlayersFromMob() && aim != null) return running();
             aim = world.aim(caster).orElse(null);
-            return aim != null && running();
+            return aim != null && running() && (!skill.targetsPlayersFromMob()
+                    || Math.hypot(aim.direction().x(), aim.direction().z()) > 1e-8);
         }
 
         boolean canAssist() {

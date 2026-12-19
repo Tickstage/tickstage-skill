@@ -120,7 +120,7 @@ export const mechanismCatalog: { version: 1; actions: Record<PrimaryKey<Action>,
       pierce: field("integer", false, { min: 0, max: 16 }), onHit: effects,
     }, { projectile: { speed: 24, range: 16, onHit: hit } }, "偏航和俯仰偏移仅限 aim，追踪需要实体目标。"),
     area: action("选择范围内的目标", {
-      ...area, effects, shape: field("enum", false, { values: [...volumes, "sector", "cone", "capsule"] }),
+      ...area, effects, target: field("enum", false, { values: ["enemies", "allies", "party", "mob_players"] }), shape: field("enum", false, { values: [...volumes, "sector", "cone", "capsule"] }),
       angle: field("number", false, { exclusiveMin: 0, max: 360 }), length: distance,
     }, { area: { radius: 3, effects: hit } }, dimensions, "扇形还需高度和角度，圆锥和胶囊需长度和半径，定点只支持球、圆柱和盒子。"),
     zone: action("持续检测区域内的目标", {

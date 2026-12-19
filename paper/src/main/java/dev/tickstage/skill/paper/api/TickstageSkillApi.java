@@ -22,11 +22,15 @@ public interface TickstageSkillApi {
         return cast(caster, target, skillId, 1);
     }
 
-    Result cast(UUID caster, UUID target, String skillId, int level);
+    default Result cast(UUID caster, UUID target, String skillId, int level) {
+        return cast(caster, target, skillId, level, () -> true);
+    }
 
     Result cast(UUID caster, UUID target, String skillId, int level, BooleanSupplier permit);
 
-    Result castAt(UUID caster, GroundPoint point, String skillId, int level);
+    default Result castAt(UUID caster, GroundPoint point, String skillId, int level) {
+        return castAt(caster, point, skillId, level, () -> true);
+    }
 
     Result castAt(UUID caster, GroundPoint point, String skillId, int level, BooleanSupplier permit);
 
