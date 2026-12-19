@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.Set;
 
 /** One motion per moving actor. A valid replacement starts on the next host tick. */
 public final class MotionEngine implements AutoCloseable {
@@ -30,13 +31,17 @@ public final class MotionEngine implements AutoCloseable {
 
     /** An untargeted dash follows the horizontal launch heading for its entire distance. */
     public boolean startDash(UUID actor, Vec3 direction, MotionSpec spec) {
+        return startDash(actor, direction, spec, null);
+    }
+
+    public boolean startDash(UUID actor, Vec3 direction, MotionSpec spec, String skill) {
         if (spec == null || spec.kind() != MotionSpec.Kind.DASH) return false;
         var heading = MotionPlan.dashHeading(direction);
         if (heading == null) return false;
         UUID origin = dashWorld(actor);
         if (origin == null) return false;
         var plan = new MotionPlan(spec, heading, spec.distance());
-        replace(new Track(actor, null, actor, origin, plan));
+        replace(new Track(actor, null, actor, origin, plan, skill));
         return true;
     }
 
@@ -56,6 +61,10 @@ public final class MotionEngine implements AutoCloseable {
     }
 
     public boolean start(UUID caster, UUID target, MotionSpec spec) {
+        return start(caster, target, spec, null);
+    }
+
+    public boolean start(UUID caster, UUID target, MotionSpec spec, String skill) {
         if (closed || starting || target == null || caster.equals(target)) return false;
         starting = true;
         try {
@@ -65,7 +74,7 @@ public final class MotionEngine implements AutoCloseable {
             var plan = MotionPlan.create(spec, frame.get());
             if (plan.isEmpty()) return false;
             var mover = spec.kind() == MotionSpec.Kind.DASH ? caster : target;
-            replace(new Track(caster, target, mover, frame.get().world(), plan.get()));
+            replace(new Track(caster, target, mover, frame.get().world(), plan.get(), skill));
             return true;
         } catch (RuntimeException error) {
             report(caster, error);
@@ -105,6 +114,12 @@ public final class MotionEngine implements AutoCloseable {
         if (track == null) return false;
         unindex(track);
         return true;
+    }
+
+    public int clearSkills(Set<String> ids) {
+        var selected = tracks.values().stream().filter(t -> t.skill != null && ids.contains(t.skill)).toList();
+        selected.forEach(this::finish);
+        return selected.size();
     }
 
     public void forget(UUID actor) {
@@ -165,12 +180,14 @@ public final class MotionEngine implements AutoCloseable {
     private static final class Track {
         final UUID caster, target, mover, world;
         final MotionPlan plan;
+        final String skill;
         int age;
         Track previous, next;
 
         UUID counterpart() { return mover.equals(caster) ? target : caster; }
 
-        Track(UUID caster, UUID target, UUID mover, UUID world, MotionPlan plan) {
+        Track(UUID caster, UUID target, UUID mover, UUID world, MotionPlan plan, String skill) {
+            this.skill = skill;
             this.caster = caster;
             this.target = target;
             this.mover = mover;

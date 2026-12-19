@@ -33,6 +33,19 @@ class ProjectileEngineTest {
         public void onProjectileError(UUID owner, long id, RuntimeException error) { errors.add(error); }
     }
 
+    @Test void unloadRetiresReflectedProgramButLeavesTheNewOwnersOtherShotsAlone() {
+        var engine = new ProjectileEngine(new World());
+        long id = engine.launch(OWNER, A, START, EAST, FAST, (o, a) -> fail(), 3, "a:fire");
+        assertTrue(engine.reflect(id, A, EAST));
+        long survivor = engine.launch(A, B, START, EAST, FAST, (o, a) -> fail(), 8, "b:fire");
+        assertEquals(0, engine.clearCast(OWNER, 3));
+        assertEquals(1, engine.clearSkills(Set.of("a:fire")));
+        assertTrue(engine.state(id).isEmpty());
+        assertTrue(engine.state(survivor).isPresent());
+        assertEquals(1, engine.clearOwned(A));
+        assertEquals(0, engine.size());
+    }
+
     @Test void clearByCastUnlinksSiblingsEvenWhenCalledInsideHit() {
         var engine = new ProjectileEngine(new ContactWorld());
         engine.launch(OWNER, A, START, EAST, FAST, (source, target) -> {

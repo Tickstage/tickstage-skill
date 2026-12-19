@@ -1,3 +1,4 @@
+import { orderPacks } from "./packs.ts";
 import { checkWrite, command, spawn } from "./objects.ts";
 import { defineBindings, defineCombo } from "./combo.ts";
 import { definePassives, defineResources, defineStatus } from "./definitions.ts";
@@ -7,7 +8,7 @@ import { checkFxId, checkPackReferences, identifier } from "./validation.ts";
 import type { Condition, Formula } from "./condition.ts";
 import type {
   Action, Area, AreaTarget, Chain, Combo, Cue, DamageOptions, Duration, Fragment, Fx, FxAnchor, Immediate, InputBinding, Motion, Passive,
-  Projectile, RepeatEffect, ResourceChange, Resources, Skill, SkillPack, StatusDefinition, StatusRef, Target, TimelineEffect, Zone,
+  Projectile, RepeatEffect, ResourceChange, Resources, Skill, SkillPack, NamedSkillPack, StatusDefinition, StatusRef, Target, TimelineEffect, Zone,
 } from "./types.ts";
 
 export { and, balance, compare, not, or, param, stacks, type Comparison, type Condition, type Formula } from "./condition.ts";
@@ -293,7 +294,7 @@ export function serializeFragment(fragment: Fragment): string {
   return encode(defineFragment(fragment));
 }
 
-function encode(document: Skill | Combo | Fragment | readonly InputBinding[] | StatusDefinition | Resources | readonly Passive[]): string {
+function encode(document: object): string {
   const json = JSON.stringify(document, (_key, value) => {
     if (typeof value === "number" && (!Number.isFinite(value) || /e/i.test(String(value)))) {
       throw new RangeError("Expected a finite decimal without exponent");
@@ -307,6 +308,11 @@ function encode(document: Skill | Combo | Fragment | readonly InputBinding[] | S
 /** Produce immutable, portable relative paths and YAML-compatible file contents without I/O. */
 export function compilePack(pack: SkillPack): Readonly<Record<string, string>> {
   if (!Array.isArray(pack.skills) || !pack.skills.length) throw new RangeError("Expected at least one skill");
+  return packFiles(pack);
+}
+
+// Named packs may contain only shared resources or templates.
+function packFiles(pack: SkillPack): Readonly<Record<string, string>> {
   const files: Record<string, string> = {};
   function add<T extends { id: string }>(directory: string, entries: readonly T[], render: (entry: T) => string) {
     for (const entry of entries) {
@@ -332,5 +338,18 @@ export function compilePack(pack: SkillPack): Readonly<Record<string, string>> {
   if (pack.passives !== undefined) files["passives.yml"] = serializePassives(pack.passives);
   if (pack.bindings !== undefined) files["bindings.yml"] = serializeBindings(pack.bindings);
   checkPackReferences(pack);
+  return Object.freeze(files);
+}
+
+/** Export a complete, portable TickstageSkill root without writing to disk. */
+export function compilePacks(packs: readonly NamedSkillPack[]): Readonly<Record<string, string>> {
+  const files: Record<string, string> = {};
+  for (const pack of orderPacks(packs)) {
+    const { id, namespaces, depends, displays } = pack;
+    const root = "packs/" + id + "/";
+    files[root + "pack.yml"] = encode({ id, namespaces, depends });
+    if (displays !== undefined) files[root + "displays.yml"] = encode(displays);
+    for (const [path, body] of Object.entries(packFiles(pack))) files[root + path] = body;
+  }
   return Object.freeze(files);
 }

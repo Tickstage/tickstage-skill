@@ -44,9 +44,14 @@ public final class ProjectileEngine implements AutoCloseable {
 
     public long launch(UUID owner, UUID target, Vec3 origin, Vec3 direction, ProjectileSpec spec,
                        BiConsumer<UUID, UUID> onHit, long castId) {
+        return launch(owner, target, origin, direction, spec, onHit, castId, null);
+    }
+
+    public long launch(UUID owner, UUID target, Vec3 origin, Vec3 direction, ProjectileSpec spec,
+                       BiConsumer<UUID, UUID> onHit, long castId, String skill) {
         if (castId < 0) throw new IllegalArgumentException("Negative cast ID");
         if (closed) throw new IllegalStateException("Projectile engine closed");
-        Flight flight = new Flight(++lastId, owner, target, origin, direction, spec, onHit, castId);
+        Flight flight = new Flight(++lastId, owner, target, origin, direction, spec, onHit, castId, skill);
         flights.put(flight.id, flight);
         index(flight);
         return flight.id;
@@ -120,6 +125,20 @@ public final class ProjectileEngine implements AutoCloseable {
         return count;
     }
 
+    /** Reflection transfers actor ownership, but the onHit program still belongs to its skill. */
+    public int clearSkills(Set<String> ids) {
+        int removed = 0;
+        for (var it = flights.values().iterator(); it.hasNext(); ) {
+            var flight = it.next();
+            if (flight.skill == null || !ids.contains(flight.skill)) continue;
+            it.remove();
+            unindex(flight);
+            flight.cancelled = true;
+            removed++;
+        }
+        return removed;
+    }
+
     public int clearOwned(UUID owner) {
         Flight flight = byOwner.remove(owner);
         int count = 0;
@@ -171,6 +190,7 @@ public final class ProjectileEngine implements AutoCloseable {
     private final class Flight {
         final long id;
         long castId;
+        final String skill;
         final ProjectileSpec spec;
         final BiConsumer<UUID, UUID> onHit;
         final Set<UUID> hits = new HashSet<>();
@@ -183,7 +203,8 @@ public final class ProjectileEngine implements AutoCloseable {
         double distance, roundingError;
 
         Flight(long id, UUID owner, UUID target, Vec3 origin, Vec3 direction, ProjectileSpec spec,
-               BiConsumer<UUID, UUID> onHit, long castId) {
+               BiConsumer<UUID, UUID> onHit, long castId, String skill) {
+            this.skill = skill;
             this.id = id;
             this.castId = castId;
             this.owner = Objects.requireNonNull(owner);

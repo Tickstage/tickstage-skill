@@ -45,6 +45,9 @@ final class BufferedBindings {
 
     void tick(BiConsumer<UUID, Intent> replay) { queue.tick(replay); }
     void forget(UUID actor) { queue.forget(actor); }
+    void retire(java.util.Set<String> skills, java.util.Set<String> combos) {
+        queue.removeIf(intent -> (intent.binding().combo() ? combos : skills).contains(intent.binding().skill()));
+    }
     void clear() { queue.clear(); }
     int size() { return queue.size(); }
 }

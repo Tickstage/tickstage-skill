@@ -16,6 +16,32 @@ class ResourcePoolTest {
             "rage", new ResourceDefinition(20, 0, 5),
             "energy", new ResourceDefinition(10, 8, 0)));
 
+    @Test void reconfigurePreservesIdenticalBalancesAndDropsStaleDeadlinesAndFullMarkers() {
+        pool.add(actor, "mana", -80, 0);
+        pool.add(actor, "energy", -4, 0);
+        pool.add(other, "rage", 20, 0);
+        pool.add(actor, "rage", 10, 0);
+        assertEquals(2, pool.scheduledTicks());
+        pool.tick(10);
+        assertThrows(IllegalArgumentException.class,
+                () -> pool.reconfigure(Map.of("Bad", new ResourceDefinition(1, 1, 0))));
+        assertEquals(4, pool.amount(actor, "energy", 10));
+        var next = new HashMap<>(Map.of("mana", new ResourceDefinition(100, 100, 10),
+                "energy", new ResourceDefinition(9, 3, 0)));
+        pool.reconfigure(next);
+        next.clear();
+        assertEquals(1, pool.scheduledTicks());
+        assertEquals(30, pool.amount(actor, "mana", 20));
+        assertEquals(3, pool.amount(actor, "energy", 20));
+        assertThrows(IllegalArgumentException.class, () -> pool.amount(other, "rage", 20));
+        pool.reconfigure(Map.of("rage", new ResourceDefinition(20, 0, 5)));
+        assertEquals(0, pool.trackedBalances());
+        assertEquals(0, pool.scheduledTicks());
+        assertEquals(0, pool.amount(other, "rage", 20));
+        assertEquals(0, pool.amount(actor, "rage", 20));
+        assertThrows(IllegalArgumentException.class, () -> pool.tick(19));
+    }
+
     @Test void checkDoesNotChargeAndPaymentRechecksEveryResource() {
         Map<String, Double> cost = Map.of("mana", 60d, "energy", 7d);
         assertTrue(pool.canPay(actor, cost, 0));

@@ -400,6 +400,23 @@ public final class SkillEngine implements AutoCloseable {
         } finally { dispatch.leave(); }
     }
 
+    /** Pack teardown scans only live instances. Cooldowns and settled gameplay remain intact.
+     * The host must run this outside combat dispatch, before retiring any resource definitions. */
+    public int clearSkills(Set<String> ids) {
+        var selected = Set.copyOf(ids);
+        if (selected.isEmpty()) return 0;
+        if (dispatch.closed() || dispatch.busy()) throw new IllegalStateException("Cannot unload skills during dispatch or after close");
+        dispatch.enter();
+        try {
+            int removed = 0;
+            for (var cast : List.copyOf(active.values()))
+                if (selected.contains(cast.skill.id()) && cancelInternal(cast.caster)) removed++;
+            return removed + objects.clearSkills(selected) + zones.clearSkills(selected)
+                    + (flights == null ? 0 : flights.clearSkills(selected)) + effects.clearSkills(selected)
+                    + statuses.clearSkills(selected) + motions.clearSkills(selected);
+        } finally { dispatch.leave(); }
+    }
+
     public int clearOwned(UUID owner) {
         Objects.requireNonNull(owner);
         if (dispatch.closed() || dispatch.busy()) return 0;
@@ -927,7 +944,7 @@ public final class SkillEngine implements AutoCloseable {
                 claim.launch();
                 launch(caster, current, skill.id(), shot, power.snapshot(), aim);
             } else if (aim != null && action instanceof Action.Motion move) {
-                if (rooted(caster) || !motions.startDash(caster, aim.direction(), move.spec())) return false;
+                if (rooted(caster) || !motions.startDash(caster, aim.direction(), move.spec(), skill.id())) return false;
             } else {
                 effects.batch(caster, from, current, skill.id(), this, power,
                         skill.allyTarget() ? AreaTarget.ALLIES : null, point).apply(action);
@@ -963,6 +980,6 @@ public final class SkillEngine implements AutoCloseable {
         flights.launch(owner, primary, origin, direction, shot.spec(), (source, victim) ->
                 effects.batch(source, source, victim, skillId, null,
                         source.equals(owner) ? power : new Power(power.level(), power.scale(), power.variables()),
-                        null, null).run(shot.onHit()), power.castId());
+                        null, null).run(shot.onHit()), power.castId(), skillId);
     }
 }

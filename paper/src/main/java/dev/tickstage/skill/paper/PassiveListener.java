@@ -58,6 +58,10 @@ final class PassiveListener implements Listener {
     }
 
     void reload(List<Passive> rules, Map<String, Skill> skills) {
+        reload(rules, skills, null);
+    }
+
+    void reload(List<Passive> rules, Map<String, Skill> skills, java.util.Set<String> retired) {
         if (closed) return;
         var index = new EnumMap<PassiveTrigger, List<Passive>>(PassiveTrigger.class);
         for (Passive rule : rules) {
@@ -66,7 +70,8 @@ final class PassiveListener implements Listener {
         }
         this.skills = Map.copyOf(skills);
         byTrigger = index;
-        queue.clear();
+        if (retired == null) queue.clear();
+        else queue.clearSkills(retired);
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)

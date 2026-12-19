@@ -25,7 +25,7 @@ final class SkillFeedback {
     private static final int BAR_WIDTH = 10;
     private final LinkedHashMap<UUID, Notice> viewers = new LinkedHashMap<>();
     private final SkillEngine engine;
-    private final Map<String, String> labels;
+    private Map<String, String> labels;
     private final BiPredicate<UUID, Component> send;
     private final DecimalFormat balance = new DecimalFormat("0.#", DecimalFormatSymbols.getInstance(Locale.ROOT));
     private boolean enabled;
@@ -183,6 +183,11 @@ final class SkillFeedback {
         } catch (RuntimeException failure) {
             return false;
         }
+    }
+
+    void refresh(Map<String, String> next, Set<String> retired) {
+        labels = Map.copyOf(next);
+        viewers.values().removeIf(n -> retired.contains(n.id) || n.resource != null && !labels.containsKey(n.resource));
     }
 
     void forget(UUID actor) { viewers.remove(actor); }

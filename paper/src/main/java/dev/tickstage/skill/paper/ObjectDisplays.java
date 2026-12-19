@@ -46,7 +46,7 @@ final class ObjectDisplays implements Consumer<ObjectEvent>, AutoCloseable {
     private record Voice(UUID owner, String group, String cue) {}
     private record Visual(ItemDisplay entity, Pose pose, Vec3 forward, UUID instance, Quaternionf rotation) {}
 
-    private final Map<String, ObjectStyle> styles;
+    private Map<String, ObjectStyle> styles;
     private final Particles effects;
     private final Attachment attachment;
     private final boolean packConfigured;
@@ -82,6 +82,14 @@ final class ObjectDisplays implements Consumer<ObjectEvent>, AutoCloseable {
         this.limit = Math.clamp(limit, 0, 512);
         this.sounds = sounds;
         this.equip = equip;
+    }
+
+    void replaceStyles(Map<String, ObjectStyle> next) {
+        for (var entry : List.copyOf(active.entrySet())) {
+            String group = entry.getValue().pose().group();
+            if (!java.util.Objects.equals(styles.get(group), next.get(group))) remove(entry.getKey());
+        }
+        styles = Map.copyOf(next);
     }
 
     long degraded() { return degraded; }
@@ -124,7 +132,7 @@ final class ObjectDisplays implements Consumer<ObjectEvent>, AutoCloseable {
     }
 
     void tick(SkillEngine engine) {
-        if (closed || limit == 0 || equip == null && styles.isEmpty()) return;
+        if (closed || limit == 0 || equip == null && styles.isEmpty() && active.isEmpty()) return;
         try {
             // The combat engine already limits moving objects. Do not truncate the snapshot to
             // display slots: the first objects might be in empty worlds or all share one owner.

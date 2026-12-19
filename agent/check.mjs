@@ -1,5 +1,5 @@
 import {spawnSync} from 'node:child_process';
-import {existsSync, readFileSync, writeFileSync, mkdtempSync, rmSync} from 'node:fs';
+import {existsSync, readFileSync, writeFileSync, mkdtempSync, rmSync, mkdirSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import assert from 'node:assert/strict';
@@ -59,4 +59,30 @@ try {
   const html=join(work,'demo.html');
   run(true,'preview',pack,'demo:bolt',html);
   assert.ok(readFileSync(html,'utf8').includes('<html'));
+  const named = join(work, 'named');
+  const root = join(work, 'plugin');
+  run(false,'init',named,'../escape');
+  assert.ok(!existsSync(named));
+  run(true,'init',named,'storm');
+  run(true,'verify',named,root);
+  const storm=join(root,'packs/storm');
+  const manifest=join(storm,'pack.yml');
+  assert.deepEqual(JSON.parse(readFileSync(manifest,'utf8')),{id:'storm'});
+  run(false,'build',named,root);
+  run(true,'check-packs',root);
+  const base=join(root,'packs/base');
+  mkdirSync(base);
+  writeFileSync(join(base,'pack.yml'),'id: base\n');
+  writeFileSync(join(base,'resources.yml'),'"base:energy": {max: 10}\n');
+  const bolt=join(storm,'skills/storm~bolt.yml');
+  const skill=JSON.parse(readFileSync(bolt,'utf8'));
+  skill.cost={'base:energy':1};
+  writeFileSync(bolt,JSON.stringify(skill));
+  run(false,'check-packs',root);
+  writeFileSync(manifest,'id: storm\ndepends: [base]\n');
+  run(true,'check-packs',root);
+  writeFileSync(join(base,'pack.yml'),'id: base\ndepends: [storm]\n');
+  run(false,'check-packs',root);
+  assert.equal(readFileSync(bolt,'utf8'),JSON.stringify(skill));
+  console.log('PACKS_VERIFY PASS creation isolation dependencies cycle no-overwrite');
 } finally { rmSync(work,{recursive:true,force:true}); }

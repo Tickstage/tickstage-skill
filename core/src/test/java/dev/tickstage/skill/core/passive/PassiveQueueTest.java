@@ -120,4 +120,12 @@ class PassiveQueueTest {
         assertEquals(0, queue.size());
         assertTrue(queue.offer(A, B, SPARK));
     }
+
+    @Test void retiringAPackDoesNotDropUnrelatedPassives() {
+        queue.offer(A, B, SPARK);
+        queue.offer(A, B, WARD);
+        queue.clearSkills(java.util.Set.of("storm:bolt"));
+        queue.drain(this::record);
+        assertEquals(List.of(new Event(A, B, WARD)), events);
+    }
 }

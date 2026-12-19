@@ -70,6 +70,10 @@ public final class PassiveQueue {
                 entity.equals(entry.getKey().actor) || entity.equals(entry.getValue().other));
     }
 
+    public void clearSkills(java.util.Set<String> skills) {
+        pending.values().removeIf(intent -> skills.contains(intent.passive().skillId()));
+    }
+
     public void clear() {
         pending.clear();
     }

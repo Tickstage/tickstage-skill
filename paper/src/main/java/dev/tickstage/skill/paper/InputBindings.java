@@ -39,6 +39,8 @@ final class InputBindings {
         return new InputBindings(new BindingCompiler().compile(file.toString(), DefinitionFiles.read(file), skillIds, items, combos));
     }
 
+    Map<Input, Binding> entries() { return bindings; }
+
     Collection<Binding> values() { return bindings.values(); }
 
     int size() { return bindings.size(); }

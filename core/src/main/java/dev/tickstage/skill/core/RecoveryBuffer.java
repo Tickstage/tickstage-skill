@@ -47,6 +47,13 @@ public final class RecoveryBuffer<T> {
         }
     }
 
+    public void removeIf(java.util.function.Predicate<T> test) {
+        for (var actor : java.util.List.copyOf(pending.keySet())) {
+            var entry = pending.get(actor);
+            if (entry != null && test.test(entry.input())) forget(actor);
+        }
+    }
+
     public void clear() {
         deadlines.clear();
         pending.clear();

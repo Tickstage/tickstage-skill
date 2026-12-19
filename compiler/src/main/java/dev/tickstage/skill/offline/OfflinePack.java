@@ -51,7 +51,8 @@ public record OfflinePack(Map<String, Skill> skills, Map<String, ResourceDefinit
 
     private static final Set<String> BUILTIN_ATTRIBUTES = Set.of("attack", "health", "max_health", "armor");
     private static final String ITEMS = "离线仅校验材料键格式，物品是否已注册由 Paper 在加载时校验。";
-    private static final String USAGE = "java -jar skill-check.jar --pack <技能包目录> [--config <config.yml>] [--actions <动作清单.json>] [--pack-sha1 <SHA-1>]\n"
+    private static final String USAGE = "java -jar skill-check.jar --packs <包含 packs/ 的插件目录>\n"
+            + "java -jar skill-check.jar --pack <技能包目录> [--config <config.yml>] [--actions <动作清单.json>] [--pack-sha1 <SHA-1>]\n"
             + "整包模式查找 skills/、config.yml 和配套文件，缺失的资源、特效目录按空集合处理。可显式指定配套路径。\n"
             + "java -jar skill-check.jar [--config <config.yml>] [--statuses <目录>] [--resources <文件>] "
             + "[--effects <目录> [--pack-sha1 <SHA-1>]] "
@@ -63,6 +64,11 @@ public record OfflinePack(Map<String, Skill> skills, Map<String, ResourceDefinit
 
     /** Publish once on successful --pack validation only. File-list and help modes never publish. */
     public static int compile(String[] args, PrintStream out, PrintStream err, Consumer<OfflinePack> publish) {
+        return compile(args, out, err, publish, null);
+    }
+
+    static int compile(String[] args, PrintStream out, PrintStream err, Consumer<OfflinePack> publish,
+                       PackSetCheck collection) {
         var options = new HashMap<String, Path>();
         var files = new ArrayList<Path>();
         String sha1 = null;
@@ -112,8 +118,9 @@ public record OfflinePack(Map<String, Skill> skills, Map<String, ResourceDefinit
         Set<String> exclusive = Set.of();
         try {
             if (pack != null) {
-                files.addAll(DefinitionFiles.yamlFiles(pack.resolve("skills")));
-                if (files.isEmpty()) throw new IllegalArgumentException(pack.resolve("skills") + " 中没有技能文件");
+                var skillDir = pack.resolve("skills");
+                if (collection == null || !Files.notExists(skillDir)) files.addAll(DefinitionFiles.yamlFiles(skillDir));
+                if (collection == null && files.isEmpty()) throw new IllegalArgumentException(pack.resolve("skills") + " 中没有技能文件");
                 for (String key : List.of("config", "statuses", "fragments", "combos", "effects", "resources", "bindings", "passives")) {
                     var name = switch (key) {
                         case "config", "resources", "bindings", "passives" -> key + ".yml";
@@ -127,9 +134,11 @@ public record OfflinePack(Map<String, Skill> skills, Map<String, ResourceDefinit
             }
             var resources = options.get("--resources");
             definitions = resources == null ? null : new ResourceCompiler().compile(resources.toString(), read(resources));
+            if (collection != null) definitions = collection.resources(definitions == null ? Map.of() : definitions);
             var directory = options.get("--effects");
             var effects = directory == null ? null : EffectFiles.load(directory, sha1, timelines);
             if (effects != null) {
+                if (collection != null) collection.effects(effects);
                 out.println("OK effects " + effects.size() + " " + directory);
                 out.println("离线校验播放文件和特效引用，粒子与声音注册表由 Paper 在加载时校验。");
             }
@@ -232,7 +241,8 @@ public record OfflinePack(Map<String, Skill> skills, Map<String, ResourceDefinit
                 out.println("OK bindings " + inputs.size() + " " + bindings);
                 out.println(ITEMS);
             }
-            ApiOnly.validate(exclusive, skills, sequences.values(), rules, inputs.values());
+            if (collection == null) ApiOnly.validate(exclusive, skills, sequences.values(), rules, inputs.values());
+            else collection.collect(exclusive, skills, sequences, rules, inputs);
         } catch (IllegalArgumentException | IOException error) {
             err.println(error.getMessage());
             result = 1;

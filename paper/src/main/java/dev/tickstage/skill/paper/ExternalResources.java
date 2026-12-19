@@ -14,15 +14,22 @@ import java.util.logging.Logger;
 /** One provider owns the whole ledger. Server ticks never regenerate a second balance locally. */
 final class ExternalResources implements ResourcePort {
     private final NamedService<SkillResourceProvider> service;
-    private final Map<String, ResourceDefinition> definitions;
+    private Map<String, ResourceDefinition> definitions;
     private boolean busy;
 
     ExternalResources(ServicesManager services, Logger logger, String providerId,
                       Map<String, ResourceDefinition> definitions) {
-        this.definitions = Map.copyOf(definitions);
-        this.definitions.keySet().forEach(Skill::checkId);
+        reconfigure(definitions);
         service = new NamedService<>(services, logger, SkillResourceProvider.class, providerId,
                 SkillResourceProvider::id);
+    }
+
+    /** Only update the validation schema. The service continues to own every account. */
+    void reconfigure(Map<String, ResourceDefinition> definitions) {
+        if (busy) throw new IllegalStateException("Resource provider call in progress");
+        var next = Map.copyOf(definitions);
+        next.keySet().forEach(Skill::checkId);
+        this.definitions = next;
     }
 
     NamedService<?> selector() { return service; }

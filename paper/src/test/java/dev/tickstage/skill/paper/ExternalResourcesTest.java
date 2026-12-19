@@ -86,6 +86,23 @@ class ExternalResourcesTest {
         return new ExternalResources(services, logger, "test:pool", definitions);
     }
 
+    @Test void reconfigureUpdatesConstraintsWithoutInvokingOrResettingTheService() {
+        register(provider);
+        var resources = resources();
+        resources.reconfigure(Map.of("mana", new ResourceDefinition(30, 10, 0)));
+        assertThrows(IllegalArgumentException.class, () -> resources.amount(actor, "rage", 0));
+        assertFalse(resources.canPay(actor, Map.of("mana", 31d), 0));
+        assertEquals(0, provider.reads + provider.commits + provider.checks + provider.changes);
+        assertThrows(IllegalStateException.class, () -> resources.amount(actor, "mana", 0));
+        resources.reconfigure(definitions);
+        assertThrows(IllegalArgumentException.class, () -> resources.reconfigure(
+                Map.of("Bad", new ResourceDefinition(30, 10, 0))));
+        assertEquals(35, resources.amount(actor, "mana", 0));
+        provider.duringPayment = () -> assertThrows(IllegalStateException.class, () -> resources.reconfigure(Map.of()));
+        assertTrue(resources.pay(actor, cost, 0));
+        assertEquals(35, resources.amount(actor, "mana", 0));
+    }
+
     @Test void forwardsRegistrationEventsAndNeverUsesLocalBalances() {
         var resources = resources();
         assertFalse(resources.available());

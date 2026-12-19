@@ -148,4 +148,14 @@ class ComboEngineTest {
         engine.tick();
         assertEquals(0, engine.size());
     }
+
+    @Test void retirementPreservesOtherComboAndExpiry() {
+        assertTrue(engine.trigger(A, CUT, id -> true));
+        assertTrue(engine.trigger(A, ARC, id -> true));
+        engine.clearCombos(java.util.Set.of("cut"));
+        assertEquals("first", engine.next(A, CUT));
+        assertEquals("heavy", engine.next(A, ARC));
+        ticks(3);
+        assertEquals(0, engine.size());
+    }
 }

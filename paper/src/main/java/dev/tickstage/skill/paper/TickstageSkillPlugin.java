@@ -48,6 +48,9 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
     private static final String USE = "tickstage.skill.use";
     private SkillCatalog catalog = SkillCatalog.EMPTY;
     private SkillCatalog.Loader loader;
+    private PackCatalog packs;
+    private ResourcePort accounts;
+    private Map<String, ObjectStyle> hostStyles = Map.of();
     private SkillEngine engine;
     private PaperCombatWorld combat;
     private final ComboEngine combos = new ComboEngine();
@@ -74,7 +77,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
     private PendingExport export;
     private record PendingExport(CommandSender sender, FutureTask<String> task) {}
 
-    private record PendingReload(CommandSender sender, FutureTask<SkillCatalog> task) {}
+    private record PendingReload(CommandSender sender, String id, boolean unload, FutureTask<PackCatalog> task) {}
 
     @Override
     public void onEnable() {
@@ -101,7 +104,10 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         var apiOnly = PlayerSkillLevels.apiOnly(getConfig().get("api-only-skills", List.of()));
         loader = new SkillCatalog.Loader(root.resolve("skills"), resources, InputBindings.items(), mapped, library, apiOnly);
         try {
-            catalog = loader.load();
+            java.nio.file.Files.createDirectories(root.resolve("packs"));
+            packs = PackCatalog.load(loader);
+            catalog = packs.catalog();
+            resources = packs.resources();
             catalog.warnAboutCombos(getLogger()::warning);
             getLogger().info("已加载技能 " + catalog.skills().keySet());
         } catch (IOException | RuntimeException error) {
@@ -117,7 +123,6 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         effects = new PaperEffects(getServer(), getConfig().getInt("limits.particles-per-viewer", 256),
                 getConfig().getInt("limits.particles-total", 8192));
         getServer().getPluginManager().registerEvents(effects.audience(), this);
-        ResourcePort accounts;
         String resourceProvider = getConfig().getString("resource-provider", "");
         if (resourceProvider.isBlank()) accounts = new ResourcePool(resources);
         else {
@@ -138,12 +143,13 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         actions.refresh();
         combat = new PaperCombatWorld(getServer(), getLogger(), bridge, effects,
                 playback, this::syncControls, enemyCastersTargetPlayers, party, actions);
-        if (getConfig().getBoolean("object-displays.enabled", false)) {
+        hostStyles = ObjectStyle.load(getConfig().getMapList("object-displays.groups"), getLogger()::warning);
+        if (getConfig().getBoolean("object-displays.enabled", true)) {
             displays = new ObjectDisplays(getServer(), getLogger(),
                     getConfig().getInt("object-displays.limit", 96),
                     getConfig().getBoolean("object-displays.sounds", true),
                     effects.audience(), getConfig().getInt("object-displays.range", 48), null,
-                    ObjectStyle.load(getConfig().getMapList("object-displays.groups"), getLogger()::warning),
+                    styles(),
                     effects, new ObjectDisplays.Attachment() {
                         public UUID start(String key, UUID owner, UUID anchor) {
                             return playback.startFollowing(catalog.effects().get(key), owner, anchor);
@@ -160,10 +166,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         });
         getServer().getPluginManager().registerEvents(new ActorRemovalListener(engine::forget, engine::detach), this);
         casts = new CastMetrics(engine, SAMPLE_WINDOW);
-        var labels = new java.util.HashMap<String, String>();
-        resources.forEach((id, definition) -> labels.put(id, definition.name() != null
-                ? definition.name() : id));
-        feedback = new SkillFeedback(getServer(), engine, labels,
+        feedback = new SkillFeedback(getServer(), engine, labels(),
                 getConfig().getBoolean("feedback.action-bar", true));
         levels = new PlayerSkillLevels(getServer().getServicesManager(), getLogger(),
                 getConfig().getString("level-provider", ""), System::nanoTime, apiOnly);
@@ -221,6 +224,8 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         buffered.clear();
         catalog = SkillCatalog.EMPTY;
         loader = null;
+        packs = null;
+        accounts = null;
         if (export != null) export.task().cancel(false);
         export = null;
         if (reload != null) reload.task().cancel(false);
@@ -275,7 +280,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         if (args.length == 0 || args[0].equalsIgnoreCase("help")) {
             sender.sendMessage("/tskill list · cast <技能> · combo <连招> · release · interrupt · resources");
-            if (sender.hasPermission(ADMIN)) sender.sendMessage("/tskill reload · castas <实体> <技能> [目标] · debug");
+            if (sender.hasPermission(ADMIN)) sender.sendMessage("/tskill packs · reload [包名] · unload <包名> · castas <实体> <技能> [目标] · debug");
             return true;
         }
         if (args[0].equalsIgnoreCase("debug")) {
@@ -287,7 +292,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
             args = java.util.Arrays.copyOfRange(args, 1, args.length);
         }
         String action = args[0].toLowerCase(Locale.ROOT);
-        boolean adminCommand = action.equals("damage") || action.equals("castas") || action.equals("reload") || action.equals("performance")
+        boolean adminCommand = action.equals("packs") || action.equals("unload") || action.equals("damage") || action.equals("castas") || action.equals("reload") || action.equals("performance")
                 || action.equals("actions") || action.equals("attributes");
         if (!sender.hasPermission(adminCommand ? ADMIN : USE)) {
             sender.sendMessage("没有执行该命令的权限");
@@ -296,7 +301,16 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         switch (action) {
             case "list" -> sender.sendMessage("已加载技能 " + catalog.visibleSkills(levels,
                     sender instanceof Player player ? player.getUniqueId() : null, ""));
-            case "reload" -> reloadSkills(sender);
+            case "packs" -> {
+                if (packs == null || packs.packs().isEmpty()) sender.sendMessage("没有已加载的独立技能包");
+                else packs.packs().forEach((id, manifest) -> sender.sendMessage(id + " · "
+                        + packs.skillIds(id).size() + " 个技能 · 依赖 " + manifest.depends()));
+            }
+            case "reload", "unload" -> {
+                boolean uninstall = action.equals("unload");
+                if (args.length > 2 || uninstall && args.length != 2) return false;
+                reloadSkills(sender, args.length > 1 ? args[1] : null, uninstall);
+            }
             case "effects" -> sender.sendMessage("已加载 Studio 特效 " + catalog.effects().keySet());
             case "damage" -> {
                 if (args.length == 1) bridge.watch().describe().forEach(sender::sendMessage);
@@ -595,14 +609,68 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         }
     }
 
-    private void reloadSkills(CommandSender sender) {
+    private Map<String, String> labels() {
+        var labels = new java.util.HashMap<String, String>();
+        resources.forEach((id, definition) -> labels.put(id, definition.name() == null ? id : definition.name()));
+        return labels;
+    }
+
+    private Map<String, ObjectStyle> styles() {
+        if (packs == null || packs.styles().isEmpty()) return hostStyles;
+        var merged = new java.util.HashMap<>(packs.styles());
+        merged.putAll(hostStyles);
+        return Map.copyOf(merged);
+    }
+
+    private void reloadSkills(CommandSender sender, String id, boolean unload) {
         if (reload != null) {
             sender.sendMessage("技能正在重载");
             return;
         }
-        var read = new FutureTask<>(loader::load);
-        reload = new PendingReload(sender, read);
+        var current = packs;
+        var base = loader;
+        if (id != null && current == null) {
+            sender.sendMessage("启动时目录未加载，请修复配置后先执行 /tskill reload");
+            return;
+        }
+        var read = new FutureTask<PackCatalog>(() -> {
+            if (id == null) {
+                var file = base.folder().resolveSibling("resources.yml");
+                Map<String, ResourceDefinition> definitions = java.nio.file.Files.notExists(file) ? Map.of()
+                        : new ResourceCompiler().compile(file.toString(), DefinitionFiles.read(file));
+                return PackCatalog.load(new SkillCatalog.Loader(base.folder(), definitions, base.items(),
+                        base.mapped(), base.library(), base.apiOnly(), base.history()));
+            }
+            return unload ? current.unload(id) : current.reload(id);
+        });
+        reload = new PendingReload(sender, id, unload, read);
         getServer().getScheduler().runTaskAsynchronously(this, read);
+    }
+
+    /** Only publish a fully validated snapshot at the tick boundary. */
+    private void publish(PendingReload request) {
+        var next = request.task().resultNow();
+        var id = request.id();
+        var retired = id == null ? catalog.skills().keySet()
+                : packs.packs().containsKey(id) ? packs.affectedSkillIds(id) : Set.<String>of();
+        var retiredCombos = new java.util.HashSet<String>();
+        catalog.combos().forEach((key, combo) -> {
+            if (combo.steps().stream().anyMatch(step -> retired.contains(step.skillId()))) retiredCombos.add(key);
+        });
+        int removed = retired.isEmpty() ? 0 : engine.clearSkills(retired);
+        resources = next.resources();
+        if (accounts instanceof ResourcePool pool) pool.reconfigure(resources);
+        else if (accounts instanceof ExternalResources external) external.reconfigure(resources);
+        packs = next;
+        catalog = next.catalog();
+        if (displays != null) displays.replaceStyles(styles());
+        feedback.refresh(labels(), retired);
+        passives.reload(catalog.passives(), catalog.skills(), retired);
+        combos.clearCombos(retiredCombos);
+        buffered.retire(retired, retiredCombos);
+        catalog.warnAboutCombos(getLogger()::warning);
+        request.sender().sendMessage((request.unload() ? "已卸载 " : "已重载 ") + (id == null ? "全部技能" : id)
+                + " · 当前 " + catalog.skills().size() + " 个技能 · 清理 " + removed + " 个实例");
     }
 
     private void syncControls() {
@@ -618,17 +686,10 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         }
         if (reload != null && reload.task().isDone()) {
             var ready = reload;
-            reload = null;
-            if (ready.task().state() == FutureTask.State.SUCCESS) {
-                catalog = ready.task().resultNow();
-                catalog.warnAboutCombos(getLogger()::warning);
-                passives.reload(catalog.passives(), catalog.skills());
-                combos.clear();
-                buffered.clear();
-                ready.sender().sendMessage("已重载技能 " + catalog.skills().keySet());
-            } else {
-                ready.sender().sendMessage("重载失败，保留原技能。 " + ready.task().exceptionNow().getMessage());
-            }
+            try {
+                if (ready.task().state() == FutureTask.State.SUCCESS) publish(ready);
+                else ready.sender().sendMessage("目录校验失败，保留原技能。 " + ready.task().exceptionNow().getMessage());
+            } finally { reload = null; }
         }
         long started = System.nanoTime();
         actions.refresh();
@@ -654,9 +715,10 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         }
         UUID actor = sender instanceof Player player ? player.getUniqueId() : null;
         var choices = switch (args.length) {
-            case 1 -> admin ? List.of("help", "list", "combo", "cast", "release", "interrupt", "resources", "reload", "castas", "debug")
+            case 1 -> admin ? List.of("help", "list", "combo", "cast", "release", "interrupt", "resources", "packs", "reload", "unload", "castas", "debug")
                             : List.of("help", "list", "combo", "cast", "release", "interrupt", "resources");
             case 2 -> switch (args[0].toLowerCase(Locale.ROOT)) {
+                case "reload", "unload" -> admin && packs != null ? packs.packs().keySet() : Set.<String>of();
                 case "damage" -> admin ? List.of("watch", "clear") : List.<String>of();
                 case "actions" -> admin ? List.of("export") : List.<String>of();
                 case "combo" -> catalog.visibleCombos(levels, actor, args[1]);

@@ -94,4 +94,13 @@ class RecoveryBufferTest {
         combos.tick();
         assertEquals(0, combos.pendingStep(A, combo, 0));
     }
+
+    @Test void retireOnlySelectedPackIntents() {
+        inputs.offer(A, "drop", RECOVERING, 1, 2);
+        inputs.offer(B, "keep", RECOVERING, 1, 2);
+        inputs.removeIf("drop"::equals);
+        tick();
+        assertEquals(List.of("keep"), received);
+        assertEquals(0, inputs.size());
+    }
 }

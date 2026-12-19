@@ -18,7 +18,7 @@ public final class ResourcePool implements ResourcePort {
     private record Key(UUID actor, String resource) {}
     private record Balance(double value, long at, long due) {}
 
-    private final Map<String, ResourceDefinition> definitions;
+    private Map<String, ResourceDefinition> definitions = Map.of();
     private final Map<Key, Balance> balances = new HashMap<>();
     private final TreeMap<Long, Set<Key>> deadlines = new TreeMap<>();
     // Only needed when an absent balance could mean either full or never initialized.
@@ -26,8 +26,22 @@ public final class ResourcePool implements ResourcePort {
     private long clock;
 
     public ResourcePool(Map<String, ResourceDefinition> definitions) {
-        this.definitions = Map.copyOf(definitions);
-        this.definitions.keySet().forEach(Skill::checkId);
+        reconfigure(definitions);
+    }
+
+    /** Keep the clock and regeneration baseline for identical definitions only. */
+    public void reconfigure(Map<String, ResourceDefinition> definitions) {
+        var next = Map.copyOf(definitions);
+        next.keySet().forEach(Skill::checkId);
+        if (this.definitions.equals(next)) return;
+        var changed = new HashSet<>(this.definitions.keySet());
+        changed.removeIf(id -> this.definitions.get(id).equals(next.get(id)));
+        if (!changed.isEmpty()) {
+            for (var key : balances.keySet().stream().filter(k -> changed.contains(k.resource)).toList())
+                remove(key);
+            initialized.removeIf(key -> changed.contains(key.resource));
+        }
+        this.definitions = next;
     }
 
     @Override

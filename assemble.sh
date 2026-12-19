@@ -44,6 +44,8 @@ mkdir "$tools/sdk"
 cp -R sdk/src sdk/examples sdk/dist "$tools/sdk/"
 cp -R "$root/agent" "$tools/agent"
 cp "$root/sdk/STUDIO.md" "$tools/sdk/"
+mkdir -p "$tools/examples"
+cp "$root/examples/PACKS.md" "$tools/examples/"
 cp "$root/examples/advanced.yml" "$tools/"
 cp "$root/examples/advanced.yml" "$tools/sdk/examples/studio-config.yml"
 cp paper/target/TickstageSkill.jar "$out/"
@@ -156,6 +158,16 @@ mkdir "$stage/check-tools"
     if (param("power") !== "param.power" || typeof previewSkill !== "function") process.exit(1);
   '
 )
+# Content archives never overwrite host configuration. Verify actual archives together.
+node "$root/examples/package-content.mjs" "$stage" "$root/examples/displays"
+mkdir "$stage/combined"
+for name in Play Storm Emberblade Swords Gallery; do
+  archive "$name"
+  (cd "$stage/combined" && jar -xf "$out/TickstageSkill-$name.zip")
+done
+test ! -e "$stage/combined/plugins/TickstageSkill/config.yml"
+test ! -e "$stage/combined/plugins/TickstageSkill.jar"
+java -jar "$tools/skill-check.jar" --packs "$stage/combined/plugins/TickstageSkill"
 # 任一构建或联测失败时保留之前的整套产物。
 rm -f "$root/target/dist/TickstageSkill-Classes.zip"
 mv "$out"/*.jar "$out"/*.zip "$root/target/dist/"

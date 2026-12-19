@@ -4,6 +4,8 @@
 
 ## 独立使用
 
+多包安装、按键和重载规则见 [技能包指南](examples/PACKS.md)。
+
 把 TickstageSkill.jar 放到 Paper 1.21.11 的 plugins 目录即可空白启动。Play、Emberblade、Storm、Swords、Gallery 是独立内容包，不含插件。不要覆盖已有服务器。Play 预先启用示例按键和被动，单独安装 JAR 时默认关闭。给测试玩家授予 `tickstage.skill.use`，用 `/tskill list` 查看技能，按 bindings.yml 操作。被动还需授予相应的 `tickstage.skill.passive.<规则ID>`。不配置等级服务时，普通技能按 1 级使用。资源由本地账户管理。
 
 ## 最小安装与可选能力
@@ -32,7 +34,7 @@ api-only-skills: [ember_bolt]
 
 ## 跨施法技能对象
 
-在源码 sdk 目录运行 `npm run example:swords -- /tmp/swords-demo`，或从 Tools 根目录运行 `node sdk/examples/swords-pack.ts /tmp/swords-demo`，使用不存在的新输出目录。也可以直接解压 Swords 到独立新服。铁剑右键召唤十二剑，潜行左键列阵，瞄准敌人左键错峰追击，潜行右键提前召回，换手键发动引力黑洞。烈焰棒右键使三个浮游对象进入自动警戒，潜行右键解除。警戒对象每 20 刻错峰搜索最近的敌人，本体出击，命中后自动归队，不额外生成弹丸。Paper 通过现有粒子轨迹显示运动，未绑定剑模型。
+在源码 sdk 目录运行 `npm run example:swords -- /tmp/swords-demo`，或从 Tools 根目录运行 `node sdk/examples/swords-pack.ts /tmp/swords-demo`，使用不存在的新输出目录。发行包改用钻石剑和回响碎片以避免多包冲突。以下按键描述适用于源码示例。铁剑右键召唤十二剑，潜行左键列阵，瞄准敌人左键错峰追击，潜行右键提前召回，换手键发动引力黑洞。烈焰棒右键使三个浮游对象进入自动警戒，潜行右键解除。警戒对象每 20 刻错峰搜索最近的敌人，本体出击，命中后自动归队，不额外生成弹丸。Paper 通过现有粒子轨迹显示运动，未绑定剑模型。
 
 Tools 中的 replays/swords.tsv 和 swords.log 来自 SwordTrace.java 对交付包的逐刻模拟。可在 Tools 目录运行 `java -cp preview/target/skill-preview.jar SwordTrace.java <技能包目录>`，重现移动目标、主动召回和障碍物测试。离线测试可以通过 setHitbox 设置以坐标为中心的实体宽高，默认仍是点。Paper 使用实际包围盒和方块碰撞形状，真实伤害还受无敌帧等规则影响。
 
@@ -70,7 +72,7 @@ objectGroup 会为组内技能补命名空间、推断目标和追击范围，�
 
 ## 多阶段技能表现
 
-Swords 已启用 object-displays。普通服默认关闭，可在 config.yml 设置 enabled、limit、sounds 后重启。按组显式选择展示物品，未配置组不生成物品模型，按位移更新位置和朝向。展示预算和声音不参与命中结算。可用 /tskill performance 检查实体数量与异常。需要自定义 Studio 模型、动画和音效时，参见 sdk/STUDIO.md 的三段组合示例。
+仅显式配置的组会显示物品，可在 config.yml 设置 enabled、limit、sounds 后重启。按组显式选择展示物品，未配置组不生成物品模型，按位移更新位置和朝向。展示预算和声音不参与命中结算。可用 /tskill performance 检查实体数量与异常。需要自定义 Studio 模型、动画和音效时，参见 sdk/STUDIO.md 的三段组合示例。
 
 Tools 的 replays/Swords.html 为逐刻交互回放。自行生成时运行 `node agent/agent.mjs replay <技能包目录> agent/swords-scenario.json scene.html`。可以拖动时间轴、查看碰撞箱与轨迹。断言失败时仍输出可定位的 HTML 并返回非零退出码。详见 SCENARIOS.md。
 
@@ -94,7 +96,7 @@ motion.path 是可选的 2 至 64 个关键帧。每帧指定 tick 和 local 三
 
 spawn.onDamage 仅在实际扣血得到确认后执行，每次有效命中执行一次。允许 1 至 8 个顶层动作，条件最多 4 层，两侧分支合计不超过 16 个节点，受技能总展开限制。支持 if、fx、status、removeStatus、resource、heal、extension 和仅写入 var.object 的 set、add，禁止递归伤害。目标死亡后需要有效目标的动作不会再执行。变量与等级来自发起召唤的施法，不能从召回命令窃取更高等级。HIT 只代表接触，DAMAGED 表示确认掉血。显示、声音与粒子不参与伤害结算。
 
-在 object-displays.groups 下按组配置 item、item-model、offset、scale、facing、rotation、fxp，以及 spawn、damaged、recall、destroy 四个阶段的声音和粒子。组配置需重启。缺失或超预算的 FXP 只降级显示。自定义模型需要正确分发配套资源包，服务端不能保证客户端渲染了任意指定的资源键。
+在 object-displays.groups 下按组配置 item、item-model、offset、scale、facing、rotation、fxp，以及 spawn、damaged、recall、destroy 四个阶段的声音和粒子。宿主外观需重启，包内 displays.yml 支持按包重载。缺失或超预算的 FXP 只降级显示。自定义模型需要正确分发配套资源包，服务端不能保证客户端渲染了任意指定的资源键。
 
 ## 按施法核对伤害与表现
 
@@ -163,7 +165,7 @@ phases:
 | 羽毛 | 右键 | gallery:comet | 向视线水平方向冲刺最多 7 格，随后在实际落点震退敌人 |
 | 避雷针 | 右键 | gallery:relay | 对指定敌人引雷，每 9 刻向附近未命中的敌人跳转，最多 7 个 |
 | 海晶砂粒 | 右键 | gallery:mirror | 持续 4 秒反射技能投射物，不接管原版箭矢 |
-| 烈焰棒 | 右键 | gallery:volley | 向指定敌人连发 3 枚投射物，可与折光对练 |
+| 火焰弹 | 右键 | gallery:volley | 向指定敌人连发 3 枚投射物，可与折光对练 |
 | 发光浆果 | 右键 | gallery:spring | 自身分 6 次恢复生命，每次 2 点 |
 | 紫水晶碎片 | 右键、左键 | astral:rise、astral:burst | 升起八枚星晶，向指定敌人与附近目标分流 |
 | 紫水晶碎片 | 潜行右键、潜行左键 | astral:recall、astral:watch | 提前召回、自动警戒 |

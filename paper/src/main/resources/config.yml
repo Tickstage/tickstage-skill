@@ -5,7 +5,7 @@ api-only-skills: []
 feedback:
   action-bar: true
 object-displays:
-  enabled: false
+  enabled: true
   groups: []
 resource-pack:
   sha1: ""

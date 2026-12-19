@@ -57,7 +57,15 @@ record SkillCatalog(Map<String, Skill> skills, InputBindings bindings, Map<Strin
         }
 
         SkillCatalog load() throws IOException {
-            Map<String, Playback> effects = library == null ? Map.of() : library.load(folder.resolveSibling("effects"));
+            var result = loadDefinitions();
+            ApiOnly.validate(apiOnly, result.skills(), result.combos().values(), result.passives(), result.bindings().values(), history);
+            return result;
+        }
+
+        // API exclusivity applies to the final catalog, never to a partially loaded dependency.
+        SkillCatalog loadDefinitions() throws IOException {
+            Path effectsDir = folder.resolveSibling("effects");
+            Map<String, Playback> effects = library == null || Files.notExists(effectsDir) ? Map.of() : library.load(effectsDir);
             var skills = SkillFiles.load(folder, folder.resolveSibling("statuses"), resources, mapped, effects);
             var combos = SkillFiles.combos(folder.resolveSibling("combos"), skills.keySet());
             Path inputs = folder.resolveSibling("bindings.yml");
@@ -66,7 +74,6 @@ record SkillCatalog(Map<String, Skill> skills, InputBindings bindings, Map<Strin
             Path file = folder.resolveSibling("passives.yml");
             List<Passive> rules = Files.notExists(file) ? List.of()
                     : new PassiveCompiler().compile(file.toString(), DefinitionFiles.read(file), skills);
-            ApiOnly.validate(apiOnly, skills, combos.values(), rules, bindings.values(), history);
             return new SkillCatalog(skills, bindings, effects, combos, rules);
         }
     }

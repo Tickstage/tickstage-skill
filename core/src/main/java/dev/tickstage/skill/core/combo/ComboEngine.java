@@ -101,6 +101,21 @@ public final class ComboEngine {
         if (combos != null) combos.forEach((id, progress) -> unschedule(new Key(actor, id), progress));
     }
 
+    /** Called at a tick boundary when a pack is retired. */
+    public void clearCombos(Set<String> ids) {
+        if (ids.isEmpty()) return;
+        accepted.removeIf(key -> ids.contains(key.id));
+        players.entrySet().removeIf(player -> {
+            var values = player.getValue();
+            values.entrySet().removeIf(entry -> {
+                if (!ids.contains(entry.getKey())) return false;
+                unschedule(new Key(player.getKey(), entry.getKey()), entry.getValue());
+                return true;
+            });
+            return values.isEmpty();
+        });
+    }
+
     public void clear() {
         if (triggering != null) cancelled = true;
         players.clear();

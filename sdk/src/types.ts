@@ -300,3 +300,11 @@ export interface SkillPack {
   passives?: readonly Passive[];
   bindings?: readonly InputBinding[];
 }
+
+/** One directory under packs/. Dependencies expose their resource definitions only. */
+export interface NamedSkillPack extends SkillPack {
+  id: string;
+  namespaces?: readonly string[];
+  depends?: readonly string[];
+  displays?: { groups: readonly ({ group: string } & Readonly<Record<string, unknown>>)[] };
+}

@@ -12,6 +12,13 @@ import dev.tickstage.skill.core.resource.ResourcePool;
 import dev.tickstage.skill.core.resource.ResourceDefinition;
 import dev.tickstage.skill.core.projectile.Aim;
 import dev.tickstage.skill.core.projectile.Vec3;
+import dev.tickstage.skill.core.projectile.ProjectileWorld;
+import dev.tickstage.skill.core.projectile.Collision;
+import dev.tickstage.skill.core.projectile.ProjectileSpec;
+import dev.tickstage.skill.core.motion.MotionSpec;
+import dev.tickstage.skill.core.motion.MotionWorld;
+import dev.tickstage.skill.core.object.ObjectSpec;
+import dev.tickstage.skill.core.zone.ZoneSpec;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -138,6 +145,108 @@ class SkillEngineTest {
         engine.tick();
         assertEquals(2, world.hits.size());
         assertEquals(1, engine.releases());
+    }
+
+    @Test void unloadRetiresOnlyTheSelectedSkillProgramsAcrossActorsAndDetachedEffects() {
+        var ids = Set.of("first:linked", "first:delay");
+        var activeFx = new HashSet<UUID>();
+        World host = new World() {
+            @Override public UUID releasedFx(Action.Fx effect, UUID caster, UUID from, UUID target) {
+                UUID key = UUID.randomUUID();
+                activeFx.add(key);
+                return key;
+            }
+            @Override public boolean fxActive(UUID key) { return activeFx.contains(key); }
+            @Override public void stopPreparationFx(UUID key) { activeFx.remove(key); }
+            @Override public ProjectileWorld projectileWorld() {
+                return new ProjectileWorld() {
+                    public boolean active(UUID actor) { return true; }
+                    public Optional<Vec3> position(UUID actor) {
+                        return Optional.of(new Vec3(actor.getLeastSignificantBits(), 0, 0));
+                    }
+                    public Optional<Collision> trace(UUID actor, Vec3 from, Vec3 to, double r, Set<UUID> skip) {
+                        return Optional.empty();
+                    }
+                };
+            }
+            @Override public MotionWorld motionWorld() {
+                return new MotionWorld() {
+                    public Optional<Frame> frame(UUID actor, UUID victim, MotionSpec.Kind kind) {
+                        return Optional.of(new Frame(A, new Vec3(0,0,0), new Vec3(4,0,0), .2));
+                    }
+                    public boolean move(UUID mover, UUID world, Vec3 delta) { return true; }
+                };
+            }
+        };
+        try (var control = new SkillEngine(host)) {
+            var spell = linkedSkill("first");
+            assertEquals(ACCEPTED, control.cast(A, B, spell));
+            var first = control.lastCast(A);
+            assertEquals(ACCEPTED, control.cast(C, D, spell));
+            assertEquals(ACCEPTED, control.cast(A, C, linkedSkill("second")));
+            var survivor = control.lastCast(A);
+            assertEquals(3, control.activeMotions());
+            assertEquals(3, control.activeStatuses());
+            assertEquals(3, activeFx.size());
+            var delayed = new Skill("first:delay", "Pending", 8, 4, false, 0, List.of(HIT));
+            assertEquals(ACCEPTED, control.cast(A, B, delayed));
+            assertEquals(ACCEPTED, control.cast(C, D, skill(3, 0, HIT)));
+            assertEquals(13, control.clearSkills(ids));
+            assertEquals(0, control.clearSkills(ids));
+            assertEquals(1, control.pendingTasks());
+            assertEquals(CastStatus.Phase.CANCELLED, control.status(control.lastCast(A)).phase());
+            assertEquals(6, control.cooldownRemaining(A, "first:linked"));
+            assertEquals(0, control.status(first).objects());
+            assertEquals(1, control.status(survivor).objects());
+            assertEquals(1, control.activeObjects());
+            assertEquals(1, control.activeMotions());
+            assertEquals(1, control.activeStatuses());
+            assertEquals(1, control.activeProjectiles());
+            assertEquals(1, control.activeZones());
+            assertEquals(1, control.status(survivor).effects());
+            assertEquals(1, activeFx.size());
+            assertFalse(control.hasZone(A, "first:zone"));
+            assertTrue(control.hasZone(A, "second:zone"));
+            for (int i = 0; i < 6; i++) control.tick();
+            assertEquals(1, host.hits.size());
+            assertEquals(6, control.clearSkills(Set.of("second:linked")));
+            assertTrue(activeFx.isEmpty());
+            assertTrue(host.errors.isEmpty(), host.errors.toString());
+        }
+    }
+
+    private Skill linkedSkill(String namespace) {
+        var status = new StatusDefinition(namespace + ":mark", 40, 1, StatusDefinition.Refresh.RESET,
+                List.of(), 0, null, null);
+        return new Skill(namespace + ":linked", "Linked", 8, 0, true, 6, List.of(
+                new Action.Spawn(new ObjectSpec(namespace + ":group", 40, "idle", Map.of()), 1),
+                new Action.Status(status, 1, false),
+                new Action.Motion(new MotionSpec(MotionSpec.Kind.PULL, 1, 20, MotionSpec.Easing.LINEAR)),
+                new Action.Zone(new ZoneSpec(new AreaShape.Sphere(3), false, 3, false, 40, 10,
+                        List.of(), List.of(), List.of(), List.of(HIT), namespace + ":zone")),
+                new Action.Projectile(new ProjectileSpec(1, 16, 40, 0, 0, 0), List.of(HIT)), FLASH));
+    }
+
+    @Test void packRetirementDuringACallbackFailsBeforeTouchingLiveCasts() {
+        assertEquals(ACCEPTED, engine.cast(C, D, skill(3, 0, HIT)));
+        world.afterHit = () -> assertThrows(IllegalStateException.class, () -> engine.clearSkills(Set.of("spark")));
+        assertEquals(ACCEPTED, engine.cast(A, B, skill(0, 0, HIT)));
+        assertEquals(1, engine.activeCasts());
+        assertEquals(1, engine.clearSkills(Set.of("spark")));
+        assertEquals(0, engine.pendingTasks());
+    }
+
+    @Test void sameStatusRefreshTransfersCleanupToLatestSourceSkill() {
+        var status = new StatusDefinition("shared", 20, 2, StatusDefinition.Refresh.RESET,
+                List.of(), 0, null, null, Set.of(Control.ROOT));
+        var apply = new Action.Status(status, 1, false);
+        assertEquals(ACCEPTED, engine.cast(A, B, skill(0, 0, apply)));
+        assertEquals(ACCEPTED, engine.cast(A, B, new Skill("other", "Other", 5, 0, true, 0, List.of(apply))));
+        assertEquals(0, engine.clearSkills(Set.of("spark")));
+        assertEquals(2, engine.stacks(A, B, "shared"));
+        assertTrue(engine.controlled(B, Control.ROOT));
+        assertEquals(1, engine.clearSkills(Set.of("other")));
+        assertFalse(engine.controlled(B, Control.ROOT));
     }
 
     @Test void independentPlaybackIsStoppedOnlyForItsOwnCast() {

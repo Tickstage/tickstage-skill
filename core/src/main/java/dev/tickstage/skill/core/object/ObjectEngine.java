@@ -14,6 +14,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
 import java.util.function.Consumer;
@@ -30,12 +31,14 @@ public final class ObjectEngine implements AutoCloseable {
         final long id, created, expires, castId;
         final UUID owner;
         final ObjectSpec spec;
+        final String skill;
         final Variables frame;
         String state;
         Flight flight;
         int level;
 
-        Instance(long id, UUID owner, ObjectSpec spec, long now, Variables frame, long castId) {
+        Instance(long id, UUID owner, ObjectSpec spec, long now, Variables frame, long castId, String skill) {
+            this.skill = skill;
             this.castId = castId;
             this.id = id;
             this.owner = owner;
@@ -195,14 +198,14 @@ public final class ObjectEngine implements AutoCloseable {
             paths = new Flight[count];
             Vec3 forward = space == null ? new Vec3(0, 0, 1) : facing(space, owner);
             for (int i = 0; i < count; i++) {
-                paths[i] = new Flight(skill, spec.motion(), i, count, center, now, "guard".equals(spec.initial()));
+                paths[i] = new Flight(spec.motion(), i, count, center, now, "guard".equals(spec.initial()));
                 if (space != null) paths[i].place(space, owner, center, forward);
             }
             if (!canSpawn(owner, count, spec)) return false;
         }
         var owned = byOwner.computeIfAbsent(owner, ignored -> new LinkedHashSet<>());
         for (int i = 0; i < count; i++) {
-            var item = new Instance(++lastId, owner, spec, now, variables.forObject(), castId);
+            var item = new Instance(++lastId, owner, spec, now, variables.forObject(), castId, skill);
             item.level = level;
             if (paths != null) {
                 item.flight = paths[i];
@@ -344,7 +347,7 @@ public final class ObjectEngine implements AutoCloseable {
                 notifyLater(item, Kind.STATE_CHANGED, null);
                 deliver();
                 if (outcome == Flight.Outcome.HIT && active.containsKey(item.id) && flight.spec.damage() > 0
-                        && impact.hit(item.owner, flight.victim, flight.skill, flight.spec.damage(), item.id,
+                        && impact.hit(item.owner, flight.victim, item.skill, flight.spec.damage(), item.id,
                                 item.spec, item.frame, item.level) && active.containsKey(item.id)) {
                     notifyLater(item, Kind.DAMAGED, null);
                     deliver();
@@ -393,6 +396,13 @@ public final class ObjectEngine implements AutoCloseable {
         }
         deliver();
         return count;
+    }
+
+    public int clearSkills(Set<String> ids) {
+        var selected = active.values().stream().filter(i -> i.skill != null && ids.contains(i.skill)).toList();
+        for (var item : selected) terminate(item, Kind.DISSOLVED);
+        deliver();
+        return selected.size();
     }
 
     public int clearOwned(UUID owner) {

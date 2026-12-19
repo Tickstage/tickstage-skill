@@ -12,7 +12,6 @@ import java.util.UUID;
 final class Flight {
     final FlightPath path;
     final MotionSpec spec;
-    final String skill;
     private final int delay;
     final int slot;
     private boolean redirected;
@@ -28,9 +27,8 @@ final class Flight {
     long changed;
     int obstructed;
 
-    Flight(String skill, MotionSpec spec, int slot, int count, Vec3 center, long now, boolean guarding) {
+    Flight(MotionSpec spec, int slot, int count, Vec3 center, long now, boolean guarding) {
         this.guarding = guarding;
-        this.skill = skill;
         this.spec = spec;
         this.slot = slot;
         this.delay = slot * spec.stagger();

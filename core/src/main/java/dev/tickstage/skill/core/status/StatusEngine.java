@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.Set;
 
 /**
  * Single-threaded. Listeners can remove, forget or close synchronously. Recursive apply and tick
@@ -34,6 +35,7 @@ public final class StatusEngine implements AutoCloseable {
     private static final class Entry {
         final Key key;
         StatusInstance status;
+        String skill;
         long pulse;
         long due;
 
@@ -75,6 +77,10 @@ public final class StatusEngine implements AutoCloseable {
     }
 
     public boolean apply(UUID source, UUID target, StatusDefinition definition, int stacks, long castId) {
+        return apply(source, target, definition, stacks, castId, null);
+    }
+
+    public boolean apply(UUID source, UUID target, StatusDefinition definition, int stacks, long castId, String skill) {
         if (closed || dispatching) return false;
         StatusDefinition.checkStacks(stacks);
         Key key = new Key(Objects.requireNonNull(source), Objects.requireNonNull(target), definition.id());
@@ -108,6 +114,7 @@ public final class StatusEngine implements AutoCloseable {
             int count = Math.min(definition.maxStacks(), previous + stacks);
             var status = new StatusInstance(source, target, definition, count, expires, castId);
             entry.status = status;
+            entry.skill = skill; // A refresh changes the origin, just like status.castId().
             schedule(entry);
             try {
                 listener.changed(status);
@@ -167,6 +174,12 @@ public final class StatusEngine implements AutoCloseable {
         if (entry == null) return false;
         end(entry);
         return true;
+    }
+
+    public int clearSkills(Set<String> ids) {
+        var selected = active.values().stream().filter(e -> e.skill != null && ids.contains(e.skill)).toList();
+        selected.forEach(this::end);
+        return selected.size();
     }
 
     public void forget(UUID actor) {

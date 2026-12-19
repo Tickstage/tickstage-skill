@@ -197,6 +197,14 @@ public final class ZoneEngine implements AutoCloseable {
         var selected = new ArrayList<Zone>();
         for (var zone : affected)
             if (zone.caster.equals(owner) && (castId == 0 || zone.castId == castId)) selected.add(zone);
+        return clearBatch(selected);
+    }
+
+    public int clearSkills(Set<String> ids) {
+        return clearBatch(active.values().stream().filter(zone -> ids.contains(zone.skillId)).toList());
+    }
+
+    private int clearBatch(List<Zone> selected) {
         // Unpublish the entire batch before the first stop callback can reenter the engine.
         for (var zone : selected) {
             active.remove(zone.id);

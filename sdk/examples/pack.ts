@@ -9,16 +9,16 @@ const impact = defineFragment({
 });
 
 writePack("example:pack", {
-  resources: { mana: { max: 100, initial: 100, regenPerSecond: 5 } },
+  resources: { "storm:mana": { max: 100, initial: 100, regenPerSecond: 5 } },
   statuses: [{ id: "storm:mark", duration: "3s", pulse: { interval: "1s", damage: { amount: 1, type: "magic" } } }],
   fragments: [impact],
   skills: [
     {
-      id: "storm:spark", name: "引雷", cost: { mana: 5 }, cooldown: "1s", recovery: { duration: "6t" },
+      id: "storm:spark", name: "引雷", cost: { "storm:mana": 5 }, cooldown: "1s", recovery: { duration: "6t" },
       release: [use(impact), status("storm:mark")],
     },
     {
-      id: "storm:burst", name: "雷鸣", cost: { mana: 10 }, cooldown: "2s", marks: { strike: "3t" },
+      id: "storm:burst", name: "雷鸣", cost: { "storm:mana": 10 }, cooldown: "2s", marks: { strike: "3t" },
       release: [timeline(at("strike", use(impact, { base: "3 * skill.level" }), when(compare("target.health", "<", 10), [damage(3)])))],
     },
   ],

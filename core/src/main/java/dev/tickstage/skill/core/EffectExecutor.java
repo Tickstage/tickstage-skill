@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.LongSupplier;
 import java.util.function.Predicate;
@@ -34,7 +35,7 @@ final class EffectExecutor {
         boolean permitsHealing();
     }
 
-    private record PlaybackKey(UUID owner, long castId) {}
+    private record PlaybackKey(UUID owner, long castId, String skill) {}
     private final java.util.Map<UUID,PlaybackKey> playback = new java.util.HashMap<>();
 
     void pruneFx() {
@@ -42,16 +43,32 @@ final class EffectExecutor {
     }
 
     int activeFx(UUID owner, long id) {
-        return java.util.Collections.frequency(playback.values(), new PlaybackKey(owner, id));
+        int count = 0;
+        for (var key : playback.values()) if (key.owner.equals(owner) && key.castId == id) count++;
+        return count;
     }
 
     int stopFx(UUID owner, long id) {
+        return stopFx(key -> (owner == null || owner.equals(key.owner)) && (id == 0 || id == key.castId));
+    }
+
+    int clearSkills(Set<String> ids) {
+        return stopFx(key -> ids.contains(key.skill));
+    }
+
+    private int stopFx(Predicate<PlaybackKey> filter) {
         if (playback.isEmpty()) return 0;
-        var stopping = playback.entrySet().stream()
-                .filter(e -> (owner == null || owner.equals(e.getValue().owner()))
-                        && (id == 0 || id == e.getValue().castId()))
-                .map(java.util.Map.Entry::getKey).toList();
-        for (var key : stopping) if (playback.remove(key) != null) world.stopPreparationFx(key);
+        var stopping = playback.entrySet().stream().filter(e -> filter.test(e.getValue()))
+                .map(Map.Entry::getKey).toList();
+        for (var key : stopping) {
+            var origin = playback.remove(key);
+            if (origin == null) continue;
+            try { world.stopPreparationFx(key); }
+            catch (RuntimeException failure) {
+                try { world.onError(origin.owner, origin.skill, failure); }
+                catch (RuntimeException ignored) { /* Finish the remaining effects. */ }
+            }
+        }
         return stopping.size();
     }
 
@@ -198,11 +215,11 @@ final class EffectExecutor {
                 }
                 case Action.Motion move -> {
                     UUID mover = move.spec().kind() == MotionSpec.Kind.DASH ? caster : target;
-                    if (!rooted.test(mover)) motions.start(caster, target, move.spec());
+                    if (!rooted.test(mover)) motions.start(caster, target, move.spec(), id);
                 }
                 case Action.Resource resource -> resources.add(resource.self() ? caster : target,
                         resource.id(), resource.delta(), clock.getAsLong());
-                case Action.Status s -> statuses.apply(caster, s.self() ? caster : target, s.definition(), s.stacks(), power.castId);
+                case Action.Status s -> statuses.apply(caster, s.self() ? caster : target, s.definition(), s.stacks(), power.castId, id);
                 case Action.RemoveStatus s -> statuses.remove(caster, s.self() ? caster : target, s.id());
                 case Action.Fx fx -> show(fx);
                 default -> throw new IllegalArgumentException("Unsupported effect: " + action);
@@ -240,7 +257,7 @@ final class EffectExecutor {
         private void track(UUID playbackId) {
             if (playbackId == null || !world.fxActive(playbackId)) return;
             if (!dispatch.current(caster)) world.stopPreparationFx(playbackId);
-            else playback.put(playbackId, new PlaybackKey(caster, power.castId));
+            else playback.put(playbackId, new PlaybackKey(caster, power.castId, id));
         }
 
         private void show(Action.Fx fx) {
