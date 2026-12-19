@@ -1,6 +1,7 @@
 package dev.tickstage.skill.paper;
 
 import dev.tickstage.skill.core.DamageRequest;
+import dev.tickstage.skill.paper.api.TickstageSkillApi.DamageEntry;
 import dev.tickstage.skill.core.object.ObjectEvent;
 import dev.tickstage.skill.core.DamageResult;
 import dev.tickstage.skill.core.combat.DamagePipeline;
@@ -37,6 +38,7 @@ final class DamageWatch implements DamagePipeline.Observer, Listener {
         }
     }
 
+    final CastDamageLedger ledger = new CastDamageLedger();
     private final ArrayDeque<Sample> recent = new ArrayDeque<>(LIMIT);
     private UUID caster;
     private int ticks;
@@ -54,7 +56,7 @@ final class DamageWatch implements DamagePipeline.Observer, Listener {
     }
 
     NativeDamageProbe begin(DamageRequest request, LivingEntity victim) {
-        if (!recording(request)) return null;
+        if (!recording(request) && !ledger.tracks(request.castId())) return null;
         return current = new NativeDamageProbe(current, request, generation, victim);
     }
 
@@ -67,13 +69,13 @@ final class DamageWatch implements DamagePipeline.Observer, Listener {
     void end(NativeDamageProbe scope, LivingEntity victim, DamageResult result) {
         if (scope == null) return;
         current = scope.parent;
-        if (result == null || scope.generation != generation) return;
+        if (result == null || (scope.generation != generation && !ledger.tracks(scope.request.castId()))) return;
         pending = scope.finish(victim, result);
         pendingResult = result;
     }
 
     void delegated(DamageRequest request, DamageResult result) {
-        if (!recording(request)) return;
+        if (!recording(request) && !ledger.tracks(request.castId())) return;
         pending = new NativeDamageProbe.Evidence(result, "外部服务回执", false, false);
         pendingResult = result;
     }
@@ -93,6 +95,11 @@ final class DamageWatch implements DamagePipeline.Observer, Listener {
         var evidence = result == pendingResult ? pending : null;
         pendingResult = null;
         pending = null;
+        if (ledger.tracks(original.castId())) {
+            ledger.append(new DamageEntry(original, submitted, evidence == null ? result : evidence.observed(),
+                    evidence != null && evidence.absorptionChanged(), evidence != null && evidence.possibleFrames(),
+                    evidence == null ? "" : evidence.detail()));
+        }
         if (!recording(original)) return;
         if (evidence != null) {
             result = evidence.observed();
@@ -112,6 +119,7 @@ final class DamageWatch implements DamagePipeline.Observer, Listener {
     }
 
     void tick() {
+        ledger.tick();
         if (caster != null && ++ticks >= RETENTION) clear();
     }
 

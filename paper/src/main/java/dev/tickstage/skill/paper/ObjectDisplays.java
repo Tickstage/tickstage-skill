@@ -4,11 +4,10 @@ import dev.tickstage.skill.core.SkillEngine;
 import dev.tickstage.skill.core.object.ObjectEngine.Pose;
 import dev.tickstage.skill.core.object.ObjectEvent;
 import dev.tickstage.skill.core.projectile.Vec3;
+import dev.tickstage.skill.paper.ObjectStyle.Cue;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
-import dev.tickstage.skill.paper.ObjectStyle.Cue;
-import java.util.EnumSet;
 import org.bukkit.Server;
 import org.bukkit.SoundCategory;
 import org.bukkit.World;
@@ -21,6 +20,7 @@ import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
 import java.util.ArrayDeque;
+import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -31,7 +31,7 @@ import java.util.function.Consumer;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
-/** Rendering runs after combat dispatch. Events only queue optional sounds, never Bukkit calls. */
+/** Rendering runs after combat dispatch. Events only queue optional signals, never Bukkit calls. */
 final class ObjectDisplays implements Consumer<ObjectEvent>, AutoCloseable {
     static final String TAG = "tickstage_skill_object";
     interface Attachment {
@@ -55,7 +55,7 @@ final class ObjectDisplays implements Consumer<ObjectEvent>, AutoCloseable {
     private final boolean sounds;
     private final Consumer<ItemDisplay> equip;
     private final Map<Long, Visual> active = new HashMap<>();
-    private final Map<Long, EnumSet<Cue>> pending = new HashMap<>();
+    private final Map<Long, EnumMap<Cue, Vec3>> pending = new HashMap<>();
     private boolean closed;
     private long failures, created, removed;
     private int culled, overflow;
@@ -99,13 +99,19 @@ final class ObjectDisplays implements Consumer<ObjectEvent>, AutoCloseable {
         if (closed || limit == 0) return;
         Cue cue = switch (event.kind()) {
             case SPAWNED -> Cue.SPAWN;
+            case HIT -> Cue.CONTACT;
+            case BLOCKED -> Cue.BLOCKED;
+            case ARRIVED -> Cue.ARRIVED;
             case DAMAGED -> Cue.DAMAGED;
             case EXPIRED, DISSOLVED -> Cue.DESTROY;
             case STATE_CHANGED -> event.verb() != null && event.state().equals("return") ? Cue.RECALL : null;
-            default -> null;
         };
-        if (cue != null && (pending.size() < 1024 || pending.containsKey(event.objectId())))
-            pending.computeIfAbsent(event.objectId(), ignored -> EnumSet.noneOf(Cue.class)).add(cue);
+        if (cue == null || pending.size() >= 1024 && !pending.containsKey(event.objectId())) return;
+        var signal = style(event.group()).signals().get(cue);
+        if (cue != Cue.DESTROY && (!sounds || signal.sound().isEmpty() || signal.volume() <= 0)
+                && (effects == null || signal.particle().isEmpty())) return;
+        // One signal per object and stage. A blocked object's pose may still be before the wall.
+        pending.computeIfAbsent(event.objectId(), ignored -> new EnumMap<>(Cue.class)).put(cue, event.position());
     }
 
     void tick(SkillEngine engine) {
@@ -136,7 +142,7 @@ final class ObjectDisplays implements Consumer<ObjectEvent>, AutoCloseable {
         var voices = new HashSet<Voice>();
         for (var entry : List.copyOf(pending.entrySet())) {
             if (closed) return;
-            if (!entry.getValue().contains(Cue.DESTROY)) continue;
+            if (!entry.getValue().containsKey(Cue.DESTROY)) continue;
             var old = active.get(entry.getKey());
             if (old == null || !old.entity.isValid()) continue;
             try {
@@ -197,18 +203,27 @@ final class ObjectDisplays implements Consumer<ObjectEvent>, AutoCloseable {
         pending.clear();
     }
 
-    private ObjectStyle style(Pose pose) {
-        return pose.group() == null ? ObjectStyle.DEFAULT : styles.getOrDefault(pose.group(), ObjectStyle.DEFAULT);
+    private ObjectStyle style(String group) {
+        return group == null ? ObjectStyle.DEFAULT : styles.getOrDefault(group, ObjectStyle.DEFAULT);
     }
 
-    private void signal(Pose pose, Location at, HashSet<Voice> voices) {
+    private void signal(Pose pose, Location anchor, HashSet<Voice> voices) {
         var cues = pending.get(pose.id());
         if (closed || cues == null) return;
-        for (var cue : cues) {
-            var signal = style(pose).signals().get(cue);
+        var world = anchor.getWorld();
+        for (var cue : cues.keySet()) {
+            if (closed) return;
+            Location at = anchor;
+            var point = cues.get(cue);
+            if (point != null && !point.equals(pose.position())) {
+                at = new Location(world, point.x(), point.y(), point.z());
+                if (!audience.nearby(world, point, range)
+                        || !world.isChunkLoaded(at.getBlockX() >> 4, at.getBlockZ() >> 4)) continue;
+            }
+            var signal = style(pose.group()).signals().get(cue);
             if (sounds && !signal.sound().isEmpty() && signal.volume() > 0
                     && voices.size() < 16 && voices.add(new Voice(pose.owner(), pose.group(), cue)))
-                at.getWorld().playSound(at, signal.sound(), SoundCategory.PLAYERS, signal.volume(), signal.pitch());
+                world.playSound(at, signal.sound(), SoundCategory.PLAYERS, signal.volume(), signal.pitch());
             if (!signal.particle().isEmpty() && effects != null
                     && !effects.objectParticle(at, signal.particle(), range)) degraded++;
         }
@@ -227,7 +242,7 @@ final class ObjectDisplays implements Consumer<ObjectEvent>, AutoCloseable {
             if (active.containsKey(pose.id())) return null;
             previous = null;
         }
-        ObjectStyle style = style(pose);
+        ObjectStyle style = style(pose.group());
         Vec3 forward = facing(style, pose, previous);
         if (previous == null) {
             if (active.size() >= limit) return null;

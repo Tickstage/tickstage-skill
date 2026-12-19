@@ -60,6 +60,7 @@ final class Flight {
 
     enum Outcome { MOVED, LOST, HIT, BLOCKED, ARRIVED, STUCK }
     UUID victim;
+    Vec3 blockedAt;
 
     Outcome advance(CombatWorld world, FlightQueries queries, UUID owner, Vec3 center, String state, long age, long now,
                     Vec3 forward) {
@@ -97,7 +98,10 @@ final class Flight {
                 to = from.add(to.subtract(from).multiply(hit.fraction()));
                 victim = hit.target();
                 result = victim == null ? Outcome.BLOCKED : Outcome.HIT;
-                if (victim == null) to = from;
+                if (victim == null) {
+                    blockedAt = to;
+                    to = from;
+                }
             }
         } else if (!from.equals(to)) {
             double wall = space.terrainFraction(owner, from, to, spec.collision());

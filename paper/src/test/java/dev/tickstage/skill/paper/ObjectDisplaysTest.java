@@ -31,6 +31,9 @@ class ObjectDisplaysTest {
     private final UUID actor = UUID.randomUUID();
     private boolean loaded = true, valid = true, spawnFails, teleport = true, ownerPresent = true;
     private int spawns, moves, removals, equipped, sounds;
+    private final List<String> heard = new ArrayList<>();
+    private final List<Double> heardX = new ArrayList<>();
+    private int unloadedChunk = Integer.MIN_VALUE;
     private final List<String> tags = new ArrayList<>();
     private final UUID entityId = UUID.randomUUID();
     private int scans, reads, ownerLookups, tick, chunkQueries;
@@ -58,7 +61,7 @@ class ObjectDisplaysTest {
     });
     @SuppressWarnings("unchecked")
     private final World world = proxy(World.class, (p, method, args) -> switch (method.getName()) {
-        case "isChunkLoaded" -> { chunkQueries++; yield loaded; }
+        case "isChunkLoaded" -> { chunkQueries++; yield loaded && (int) args[0] != unloadedChunk; }
         case "spawn" -> {
             assertEquals(ItemDisplay.class, args[1]);
             spawnX.add(((Location) args[0]).getX());
@@ -67,7 +70,12 @@ class ObjectDisplaysTest {
             ((Consumer<ItemDisplay>) args[2]).accept(entity);
             yield entity;
         }
-        case "playSound" -> { sounds++; yield null; }
+        case "playSound" -> {
+            sounds++;
+            heard.add((String) args[1]);
+            heardX.add(((Location) args[0]).getX());
+            yield null;
+        }
         default -> throw new AssertionError(method);
     });
     private final LivingEntity owner = proxy(LivingEntity.class, (p, method, args) -> switch (method.getName()) {
@@ -172,6 +180,91 @@ class ObjectDisplaysTest {
         d.tick(poses);
         assertEquals(3, sounds);
         d.close();
+    }
+
+    private ObjectDisplays signals(int limit) {
+        var styles = ObjectStyle.load(List.of(Map.of("group", "blue",
+                "contact", Map.of("sound", "test:contact"), "blocked", Map.of("sound", "test:blocked"),
+                "arrived", Map.of("sound", "test:arrived"), "damaged", Map.of("sound", "test:damage"))),
+                message -> fail(message));
+        return new ObjectDisplays(server, Logger.getAnonymousLogger(), limit, true, audience, 48,
+                display -> equipped++, styles, null, null, false);
+    }
+
+    private Pose blue(long id, double x) {
+        return new Pose(id, actor, new Vec3(x, 2, 3), "blue", new Vec3(1, 0, 0));
+    }
+
+    private ObjectEvent contact(long id, ObjectEvent.Kind kind, double x) {
+        return new ObjectEvent(tick, id, actor, "blue", kind, "return", null, 7, new Vec3(x, 2, 3));
+    }
+
+    @Test void optionalSignalsUseExactPointsAndSeparateTouchFromDamageAndReturn() {
+        var d = signals(2);
+        var poses = List.of(blue(1, 1), blue(2, 2));
+        d.accept(contact(1, ObjectEvent.Kind.HIT, 3));
+        d.accept(contact(2, ObjectEvent.Kind.HIT, 4));
+        assertTrue(heard.isEmpty());
+        d.tick(poses);
+        assertEquals(List.of("test:contact"), heard);
+        tick++;
+        d.accept(contact(1, ObjectEvent.Kind.HIT, 5));
+        d.accept(contact(1, ObjectEvent.Kind.DAMAGED, 5));
+        d.accept(contact(2, ObjectEvent.Kind.BLOCKED, 6));
+        d.tick(poses);
+        tick++;
+        d.accept(contact(2, ObjectEvent.Kind.ARRIVED, 7));
+        d.tick(poses);
+        d.tick(poses);
+        assertEquals(List.of("test:contact", "test:contact", "test:damage", "test:blocked", "test:arrived"), heard);
+        assertEquals(List.of(3d, 5d, 5d, 6d, 7d), heardX);
+        d.close();
+    }
+
+    @Test void cullingAndChunkChecksApplyAtTheSignalPointWithoutDeferredReplay() {
+        var d = signals(1);
+        var poses = List.of(blue(1, 1), blue(2, 2));
+        unloadedChunk = 1;
+        d.accept(contact(1, ObjectEvent.Kind.BLOCKED, 16));
+        d.accept(contact(1, ObjectEvent.Kind.HIT, 49));
+        d.accept(contact(2, ObjectEvent.Kind.ARRIVED, 2));
+        d.tick(poses);
+        assertEquals(1, d.overflow());
+        assertEquals(1, d.size());
+        viewerPresent = false;
+        tick++;
+        d.accept(contact(1, ObjectEvent.Kind.HIT, 1));
+        d.tick(poses);
+        assertEquals(0, d.size());
+        viewerPresent = true;
+        tick++;
+        d.tick(poses);
+        assertTrue(heard.isEmpty());
+        d.close();
+    }
+
+    @Test void optInSignalsAreSilentByDefaultAndRespectSharedVoiceCap() {
+        var d = displays(1);
+        d.accept(contact(1, ObjectEvent.Kind.BLOCKED, 0));
+        d.accept(contact(1, ObjectEvent.Kind.ARRIVED, 0));
+        d.accept(contact(1, ObjectEvent.Kind.HIT, 0));
+        d.tick(List.of(blue(1, 0)));
+        assertTrue(heard.isEmpty());
+        d.close();
+        var rows = new ArrayList<Map<?, ?>>();
+        var poses = new ArrayList<Pose>();
+        for (int i = 0; i < 20; i++) {
+            String group = "group" + i;
+            rows.add(Map.of("group", group, "contact", Map.of("sound", "test:contact")));
+            poses.add(new Pose(i, actor, new Vec3(i, 2, 3), group, new Vec3(1, 0, 0)));
+        }
+        var many = new ObjectDisplays(server, Logger.getAnonymousLogger(), 20, true, audience, 48,
+                display -> equipped++, ObjectStyle.load(rows, message -> fail(message)), null, null, false);
+        for (var pose : poses)
+            many.accept(new ObjectEvent(tick, pose.id(), actor, pose.group(), ObjectEvent.Kind.HIT, "return", null));
+        many.tick(poses);
+        assertEquals(16, sounds);
+        many.close();
     }
 
     @Test void absentAudienceDoesNotTouchOwnersOrChunksAndStaleDisplaysAreReleased() {

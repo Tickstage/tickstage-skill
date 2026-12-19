@@ -4,7 +4,9 @@ import com.google.gson.Gson;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import dev.tickstage.skill.core.CastResult;
+import dev.tickstage.skill.core.object.ObjectEngine.Pose;
 import dev.tickstage.skill.core.object.ObjectSnapshot;
+import dev.tickstage.skill.core.projectile.Vec3;
 import dev.tickstage.skill.core.projectile.Aabb;
 import dev.tickstage.skill.offline.OfflinePack;
 import dev.tickstage.skill.simulation.SkillSimulation;
@@ -27,6 +29,7 @@ import static dev.tickstage.skill.preview.ScenarioInput.*;
 
 /** Runs a bounded, ordered input script against the normal pack compiler and combat engine. */
 final class Scenario {
+    private static final int MAX_OBJECTS = 512;
     private static final int MAX_EVENTS = 16_384;
     private static final int MAX_CHECKS = 4096;
     private static final Set<String> FLAGS = Set.of("--scenario", "--format", "--pack", "--effects", "--pack-sha1", "--config");
@@ -146,7 +149,7 @@ final class Scenario {
     }
 
     private boolean withinBudget() {
-        if (sim.recordedEvents() > MAX_EVENTS || checks.size() > MAX_CHECKS || sim.engine().activeObjects() > 512)
+        if (sim.recordedEvents() > MAX_EVENTS || checks.size() > MAX_CHECKS || sim.engine().activeObjects() > MAX_OBJECTS)
             errors.add("Simulation budget exceeded at tick " + tick);
         if (!sim.errors().isEmpty()) {
             var e = sim.errors().getFirst();
@@ -226,7 +229,8 @@ final class Scenario {
     }
 
     private void verify(JsonElement entry) {
-        var spec = fields(entry, "assert", "actor", "group", "objects", "state", "hits", "health", "resources");
+        var spec = fields(entry, "assert", "actor", "group", "objects", "state", "hits", "health", "resources",
+                "minSpacing", "aim");
         var actor = actor(spec, "actor");
         int before = checks.size();
         if (spec.has("hits")) check(actor, "hits", integer(spec, "hits", 0, MAX_EVENTS), hits.getOrDefault(actor, 0));
@@ -237,21 +241,81 @@ final class Scenario {
                 check(actor, "resources." + e.getKey(), number(e.getValue(), e.getKey(), 0, 1e9), sim.engine().balance(actor, e.getKey()));
             }
         }
-        if (spec.has("objects") || spec.has("state")) {
+        boolean geometry = spec.has("minSpacing") || spec.has("aim");
+        if (spec.has("objects") || spec.has("state") || geometry) {
             String group = id(spec, "group");
             List<ObjectSnapshot> objects = sim.engine().objects(actor, group);
-            if (spec.has("objects")) check(actor, group + ".objects", integer(spec, "objects", 0, 512), objects.size());
+            if (spec.has("objects")) check(actor, group + ".objects", integer(spec, "objects", 0, MAX_OBJECTS), objects.size());
             if (spec.has("state")) {
                 var states = objects.stream().map(ObjectSnapshot::state).distinct().sorted().toList();
                 check(actor, group + ".state", id(spec, "state"), states.size() == 1 ? states.getFirst() : states);
             }
-        } else if (spec.has("group")) throw new IllegalArgumentException("group needs objects or state");
+            if (geometry) verifyGeometry(spec, actor, group, objects.size());
+        } else if (spec.has("group")) throw new IllegalArgumentException("group needs objects, state, minSpacing or aim");
         if (before == checks.size()) throw new IllegalArgumentException("Empty assertion");
+    }
+
+    private void verifyGeometry(JsonObject spec, UUID owner, String group, int count) {
+        var poses = sim.engine().movingObjects(MAX_OBJECTS).stream()
+                .filter(p -> p.owner().equals(owner) && p.group().equals(group)).toList();
+        // A partial set would silently ignore logical objects without a motion component.
+        boolean complete = poses.size() == count;
+        if (spec.has("minSpacing")) {
+            double minimum = number(spec.get("minSpacing"), "minSpacing", 0, 1e9);
+            String field = group + ".minSpacing";
+            if (!complete || count < 2) {
+                check(owner, field, minimum, complete ? "need at least two objects" : "missing pose", false);
+            } else {
+                double actual = minimumSpacing(poses);
+                check(owner, field, minimum, actual, actual + 1e-8 >= minimum);
+            }
+        }
+        if (spec.has("aim")) {
+            var aim = fields(spec.get("aim"), "aim", "target", "maxAngle");
+            UUID target = actor(aim, "target");
+            double maximum = number(aim.get("maxAngle"), "maxAngle", 0, 180);
+            String field = group + ".aim." + names.get(target) + ".maxAngle";
+            if (!complete || count == 0) {
+                check(owner, field, maximum, complete ? "empty group" : "missing pose", false);
+            } else {
+                double actual = maximumAngle(poses, sim.position(target));
+                check(owner, field, maximum, Double.isNaN(actual) ? "undefined direction" : actual,
+                        actual <= maximum + 1e-8);
+            }
+        }
+    }
+
+    private static double minimumSpacing(List<Pose> poses) {
+        double squared = Double.POSITIVE_INFINITY;
+        for (int i = 1; i < poses.size(); i++) {
+            for (int j = 0; j < i; j++) {
+                var delta = poses.get(i).position().subtract(poses.get(j).position());
+                squared = Math.min(squared, delta.dot(delta));
+            }
+        }
+        return Math.sqrt(squared);
+    }
+
+    private static double maximumAngle(List<Pose> poses, Vec3 target) {
+        double worst = 0;
+        for (var pose : poses) {
+            var delta = target.subtract(pose.position());
+            if (delta.length() == 0 || pose.forward().length() == 0) return Double.NaN;
+            var a = pose.forward().normalize();
+            var b = delta.normalize();
+            // The half-angle formula stays accurate for both parallel and opposite headings.
+            worst = Math.max(worst, 2 * Math.toDegrees(Math.atan2(a.subtract(b).length(), a.add(b).length())));
+        }
+        return worst;
     }
 
     private void check(UUID actor, String field, Object expected, Object actual) {
         boolean ok = expected instanceof Number a && actual instanceof Number b
                 ? Math.abs(a.doubleValue() - b.doubleValue()) <= 1e-8 : expected.equals(actual);
+        check(actor, field, expected, actual, ok);
+    }
+
+    private void check(UUID actor, String field, Object expected, Object actual, boolean ok) {
         checks.add(new Check(tick, names.get(actor), field, expected, actual, ok));
         failed |= !ok;
     }

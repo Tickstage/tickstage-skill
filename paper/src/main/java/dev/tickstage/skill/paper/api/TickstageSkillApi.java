@@ -3,6 +3,9 @@ package dev.tickstage.skill.paper.api;
 import dev.tickstage.skill.core.CastHandle;
 import dev.tickstage.skill.core.CastStatus;
 import dev.tickstage.skill.core.geometry.GroundPoint;
+import dev.tickstage.skill.core.DamageRequest;
+import dev.tickstage.skill.core.DamageResult;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
@@ -88,6 +91,25 @@ public interface TickstageSkillApi {
 
     /** Snapshot or null for a foreign handle. An ended timeline may still own independent instances. */
     CastStatus status(CastHandle handle);
+
+    /** A completed damage attempt, not a contact. A zero submission never reached the backend.
+     * UNKNOWN carries NaN health loss. Absorption changes and possible invulnerability frames
+     * are observations, not proven causes. Detail is display text, not a stable machine code. */
+    record DamageEntry(DamageRequest request, double submitted, DamageResult result,
+                       boolean absorptionChanged, boolean possibleFrames, String detail) {}
+
+    /** Oldest first. Total includes entries displaced from the 64-entry window.
+     * When expired, neither total nor entries is available; zero does not imply no damage. */
+    record DamageHistory(long total, boolean expired, List<DamageEntry> entries) {
+        public DamageHistory { entries = List.copyOf(entries); }
+        public boolean truncated() { return total > entries.size(); }
+    }
+
+    /** Immutable snapshot for castTracked/castAtTracked, including later derived damage.
+     * Returns null for a foreign handle. Retains the 512 most recently admitted or updated
+     * tracked casts, each for 1200 ticks since admission or last settlement. Eviction is final.
+     * Reading, clearing a cast or changing the command watch does not reset this history. */
+    DamageHistory damageHistory(CastHandle handle);
 
     /** Stop this cast and its surviving objects, zones, projectiles and managed effects.
      * Returns false if idle, foreign or in a combat callback. No refund or cooldown reset. */

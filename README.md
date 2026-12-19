@@ -91,3 +91,11 @@ motion.path 是可选的 2 至 64 个关键帧。每帧指定 tick 和 local 三
 spawn.onDamage 仅在实际扣血得到确认后执行，每次有效命中执行一次。允许 1 至 8 个顶层动作，条件最多 4 层，两侧分支合计不超过 16 个节点，受技能总展开限制。支持 if、fx、status、removeStatus、resource、heal、extension，禁止递归伤害。目标死亡后需要有效目标的动作不会再执行。变量与等级来自发起召唤的施法，不能从召回命令窃取更高等级。HIT 只代表接触，DAMAGED 表示确认掉血。显示、声音与粒子不参与伤害结算。
 
 在 object-displays.groups 下按组配置 item、item-model、offset、scale、facing、rotation、fxp，以及 spawn、damaged、recall、destroy 四个阶段的声音和粒子。组配置需重启。缺失或超预算的 FXP 只降级显示。自定义模型需要正确分发配套资源包，服务端不能保证客户端渲染了任意指定的资源键。
+
+## 按施法核对伤害与表现
+
+外部控制器可用 `api.damageHistory(handle)` 查询 castTracked 或 castAtTracked 的结算快照，涵盖瞬发和派生效果。每条记录包含原始请求、提交量、结果、吸收变化标记及疑似受伤保护标记。UNKNOWN 的损失值是 NaN。仅根据 APPLIED 统计已确认损失。切换命令观察对象、清理战场不会改写已记录的结算。详见 examples/integration/README.md。
+
+最多保留最近受理或更新的 512 次施法，每次保留末尾 64 条，total 包含已截掉的条目。truncated 表示历史不完整。受理或最后一次结算后满 1200 刻、或因容量被淘汰时 expired 为真，后续命中不会重新建立该窗口。读取不续期。其他引擎的句柄返回 null。
+
+分组展示可另外配置 contact（接触实体）、blocked（追击碰墙）、arrived（回到阵位），默认静默。contact 和 damaged 可以先后触发，只有后者代表确认扣血。碰墙信号使用扫掠交点，飞行物保留安全位置。离线场景用 minSpacing 与 aim.maxAngle 验证阵位和朝向，语法见 preview/SCENARIOS.md。

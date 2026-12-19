@@ -16,6 +16,9 @@ record ObjectStyle(String item, String model, Vec3 offset, Float tipOffset, floa
     enum Facing { FORWARD, VELOCITY, FIXED }
     enum Cue {
         SPAWN("minecraft:block.amethyst_block.chime", 1.25f),
+        CONTACT("", 1f),
+        BLOCKED("", 1f),
+        ARRIVED("", 1f),
         DAMAGED("minecraft:entity.player.attack.sweep", 1.15f),
         RECALL("minecraft:item.trident.return", 1.45f),
         DESTROY("", 1f);

@@ -18,6 +18,7 @@ final class PaperSkillService implements TickstageSkillApi {
     private final BooleanSupplier primaryThread;
     private SkillEngine engine;
     private CastMetrics metrics;
+    private final CastDamageLedger ledger;
     private Supplier<Map<String, Skill>> catalog;
 
     PaperSkillService(SkillEngine engine, Supplier<Map<String, Skill>> catalog, BooleanSupplier primaryThread) {
@@ -26,6 +27,12 @@ final class PaperSkillService implements TickstageSkillApi {
 
     PaperSkillService(SkillEngine engine, Supplier<Map<String, Skill>> catalog, BooleanSupplier primaryThread,
                       CastMetrics metrics) {
+        this(engine, catalog, primaryThread, metrics, new DamageWatch());
+    }
+
+    PaperSkillService(SkillEngine engine, Supplier<Map<String, Skill>> catalog, BooleanSupplier primaryThread,
+                      CastMetrics metrics, DamageWatch watch) {
+        ledger = watch.ledger;
         metrics.checkEngine(engine);
         this.metrics = metrics;
         this.engine = Objects.requireNonNull(engine);
@@ -82,14 +89,18 @@ final class PaperSkillService implements TickstageSkillApi {
     public TrackedCast castTracked(UUID caster, UUID target, String skillId, int level, BooleanSupplier permit) {
         checkThread();
         var current = engine;
-        return tracked(current, caster, cast(caster, target, skillId, level, permit));
+        if (current == null) return new TrackedCast(Result.CLOSED, null);
+        return ledger.track(() -> current.lastCast(caster),
+                () -> tracked(current, caster, cast(caster, target, skillId, level, permit)));
     }
 
     @Override
     public TrackedCast castAtTracked(UUID caster, GroundPoint point, String skillId, int level, BooleanSupplier permit) {
         checkThread();
         var current = engine;
-        return tracked(current, caster, castAt(caster, point, skillId, level, permit));
+        if (current == null) return new TrackedCast(Result.CLOSED, null);
+        return ledger.track(() -> current.lastCast(caster),
+                () -> tracked(current, caster, castAt(caster, point, skillId, level, permit)));
     }
 
     private static TrackedCast tracked(SkillEngine current, UUID caster, Result result) {
@@ -100,6 +111,10 @@ final class PaperSkillService implements TickstageSkillApi {
     @Override public CastStatus status(CastHandle handle) {
         checkOpen();
         return engine.status(Objects.requireNonNull(handle));
+    }
+
+    @Override public DamageHistory damageHistory(CastHandle handle) {
+        return status(handle) == null ? null : ledger.snapshot(handle.id());
     }
 
     @Override public boolean clearCast(CastHandle handle) {
@@ -213,6 +228,7 @@ final class PaperSkillService implements TickstageSkillApi {
     void close() {
         checkThread();
         // The plugin owns the engine and the shared measurement window.
+        ledger.clear();
         engine = null;
         metrics = null;
         catalog = null;

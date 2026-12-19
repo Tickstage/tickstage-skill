@@ -415,7 +415,10 @@ public final class ObjectEngine implements AutoCloseable {
     }
 
     private void notifyLater(Instance item, Kind kind, String verb) {
-        notifications.addLast(new ObjectEvent(now, item.id, item.owner, item.spec.group(), kind, item.state, verb, item.castId));
+        var flight = item.flight;
+        Vec3 position = flight == null ? null : kind == Kind.BLOCKED ? flight.blockedAt : flight.path.position();
+        notifications.addLast(new ObjectEvent(now, item.id, item.owner, item.spec.group(), kind, item.state, verb,
+                item.castId, position));
     }
 
     private void deliver() {

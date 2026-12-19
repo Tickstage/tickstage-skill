@@ -90,3 +90,20 @@ if (request.result() == TickstageSkillApi.Result.ACCEPTED) {
 ```
 
 实际可编译用法见 src/BossProbe.java。定点入口为 `castAtTracked(owner, point, skillId, level, permit)`。受理失败返回空句柄，受理成功后保存原始句柄，不能用编号重建。状态快照的 ENDED 只代表施法时间轴结束，独立对象、区域、投射物和特效仍需查看对应计数。普通 cancel 只停止当前施法；clearCast 按句柄清理，clearOwned 按施法者重置，均不退款或重置冷却。嵌套在战斗回调中清理会被拒绝，应推迟到下一次主线程调度。停用后重新取得服务与新句柄。
+
+### 按施法读取伤害
+
+在主线程对已受理的句柄调用 `api.damageHistory(handle)`。瞬发伤害可能在施法返回前已经入账，延迟命中则需要稍后重新读取。控制台无需提前打开 watch。每次读取都是独立快照，按发生顺序排列。
+
+```java
+var history = api.damageHistory(handle);
+if (history != null && !history.expired() && !history.truncated()) {
+    double confirmed = history.entries().stream()
+            .map(TickstageSkillApi.DamageEntry::result)
+            .filter(result -> result.outcome() == dev.tickstage.skill.core.DamageResult.Outcome.APPLIED)
+            .mapToDouble(dev.tickstage.skill.core.DamageResult::healthLost).sum();
+    // 这里只统计已确认的生命损失，未知结果不能推断为零伤害。
+}
+```
+
+`skillbridge boss` 在独立测试服创建临时生物，先连续两次施法校验实际损失与疑似受伤保护，再让事件监听器取消第三次伤害，检查每条结果的目标与施法编号。只对这个临时目标重置一次保护计时，以便第三次触发事件。

@@ -1,6 +1,7 @@
 package dev.tickstage.example;
 
 import dev.tickstage.skill.core.CastHandle;
+import dev.tickstage.skill.core.DamageResult;
 import dev.tickstage.skill.core.CastResult;
 import dev.tickstage.skill.core.CastStatus;
 import dev.tickstage.skill.paper.api.TickstageSkillApi;
@@ -34,7 +35,7 @@ final class BossProbe implements Listener, AutoCloseable {
     private Slime target;
     private CastHandle windup, deathField;
     private int phase = 1, cancellations;
-    private boolean closed, died;
+    private boolean closed, died, preventDamage;
 
     BossProbe(BridgePlugin plugin, BridgeAccounts accounts, TickstageSkillApi api, Runnable finished) {
         this.plugin = plugin;
@@ -142,16 +143,37 @@ final class BossProbe implements Listener, AutoCloseable {
         deathField = other;
 
         target = spawn(boss.getLocation().add(3, 0, 0), Slime.class);
-        target.setSize(2);
+        target.setSize(4);
+        // No console watch: two same-tick casts must retain separate receipts, including
+        // the first synchronous commit that occurs before castTracked returns.
+        double initial = target.getHealth();
+        var firstHit = strike(owner);
+        var receipt = single(firstHit);
+        double loss = initial - target.getHealth();
+        check(loss > 0 && receipt.result().outcome() == DamageResult.Outcome.APPLIED
+                && receipt.result().healthLost() == loss, "Missing confirmed loss " + receipt);
+        var repeated = strike(owner);
+        var protectedHit = single(repeated);
+        check(protectedHit.result().outcome() == DamageResult.Outcome.UNKNOWN && protectedHit.possibleFrames()
+                && target.getHealth() == initial - loss, "Expected protected target " + protectedHit);
+        check(api.damageHistory(windup).entries().isEmpty(), "Revoked cast received damage");
+        check(single(firstHit).equals(receipt), "Receipt changed after repeated hit");
+        plugin.getLogger().info("BOSS_HISTORY PASS applied=" + loss + " suspectedFrames=true ids="
+                + firstHit.id() + "," + repeated.id());
+        // Reset the temporary victim only, so the cancellation listener sees a fresh event.
+        target.setNoDamageTicks(0);
+        preventDamage = true;
         double before = target.getHealth();
         var server = plugin.getServer();
         check(server.dispatchCommand(server.getConsoleSender(), "tskill damage watch " + owner), "Watch command failed");
-        var strike = api.castTracked(owner, target.getUniqueId(), "bridge:strike", 1);
-        check(strike.result() == ACCEPTED, "Strike " + strike.result());
-        check(cancellations == 1 && target.getHealth() == before && api.balance(owner, "mana") == 39,
+        double funds = api.balance(owner, "mana");
+        var cancelled = strike(owner);
+        check(single(cancelled).result().outcome() == DamageResult.Outcome.CANCELLED, "Cancellation lost");
+        check(single(firstHit).equals(receipt), "Console watch reset tracked history");
+        check(cancellations == 1 && target.getHealth() == before && api.balance(owner, "mana") == funds - 1,
                 "Cancelled damage or onDamage leaked, events=" + cancellations);
         check(server.dispatchCommand(server.getConsoleSender(), "tskill damage"), "Damage report failed");
-        plugin.getLogger().info("BOSS_DAMAGE_CANCELLED castId=" + strike.handle().id() + " events=1 hp=" + before + " mana=39");
+        plugin.getLogger().info("BOSS_DAMAGE_CANCELLED castId=" + cancelled.id() + " events=1 hp=" + before + " mana=" + api.balance(owner, "mana"));
         neighbor.setInvulnerable(false);
         neighbor.setHealth(0);
         later(2, () -> {
@@ -163,9 +185,25 @@ final class BossProbe implements Listener, AutoCloseable {
         });
     }
 
+    private CastHandle strike(UUID owner) {
+        var cast = api.castTracked(owner, target.getUniqueId(), "bridge:strike", 1);
+        check(cast.result() == ACCEPTED, "Strike " + cast.result());
+        return cast.handle();
+    }
+
+    private TickstageSkillApi.DamageEntry single(CastHandle handle) {
+        var history = api.damageHistory(handle);
+        check(history != null && history.total() == 1 && !history.expired() && !history.truncated(),
+                "Invalid history " + history);
+        var entry = history.entries().getFirst();
+        check(entry.request().castId() == handle.id() && entry.request().target().equals(target.getUniqueId()),
+                "Cross-cast receipt " + entry);
+        return entry;
+    }
+
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void preventProbeDamage(EntityDamageByEntityEvent event) {
-        if (target != null && event.getEntity().equals(target) && event.getDamager().equals(boss)) {
+        if (preventDamage && target != null && event.getEntity().equals(target) && event.getDamager().equals(boss)) {
             cancellations++;
             event.setCancelled(true);
         }

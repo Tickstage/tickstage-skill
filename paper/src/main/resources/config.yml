@@ -134,6 +134,9 @@ object-displays:
   # item-model: "example:blade" 需先配置 resource-pack.sha1 并向客户端分发资源包。
   # fxp: "example:trail" 引用 effects/ 内的特效，受原施法者的 FXP 预算限制。
   # 每个阶段可选 sound、volume、pitch、particle（无额外数据的粒子）；sound: "" 静音。
+  # contact 是接触实体，damaged 是确认扣血。同一次攻击可以先后播放两者。
+  # blocked 是追击碰墙，arrived 是回到阵位，recall 仅表示发出召回指令。
+  # contact、blocked、arrived 默认无声且无粒子。展示信号不执行技能动作。
   groups:
     - group: "blades:swords"
       item: IRON_SWORD
@@ -141,6 +144,9 @@ object-displays:
       facing: forward
       offset: [0, 0, 0]
       spawn: {particle: "minecraft:end_rod"}
+      # contact: {particle: "minecraft:electric_spark"}
+      # blocked: {particle: "minecraft:smoke", sound: "minecraft:block.stone.hit"}
+      # arrived: {particle: "minecraft:enchant"}
       damaged: {particle: "minecraft:crit", sound: "minecraft:entity.player.attack.sweep"}
       recall: {particle: "minecraft:reverse_portal"}
       destroy: {particle: "minecraft:poof"}

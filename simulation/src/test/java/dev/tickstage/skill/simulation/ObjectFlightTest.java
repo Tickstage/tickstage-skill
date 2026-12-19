@@ -97,6 +97,10 @@ class ObjectFlightTest {
         sim.projectileWorld().addObstacle(new Aabb(new Vec3(6, -3, -6), new Vec3(7, 5, 6)));
         sim.advance(80);
         assertEquals(12, events(Kind.BLOCKED));
+        for (var event : sim.objectEvents()) {
+            if (event.kind() == Kind.BLOCKED) assertEquals(6 - .22, event.position().x(), 1e-8);
+            if (event.kind() == Kind.ARRIVED) assertEquals(1.6, event.position().y(), 1e-8);
+        }
         assertTrue(sim.hits().isEmpty());
         assertBackInOrbit();
     }

@@ -196,7 +196,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(controls, this);
         fxService = new PaperFxService(playback, () -> catalog.effects(), getServer()::isPrimaryThread);
         getServer().getServicesManager().register(TickstageFxApi.class, fxService, this, ServicePriority.Normal);
-        service = new PaperSkillService(engine, () -> catalog.skills(), getServer()::isPrimaryThread, casts);
+        service = new PaperSkillService(engine, () -> catalog.skills(), getServer()::isPrimaryThread, casts, damageWatch);
         getServer().getServicesManager().register(TickstageSkillApi.class, service, this, ServicePriority.Normal);
         getServer().getPluginManager().registerEvents(this, this);
         getServer().getPluginManager().registerEvents(new SkillInputListener(

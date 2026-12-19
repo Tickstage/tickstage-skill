@@ -129,6 +129,77 @@ class ScenarioTest {
         assertTrue(run(2, scenario("{}")).getAsJsonArray("errors").toString().contains("skill.yml"));
     }
 
+    private static final String ORBIT = """
+            id: orbit
+            target: self
+            release:
+              - spawn:
+                  group: blades
+                  count: 2
+                  lifetime: 5t
+                  initial: orbit
+                  verbs: {}
+                  motion: {radius: 1, height: 0, spin: 0, speed: 1, range: 16, collision: 0.1, damage: 1, stagger: 0}
+            """;
+
+    @Test void poseLimitsUseOnlyRequestedOwnerAndReportActualWorstCaseAtStepTime() throws IOException {
+        pack(ORBIT);
+        var script = scenario("""
+                {"tick":0,"cast":{"actor":"a","skill":"orbit"}},
+                {"tick":0,"cast":{"actor":"b","skill":"orbit"}},
+                {"tick":1,"assert":{"actor":"a","group":"blades","minSpacing":2,"aim":{"target":"b","maxAngle":0}}},
+                {"tick":1,"move":{"actor":"b","to":[0,0,0]}},
+                {"tick":1,"assert":{"actor":"a","group":"blades","minSpacing":2.1,"aim":{"target":"b","maxAngle":179}}}
+                """);
+        var result = run(1, script);
+        assertEquals(result, run(1, script));
+        var checks = result.getAsJsonArray("checks");
+        assertEquals(6, checks.size());
+        assertTrue(checks.get(2).getAsJsonObject().get("ok").getAsBoolean());
+        assertTrue(checks.get(3).getAsJsonObject().get("ok").getAsBoolean());
+        var distance = checks.get(4).getAsJsonObject();
+        assertFalse(distance.get("ok").getAsBoolean());
+        assertEquals(2, distance.get("actual").getAsDouble(), 1e-8);
+        var angle = checks.get(5).getAsJsonObject();
+        assertEquals("blades.aim.b.maxAngle", angle.get("field").getAsString());
+        assertEquals(180, angle.get("actual").getAsDouble(), 1e-8);
+        assertFalse(angle.get("ok").getAsBoolean());
+    }
+
+    @Test void undefinedGeometryNeverPassesEvenAtTheMostPermissiveLimits() throws IOException {
+        var script = scenario("""
+                {"tick":0,"cast":{"actor":"a","skill":"orbit"}},
+                {"tick":0,"move":{"actor":"b","to":[1,0,0]}},
+                {"tick":0,"assert":{"actor":"a","group":"blades","minSpacing":0,"aim":{"target":"b","maxAngle":180}}},
+                {"tick":5,"assert":{"actor":"a","group":"blades","minSpacing":0,"aim":{"target":"b","maxAngle":180}}}
+                """);
+        for (String source : new String[]{ORBIT.replace("count: 2", "count: 1"),
+                ORBIT.substring(0, ORBIT.indexOf("motion:"))}) {
+            pack(source);
+            var checks = run(1, script).getAsJsonArray("checks");
+            assertEquals(5, checks.size());
+            for (int i = 1; i < 5; i++) {
+                var check = checks.get(i).getAsJsonObject();
+                assertFalse(check.get("ok").getAsBoolean());
+                assertTrue(check.get("actual").getAsJsonPrimitive().isString());
+            }
+        }
+    }
+
+    @Test void malformedGeometryIsInputErrorEvenWhenTheGroupIsEmpty() throws IOException {
+        pack(ORBIT);
+        for (String assertion : new String[]{
+                "\"minSpacing\":1",
+                "\"group\":\"blades\",\"minSpacing\":-1",
+                "\"group\":\"blades\",\"aim\":{\"target\":\"unknown\",\"maxAngle\":1}",
+                "\"group\":\"blades\",\"aim\":{\"target\":\"b\",\"maxAngle\":181}",
+                "\"group\":\"blades\",\"aim\":{\"target\":\"b\",\"maxAngle\":0,\"typo\":1}",
+                "\"group\":\"blades\",\"aim\":{\"target\":\"b\"}"}) {
+            var script = scenario("{\"tick\":0,\"assert\":{\"actor\":\"a\"," + assertion + "}}");
+            assertTrue(run(2, script).getAsJsonArray("errors").toString().contains("steps[0]"));
+        }
+    }
+
     @Test void eventBudgetAbortsRunBeforeTheRequestedEnd() throws IOException {
         pack("""
                 id: summon
