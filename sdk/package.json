@@ -20,6 +20,7 @@
     "check": "tsc --noEmit",
     "test": "npm run check && node --test \"test/*.test.ts\"",
     "examples": "node examples/generate.ts",
+    "example:swords": "node examples/swords-pack.ts",
     "example:pack": "node examples/pack.ts",
     "example:emberblade": "node examples/emberblade.ts",
     "example:studio": "node examples/studio.ts",

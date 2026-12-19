@@ -622,6 +622,19 @@ test("the checker recognizes zone boundaries and validates Studio zone reference
   }
 });
 
+test("Java accepts the generated summon and recall pair with two independent bindings", t => {
+  const base = mkdtempSync(join(tmpdir(), "swords-pack-cli-"));
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const root = join(base, "swords");
+  const script = fileURLToPath(new URL("../examples/swords-pack.ts", import.meta.url));
+  const generated = spawnSync(process.execPath, [script, root], { encoding: "utf8" });
+  assert.equal(generated.status, 0, generated.stderr);
+  const valid = spawnSync("java", ["-jar", jar, "--pack", root], { encoding: "utf8" });
+  assert.equal(valid.status, 0, valid.stderr);
+  assert.match(valid.stdout, /OK pack 2 /);
+  assert.match(valid.stdout, /OK bindings 2 /);
+});
+
 test("the Java checker links the standalone frostward example", t => {
   const base = mkdtempSync(join(tmpdir(), "frostward-pack-cli-"));
   t.after(() => rmSync(base, { recursive: true, force: true }));

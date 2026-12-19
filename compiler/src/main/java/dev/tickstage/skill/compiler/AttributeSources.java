@@ -63,14 +63,14 @@ public final class AttributeSources {
         return aliases(sources, legacy.keySet(), legacy);
     }
 
-    private static YamlValue root(String source, String yaml) {
+    static YamlValue root(String source, String yaml) {
         // Bukkit accepts existing empty and comment-only config files.
         if (yaml != null && yaml.lines().allMatch(line -> line.isBlank() || line.stripLeading().startsWith("#")))
             yaml = "{}";
         return YamlValue.parse(source, yaml);
     }
 
-    private static YamlValue section(YamlValue root, String field) {
+    static YamlValue section(YamlValue root, String field) {
         if (!(root.node() instanceof MappingNode mapping) || !Tag.MAP.equals(mapping.getTag()))
             throw root.error("expected mapping");
         YamlValue section = null;

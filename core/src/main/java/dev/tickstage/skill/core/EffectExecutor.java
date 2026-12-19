@@ -21,7 +21,9 @@ import java.util.function.Predicate;
 
 /** Executes immediate effects. Owns neither cast scheduling nor the lifetime of a released zone or flight. */
 final class EffectExecutor {
-    record Power(int level, double scale) {
+    record Power(int level, double scale, dev.tickstage.skill.core.variable.Variables variables) {
+        Power(int level, double scale) { this(level, scale, null); }
+        Power snapshot() { return variables == null ? this : new Power(level, scale, variables.copy()); }
         static final Power BASE = new Power(1, 1);
     }
 
@@ -82,6 +84,7 @@ final class EffectExecutor {
         private final String id;
         private final Source source;
         private final Power power;
+        private final Formula.Context values;
         private final AreaTarget selection;
         private final GroundPoint point;
 
@@ -93,6 +96,7 @@ final class EffectExecutor {
             this.id = id;
             this.source = source;
             this.power = power;
+            this.values = power.variables == null ? EffectExecutor.this.values : power.variables.bind(EffectExecutor.this.values);
             this.selection = selection;
             this.point = point;
         }
@@ -119,6 +123,12 @@ final class EffectExecutor {
         void apply(Action action) {
             if (!permitted() || !current()) return;
             switch (action) {
+                case Action.Write write -> {
+                    double n = write.value().number(values, caster, target, power.level);
+                    if (!current()) return;
+                    if (write.add()) power.variables.add(write.key(), n);
+                    else power.variables.set(write.key(), n);
+                }
                 case Action.Branch branch -> run(branch.condition().test(values, caster, target, power.level)
                         ? branch.thenActions() : branch.elseActions());
                 case Action.Damage hit -> hit(hit);

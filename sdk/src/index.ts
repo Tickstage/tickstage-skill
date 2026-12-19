@@ -1,3 +1,4 @@
+import { checkWrite, command, spawn } from "./objects.ts";
 import { defineBindings, defineCombo } from "./combo.ts";
 import { definePassives, defineResources, defineStatus } from "./definitions.ts";
 import { checkExtension } from "./extension.ts";
@@ -11,6 +12,7 @@ import type {
 
 export { and, balance, compare, not, or, param, stacks, type Comparison, type Condition, type Formula } from "./condition.ts";
 export { createExtensionFactory, extension } from "./extension.ts";
+export { add, command, set, spawn } from "./objects.ts";
 export { call, use } from "./fragment.ts";
 export * from "./combo.ts";
 export * from "./definitions.ts";
@@ -51,7 +53,7 @@ function checkedSkill(skill: Skill, shared?: ReadonlyMap<string, Fragment>): Ski
     checkDefinition(fragment, !Array.isArray(value));
     checkActions(fragment.effects, { locals, shared, params: fragment.params });
   }
-  checkActions(skill.release, { locals, shared });
+  checkActions(skill.release, { locals, shared }, true);
   return skill;
 }
 
@@ -140,9 +142,24 @@ function checkProjectile({ yaw, pitch }: Projectile) {
 }
 
 // Literal actions can bypass the builder. Java checks targeting after expanding fragments.
-function checkActions(actions: readonly Action[], scope: Scope) {
+function checkActions(actions: readonly Action[], scope: Scope, release = false) {
+  let canControl = true;
   const nested = (children: readonly Action[]) => checkActions(children, scope);
   for (const action of actions) {
+    if ("spawn" in action || "command" in action || "set" in action || "add" in action) {
+      if (!release) throw new RangeError("Object and variable actions require top-level release");
+      if (Object.keys(action).length !== 1) throw new RangeError("Expected one action");
+      if ("set" in action || "add" in action) {
+        checkWrite("set" in action ? action.set : action.add);
+        continue;
+      }
+      if (!canControl) throw new RangeError("Only one spawn or command may precede other non-variable actions");
+      if ("spawn" in action) spawn(action.spawn);
+      else command(action.command);
+      canControl = false;
+      continue;
+    }
+    canControl = false;
     if ("fx" in action) checkOrdinaryFx(action.fx);
     else if ("use" in action) checkReference(action.use, false, scope);
     else if ("call" in action) checkReference(action.call, true, scope);

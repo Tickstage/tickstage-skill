@@ -1,6 +1,8 @@
 package dev.tickstage.skill.offline;
 
 import dev.tickstage.skill.compiler.ActionCatalog;
+import dev.tickstage.skill.compiler.ApiOnly;
+import dev.tickstage.skill.core.passive.Passive;
 import dev.tickstage.skill.compiler.AttributeSources;
 import dev.tickstage.skill.compiler.BindingCompiler;
 import dev.tickstage.skill.compiler.ComboCompiler;
@@ -107,6 +109,7 @@ public record OfflinePack(Map<String, Skill> skills, Map<String, ResourceDefinit
         var unverified = new TreeSet<String>();
         SkillCompiler compiler;
         SkillValidation checks;
+        Set<String> exclusive = Set.of();
         try {
             if (pack != null) {
                 files.addAll(DefinitionFiles.yamlFiles(pack.resolve("skills")));
@@ -142,7 +145,9 @@ public record OfflinePack(Map<String, Skill> skills, Map<String, ResourceDefinit
             }
             var config = options.get("--config");
             if (config != null) {
-                var aliases = AttributeSources.configuredAliases(config.toString(), read(config));
+                var yaml = read(config);
+                var aliases = AttributeSources.configuredAliases(config.toString(), yaml);
+                if (pack != null) exclusive = ApiOnly.parse(config.toString(), yaml);
                 checks = checks.withAttributes(key -> builtinAttribute(key) || aliases.contains(key));
                 out.println("OK config " + config);
             } else {
@@ -197,10 +202,11 @@ public record OfflinePack(Map<String, Skill> skills, Map<String, ResourceDefinit
             out.println("未核对非内置属性 " + String.join(", ", unverified) + "。可用 --config <config.yml> 校验属性来源。");
         if (!options.containsKey("--actions") && skills.values().stream().anyMatch(s -> !s.extensions().isEmpty()))
             out.println("未核对扩展动作服务声明。可用 --actions <动作清单.json> 校验 ID 和参数名。");
+        List<Passive> rules = List.of();
         var passives = options.get("--passives");
         if (passives != null) {
             try {
-                var rules = new PassiveCompiler().compile(passives.toString(), read(passives), skills);
+                rules = new PassiveCompiler().compile(passives.toString(), read(passives), skills);
                 out.println("OK passives " + rules.size() + " " + passives);
             } catch (IllegalArgumentException | IOException error) {
                 err.println(error.getMessage());
@@ -219,12 +225,14 @@ public record OfflinePack(Map<String, Skill> skills, Map<String, ResourceDefinit
                     for (var warning : ComboTiming.warnings(combo, skills)) out.println("WARN " + warning);
             }
             if (combos != null) out.println("OK combos " + sequences.size() + " " + combos);
+            Map<BindingCompiler.Input, BindingCompiler.Binding> inputs = Map.of();
             if (bindings != null) {
-                var inputs = new BindingCompiler().compileOffline(bindings.toString(), read(bindings),
+                inputs = new BindingCompiler().compileOffline(bindings.toString(), read(bindings),
                         skills.keySet(), sequences.keySet());
                 out.println("OK bindings " + inputs.size() + " " + bindings);
                 out.println(ITEMS);
             }
+            ApiOnly.validate(exclusive, skills.keySet(), sequences.values(), rules, inputs.values());
         } catch (IllegalArgumentException | IOException error) {
             err.println(error.getMessage());
             result = 1;

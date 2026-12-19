@@ -117,7 +117,8 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
                 getConfig().getString("resource-pack.sha1", "").trim());
         playback = new EmbeddedFx(this, getConfig().getInt("limits.fx-instances", 128),
                 getConfig().getInt("limits.fx-per-anchor", 8), getConfig().getInt("limits.fx-displays", 512));
-        loader = new SkillCatalog.Loader(root.resolve("skills"), resources, InputBindings.items(), mapped, library);
+        var apiOnly = PlayerSkillLevels.apiOnly(getConfig().get("api-only-skills", List.of()));
+        loader = new SkillCatalog.Loader(root.resolve("skills"), resources, InputBindings.items(), mapped, library, apiOnly);
         try {
             catalog = loader.load();
             catalog.warnAboutCombos(getLogger()::warning);
@@ -127,7 +128,10 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         }
         var limits = new CombatLimits(getConfig().getInt("limits.casts", CombatLimits.DEFAULT.casts()),
                 getConfig().getInt("limits.projectiles", CombatLimits.DEFAULT.projectiles()),
-                getConfig().getInt("limits.zones", CombatLimits.DEFAULT.zones()));
+                getConfig().getInt("limits.zones", CombatLimits.DEFAULT.zones()),
+                getConfig().getInt("limits.objects", CombatLimits.DEFAULT.objects()),
+                getConfig().getInt("limits.objects-per-owner", CombatLimits.DEFAULT.objectsPerOwner()),
+                getConfig().getInt("limits.object-work-per-tick", CombatLimits.DEFAULT.objectWorkPerTick()));
         effects = new PaperEffects(getServer(), getConfig().getInt("limits.particles-per-viewer", 256),
                 getConfig().getInt("limits.particles-total", 8192));
         getServer().getPluginManager().registerEvents(effects.audience(), this);
@@ -161,8 +165,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         feedback = new SkillFeedback(getServer(), engine, labels,
                 getConfig().getBoolean("feedback.action-bar", true));
         levels = new PlayerSkillLevels(getServer().getServicesManager(), getLogger(),
-                getConfig().getString("level-provider", ""), System::nanoTime,
-                PlayerSkillLevels.apiOnly(getConfig().get("api-only-skills", List.of())));
+                getConfig().getString("level-provider", ""), System::nanoTime, apiOnly);
         if (levels.selector() != null) getServer().getPluginManager().registerEvents(levels.selector(), this);
         passives = new PassiveListener(getServer(), casts, PaperCombatWorld::skillDamageActive, levels::level,
                 feedback::passive);
@@ -274,7 +277,8 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
             return true;
         }
         switch (action) {
-            case "list" -> sender.sendMessage("已加载技能 " + catalog.skills().keySet());
+            case "list" -> sender.sendMessage("已加载技能 " + catalog.visibleSkills(levels,
+                    sender instanceof Player player ? player.getUniqueId() : null, ""));
             case "reload" -> reloadSkills(sender);
             case "effects" -> sender.sendMessage("已加载 Studio 特效 " + catalog.effects().keySet());
             case "damage" -> {
@@ -309,7 +313,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
                 sender.sendMessage(casts.castSummary());
                 sender.sendMessage(casts.releaseSummary());
                 sender.sendMessage("施法 " + engine.activeCasts() + "  投射物 " + engine.activeProjectiles()
-                        + "  区域 " + engine.activeZones() + "  位移 " + engine.activeMotions()
+                        + "  对象 " + engine.activeObjects() + "  区域 " + engine.activeZones() + "  位移 " + engine.activeMotions()
                         + "  状态 " + engine.activeStatuses() + "  待调度施法 " + engine.pendingTasks());
                 sender.sendMessage("待执行预输入 " + buffered.size());
                 sender.sendMessage("累计容量拒绝 " + engine.capacityRejections() + "  粒子投递人次 "
@@ -499,6 +503,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         return switch (result) {
             case ACCEPTED -> success;
             case COOLDOWN -> "技能冷却中";
+            case NO_OBJECT -> "没有可控制的技能对象";
             case NO_ZONE -> "没有可结束的区域";
             case NOT_CHARGING -> "没有正在蓄力的技能";
             case TOO_EARLY -> "尚未达到最短蓄力时间";
@@ -618,19 +623,20 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
         boolean admin = sender.hasPermission(ADMIN);
         if (!sender.hasPermission(USE)) return List.of();
+        UUID actor = sender instanceof Player player ? player.getUniqueId() : null;
         var choices = switch (args.length) {
             case 1 -> admin ? List.of("list", "effects", "combo", "cast", "release", "interrupt", "resources", "reload", "castas", "performance", "actions", "attributes", "damage")
                             : List.of("list", "effects", "combo", "cast", "release", "interrupt", "resources");
             case 2 -> switch (args[0].toLowerCase(Locale.ROOT)) {
                 case "damage" -> admin ? List.of("watch", "clear") : List.<String>of();
                 case "actions" -> admin ? List.of("export") : List.<String>of();
-                case "combo" -> catalog.combos().keySet();
-                case "cast" -> catalog.skills().keySet();
+                case "combo" -> catalog.visibleCombos(levels, actor, args[1]);
+                case "cast" -> catalog.visibleSkills(levels, actor, args[1]);
                 default -> List.<String>of();
             };
             case 3 -> switch (args[0].toLowerCase(Locale.ROOT)) {
                 case "attributes" -> admin ? bridge.keys() : List.<String>of();
-                case "castas" -> admin ? catalog.skills().keySet() : List.<String>of();
+                case "castas" -> admin ? catalog.visibleSkills(levels, null, args[2]) : List.<String>of();
                 default -> List.<String>of();
             };
             default -> List.<String>of();

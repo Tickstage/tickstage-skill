@@ -95,6 +95,7 @@ final class PaperSkillService implements TickstageSkillApi {
 
     private Result translate(dev.tickstage.skill.core.CastResult result) {
         return switch (result) {
+            case NO_OBJECT -> Result.NO_OBJECT;
             case NO_ZONE -> Result.NO_ZONE;
             case NOT_CHARGING -> Result.NOT_CHARGING;
             case TOO_EARLY -> Result.TOO_EARLY;

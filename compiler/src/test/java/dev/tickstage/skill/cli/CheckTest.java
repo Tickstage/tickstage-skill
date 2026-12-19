@@ -28,6 +28,19 @@ class CheckTest {
         return Files.writeString(temp.resolve(file), yaml).toString();
     }
 
+    @Test void exclusiveIdsMustResolveAndCannotBeBoundByTheHost() throws IOException {
+        Files.createDirectory(temp.resolve("skills"));
+        write("skills/demo.yml", "id: spell\nrelease: [{damage: 2}]");
+        write("config.yml", "api-only-skills: [speel]");
+        assertEquals(1, run("--pack", temp.toString()));
+        assertTrue(stderr.toString().contains("speel"), stderr::toString);
+        write("config.yml", "api-only-skills: [spell]");
+        assertEquals(0, run("--pack", temp.toString()), stderr::toString);
+        write("bindings.yml", "[{trigger: right_click, material: IRON_SWORD, skill: spell}]");
+        assertEquals(1, run("--pack", temp.toString()));
+        assertTrue(stderr.toString().contains("api-only-skills"), stderr::toString);
+    }
+
     @Test void actionSnapshotLinksStandaloneSkillsPacksAndUnusedSharedEffects() throws IOException {
         Files.createDirectory(temp.resolve("skills"));
         String skill = write("skills/demo.yml", """

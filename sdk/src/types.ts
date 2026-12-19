@@ -108,7 +108,31 @@ export type RepeatEffect = Immediate | { projectile: Projectile };
 export type TimelineEffect = RepeatEffect | { area: Area } | { dash: Motion };
 export type Cue = { at: string; effects: readonly TimelineEffect[] };
 export type Chain = { maxTargets: number; radius: number; interval: Duration; effects: readonly Immediate[] };
+export interface ObjectSpawn {
+  group: string;
+  lifetime: Duration;
+  initial: string;
+  verbs: Readonly<Record<string, string>>;
+  count: number;
+}
+
+export interface ObjectCommand {
+  group: string;
+  verb: string;
+}
+
+export type VariableKey = `var.${"cast" | "owner"}.${string}`;
+export interface VariableWrite { key: VariableKey; value: Formula }
+
+/** Only legal directly in a skill's release list. */
+export type ReleaseControl =
+  | { spawn: ObjectSpawn }
+  | { command: ObjectCommand }
+  | { set: VariableWrite }
+  | { add: VariableWrite };
+
 export type Action =
+  | ReleaseControl
   | TimelineEffect
   | { timeline: readonly Cue[] }
   | { zone: Zone }

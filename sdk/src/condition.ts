@@ -34,7 +34,7 @@ export function operand(value: Formula): string {
   const text = String(value).trim();
   if (text.length > 256) throw new RangeError("Formula exceeds 256 characters");
   let at = 0;
-  const token = /(?:caster|target)\.(?:stacks|resource)\s*\(([^()]*)\)|param\.[a-z][a-z0-9_]{0,31}|skill\.level|(?:caster|target)\.[a-z][a-z0-9_]*|[0-9]+(?:\.[0-9]+)?/y;
+  const token = /(?:caster|target)\.(?:stacks|resource)\s*\(([^()]*)\)|var\.(?:cast|owner)\.[a-z][a-z0-9_]{0,31}|param\.[a-z][a-z0-9_]{0,31}|skill\.level|(?:caster|target)\.[a-z][a-z0-9_]*|[0-9]+(?:\.[0-9]+)?/y;
   function peek() {
     while (at < text.length && /[ \r\n\t]/.test(text[at])) at++;
     return text[at];

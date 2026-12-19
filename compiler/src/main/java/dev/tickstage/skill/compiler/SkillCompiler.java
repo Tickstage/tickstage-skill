@@ -1,6 +1,8 @@
 package dev.tickstage.skill.compiler;
 
 import dev.tickstage.skill.core.Action;
+import dev.tickstage.skill.core.object.ObjectSpec;
+import dev.tickstage.skill.core.variable.Variables;
 import dev.tickstage.skill.core.Charge;
 import dev.tickstage.skill.core.Condition;
 import dev.tickstage.skill.core.Formula;
@@ -175,7 +177,7 @@ public final class SkillCompiler {
                         "resource", "extension", "knockback", "pull" -> true;
                 case "projectile" -> this != IMMEDIATE;
                 case "area", "dash" -> this == RELEASE || this == TIMELINE;
-                case "delay", "repeat", "chain", "zone", "endZone", "timeline" -> this == RELEASE;
+                case "spawn", "command", "set", "add", "delay", "repeat", "chain", "zone", "endZone", "timeline" -> this == RELEASE;
                 default -> false;
             };
         }
@@ -322,6 +324,19 @@ public final class SkillCompiler {
                     continue;
                 }
                 actions.add(switch (action.getKey()) {
+                    case "spawn" -> spawn(body);
+                    case "command" -> {
+                        var command = body.fields("group", "verb");
+                        yield new Action.Command(identifier(command.require("group")), identifier(command.require("verb")));
+                    }
+                    case "set", "add" -> {
+                        var write = body.fields("key", "value");
+                        var key = write.require("key");
+                        Variables.Key variable;
+                        try { variable = Variables.Key.parse(key.string()); }
+                        catch (IllegalArgumentException error) { throw key.error(error.getMessage()); }
+                        yield new Action.Write(variable, formula(write.require("value"), params), action.getKey().equals("add"));
+                    }
                     case "damage" -> hit(body);
                     case "dash" -> motion(body, MotionSpec.Kind.DASH);
                     case "knockback" -> motion(body, MotionSpec.Kind.KNOCKBACK);
@@ -629,6 +644,17 @@ public final class SkillCompiler {
         } catch (IllegalArgumentException invalid) {
             throw amount.error(invalid.getMessage());
         }
+    }
+
+    private static Action.Spawn spawn(YamlValue body) {
+        var fields = body.fields("group", "initial", "verbs", "lifetime", "count");
+        var verbs = new LinkedHashMap<String, String>();
+        fields.require("verbs").fields(SkillCompiler::identifier).values()
+                .forEach((key, state) -> verbs.put(key, identifier(state)));
+        if (verbs.size() > 32) throw body.error("At most 32 object verbs");
+        var spec = new ObjectSpec(identifier(fields.require("group")), ticks(fields.require("lifetime"), 1),
+                identifier(fields.require("initial")), verbs);
+        return new Action.Spawn(spec, fields.require("count").integer(1, 64));
     }
 
     private static String expression(YamlValue value) {

@@ -6,7 +6,14 @@ import java.util.UUID;
 /** Example for a plugin that owns its input and caches its unlocks locally. */
 public record ExternalSkills(TickstageSkillApi api, SkillLevelProvider levels) {
     public TickstageSkillApi.Result activate(UUID actor, UUID target, String skill, GroundPoint point) {
-        int maximum = api.maxLevel(skill);
+        final int maximum;
+        try {
+            maximum = api.maxLevel(skill);
+        } catch (IllegalArgumentException unknown) {
+            return TickstageSkillApi.Result.UNKNOWN_SKILL;
+        } catch (IllegalStateException closed) {
+            return TickstageSkillApi.Result.CLOSED;
+        }
         int level = levels.level(actor, skill);
         if (level < 1 || level > maximum) return TickstageSkillApi.Result.NOT_AUTHORIZED;
         java.util.function.BooleanSupplier permit = () -> {

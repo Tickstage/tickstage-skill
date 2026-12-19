@@ -18,6 +18,10 @@ import dev.tickstage.skill.core.motion.MotionEngine;
 import dev.tickstage.skill.core.motion.MotionSpec;
 import dev.tickstage.skill.core.control.Control;
 import dev.tickstage.skill.core.control.ControlState;
+import dev.tickstage.skill.core.object.ObjectEngine;
+import dev.tickstage.skill.core.object.ObjectEvent;
+import dev.tickstage.skill.core.object.ObjectSnapshot;
+import dev.tickstage.skill.core.variable.Variables;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -41,6 +45,11 @@ public final class SkillEngine implements AutoCloseable {
     private final ProjectileWorld space;
     private final ProjectileEngine flights;
     private final ZoneEngine zones;
+    private final ObjectEngine objects;
+    private final int objectBudget;
+    private int objectWork;
+    private long objectRejections;
+    private final Map<UUID, Map<String, Variables.Owner>> owners = new HashMap<>();
     private final MotionEngine motions;
     private final ControlState controls = new ControlState();
     private final StatusEngine statuses = new StatusEngine(new StatusEffects());
@@ -63,6 +72,14 @@ public final class SkillEngine implements AutoCloseable {
     }
 
     public SkillEngine(CombatWorld world, ResourcePort resources, CombatLimits limits) {
+        this(world, resources, limits, event -> {});
+    }
+
+    /** Use ObjectEvents for bounded deferred delivery. Observers must not mutate the simulation. */
+    public SkillEngine(CombatWorld world, ResourcePort resources, CombatLimits limits,
+                       java.util.function.Consumer<ObjectEvent> listener) {
+        objectBudget = limits.objectWorkPerTick();
+        objects = new ObjectEngine(limits.objects(), limits.objectsPerOwner(), listener);
         reservations = new Reservations(limits);
         this.resources = Objects.requireNonNull(resources);
         this.world = Objects.requireNonNull(world);
@@ -101,6 +118,8 @@ public final class SkillEngine implements AutoCloseable {
     }
 
     public int activeMotions() { return motions.size(); }
+    public int activeObjects() { return objects.size(); }
+    public List<ObjectSnapshot> objects(UUID owner, String group) { return objects.snapshots(owner, group); }
     public int activeZones() { return zones.size(); }
 
     public boolean hasZone(UUID actor, String key) { return zones.has(actor, key); }
@@ -119,7 +138,7 @@ public final class SkillEngine implements AutoCloseable {
 
     public Attributes attributes() { return attributes; }
     public long currentTick() { return now; }
-    public long capacityRejections() { return reservations.rejected(); }
+    public long capacityRejections() { return reservations.rejected() + objectRejections; }
     /** Lifetime count of skills past preparation and payment, including delayed releases. */
     public long releases() { return releases; }
     public int activeCasts() { return active.size(); }
@@ -235,6 +254,7 @@ public final class SkillEngine implements AutoCloseable {
         if (dispatch.closed() || dispatch.busy()) return;
         dispatch.enter();
         try {
+            objectWork = 0;
             cooldowns.expire(++now);
             try {
                 resources.tick(now);
@@ -245,6 +265,7 @@ public final class SkillEngine implements AutoCloseable {
             motions.tick();
             statuses.tick();
             zones.tick();
+            objects.tick();
             if (flights != null) flights.tick();
             var due = schedule.get(now);
             // A callback can remove other entries, including all remaining work.
@@ -289,6 +310,8 @@ public final class SkillEngine implements AutoCloseable {
             motions.forget(actor);
             statuses.forget(actor);
             zones.forget(actor);
+            objects.detach(actor);
+            owners.remove(actor);
             if (flights != null) flights.forget(actor);
             attributes.clearActor(actor);
             if (permanent) {
@@ -309,6 +332,8 @@ public final class SkillEngine implements AutoCloseable {
         schedule.clear();
         cooldowns.clear();
         motions.close();
+        objects.close();
+        owners.clear();
         zones.close();
         statuses.close();
         controls.clear();
@@ -380,8 +405,21 @@ public final class SkillEngine implements AutoCloseable {
                         return CastResult.EXTENSION_UNAVAILABLE;
                     }
                 }
+                // Recheck at the payment boundary. Other actors may have filled the world during windup.
+                Action operation = cast.skill.plan().objectAction;
+                // Command dispatch scans the owner's index, including unrelated groups.
+                int work = operation instanceof Action.Spawn spawn ? spawn.count()
+                        : operation instanceof Action.Command ? objects.size(cast.caster) : 0;
+                if (work > objectBudget - objectWork ||
+                        operation instanceof Action.Spawn spawn && !objects.canSpawn(cast.caster, spawn.count())) {
+                    objectRejections++;
+                    return CastResult.CAPACITY;
+                }
+                if (operation instanceof Action.Command command
+                        && !objects.canCommand(cast.caster, command.group(), command.verb()))
+                    return CastResult.NO_OBJECT;
                 boolean needsParty = cast.claim.needsParty;
-                if (cast.skill.release().getFirst() instanceof Action.EndZone end) {
+                if (operation instanceof Action.EndZone end) {
                     if (!zones.has(cast.caster, end.key())) return CastResult.NO_ZONE;
                     needsParty |= end.expire() && zones.friendly(cast.caster, end.key());
                 }
@@ -422,8 +460,9 @@ public final class SkillEngine implements AutoCloseable {
                         cast.scheduleAfter(charge.maxTicks());
                         return CastResult.ACCEPTED;
                     }
-                    cast.power = new Power(cast.power.level(), charge.scale(now - cast.chargeStart));
+                    cast.power = new Power(cast.power.level(), charge.scale(now - cast.chargeStart), cast.power.variables());
                 }
+                objectWork += work;
                 cast.released = true;
                 releases++;
                 cooldowns.start(cast.caster, RECOVERY, now, cast.skill.recoveryTicks());
@@ -518,7 +557,14 @@ public final class SkillEngine implements AutoCloseable {
 
         Cast(UUID caster, UUID target, Skill skill, Reservations.Claim claim, int level, BooleanSupplier permit) {
             this.permit = permit;
-            this.power = level == 1 ? Power.BASE : new Power(level, 1);
+            if (skill.plan().variables) {
+                String id = skill.id();
+                String namespace = id.contains(":") ? id.substring(0, id.indexOf(':')) : "";
+                Variables vars = skill.plan().owner ? Variables.forCast(owners
+                        .computeIfAbsent(caster, ignored -> new HashMap<>())
+                        .computeIfAbsent(namespace, ignored -> new Variables.Owner())) : new Variables();
+                this.power = new Power(level, 1, vars);
+            } else this.power = level == 1 ? Power.BASE : new Power(level, 1);
             this.claim = claim;
             this.caster = caster;
             this.target = target;
@@ -587,15 +633,20 @@ public final class SkillEngine implements AutoCloseable {
                         scheduleAfter(delay.ticks());
                         return;
                     }
+                    case Action.Spawn spawn -> {
+                        if (!objects.spawn(caster, spawn.spec(), spawn.count(),
+                                power.variables() == null ? new Variables() : power.variables())) return;
+                    }
+                    case Action.Command cmd -> objects.command(caster, cmd.group(), cmd.verb());
                     case Action.EndZone end -> zones.end(caster, end.key(), end.expire());
                     case Action.Zone zone -> {
                         claim.createZone();
                         var spec = zone.spec();
                         if (point != null)
-                            zones.createAt(caster, point, skill.id(), spec, zoneEffects(power, spec.target(), point));
+                            zones.createAt(caster, point, skill.id(), spec, zoneEffects(power.snapshot(), spec.target(), point));
                         else if (power == Power.BASE && spec.target() == AreaTarget.ENEMIES)
                             zones.create(caster, target, skill.id(), spec);
-                        else zones.create(caster, target, skill.id(), spec, zoneEffects(power, spec.target(), null));
+                        else zones.create(caster, target, skill.id(), spec, zoneEffects(power.snapshot(), spec.target(), null));
                     }
                     case Action.Area area -> {
                         UUID center = point != null || area.atCaster() ? caster : target;
@@ -670,7 +721,7 @@ public final class SkillEngine implements AutoCloseable {
         boolean effect(Action action, UUID from, UUID current) {
             if (action instanceof Action.Projectile shot) {
                 claim.launch();
-                launch(caster, current, skill.id(), shot, power, aim);
+                launch(caster, current, skill.id(), shot, power.snapshot(), aim);
             } else if (aim != null && action instanceof Action.Motion move) {
                 if (rooted(caster) || !motions.startDash(caster, aim.direction(), move.spec())) return false;
             } else {

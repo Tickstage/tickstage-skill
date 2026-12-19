@@ -1,5 +1,6 @@
 package dev.tickstage.skill.paper;
 
+import dev.tickstage.skill.compiler.ApiOnly;
 import dev.tickstage.skill.compiler.DefinitionFiles;
 import dev.tickstage.skill.compiler.ComboTiming;
 import dev.tickstage.skill.compiler.PassiveCompiler;
@@ -17,11 +18,25 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 /** All definitions published together after every reference has been resolved. */
 record SkillCatalog(Map<String, Skill> skills, InputBindings bindings, Map<String, Playback> effects,
                     Map<String, Combo> combos, List<Passive> passives) {
     static final SkillCatalog EMPTY = new SkillCatalog(Map.of(), InputBindings.EMPTY, Map.of(), Map.of(), List.of());
+
+    List<String> visibleSkills(PlayerSkillLevels levels, UUID player, String prefix) {
+        return skills.keySet().stream().filter(id -> id.startsWith(prefix))
+                .filter(id -> player == null ? !levels.apiExclusive(id) : levels.level(player, skills.get(id)) > 0)
+                .toList();
+    }
+
+    List<String> visibleCombos(PlayerSkillLevels levels, UUID player, String prefix) {
+        return combos.values().stream().filter(combo -> combo.id().startsWith(prefix))
+                .filter(combo -> player == null || combo.steps().stream()
+                        .allMatch(step -> levels.level(player, skills.get(step.skillId())) > 0))
+                .map(Combo::id).toList();
+    }
 
     void warnAboutCombos(java.util.function.Consumer<String> warn) {
         for (var combo : combos.values()) ComboTiming.warnings(combo, skills).forEach(warn);
@@ -45,11 +60,12 @@ record SkillCatalog(Map<String, Skill> skills, InputBindings bindings, Map<Strin
 
     /** Capture the platform registries on the main thread. The loader never consults a live server. */
     record Loader(Path folder, Map<String, ResourceDefinition> resources, Set<String> items,
-                  Set<String> mapped, PlaybackLibrary library) {
+                  Set<String> mapped, PlaybackLibrary library, Set<String> apiOnly) {
         Loader {
             resources = Map.copyOf(resources);
             items = Set.copyOf(items);
             mapped = Set.copyOf(mapped);
+            apiOnly = Set.copyOf(apiOnly);
         }
 
         SkillCatalog load() throws IOException {
@@ -60,6 +76,7 @@ record SkillCatalog(Map<String, Skill> skills, InputBindings bindings, Map<Strin
             Path file = folder.resolveSibling("passives.yml");
             List<Passive> rules = Files.notExists(file) ? List.of()
                     : new PassiveCompiler().compile(file.toString(), DefinitionFiles.read(file), skills);
+            ApiOnly.validate(apiOnly, skills.keySet(), combos.values(), rules, bindings.values());
             return new SkillCatalog(skills, bindings, effects, combos, rules);
         }
     }

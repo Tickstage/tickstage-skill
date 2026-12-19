@@ -100,6 +100,9 @@ public final class SkillValidation {
                         throw new IllegalArgumentException(source + " 未定义的资源 " + change.id());
                 }
                 // A different skill may have created the caster's named zone.
+                case Action.Write write -> checkReferences(source, write.value().attributes(), write.value().resources());
+                case Action.Spawn ignored -> {}
+                case Action.Command ignored -> {}
                 case Action.EndZone ignored -> {}
                 case Action.Motion ignored -> {}
                 case Action.Delay ignored -> {}

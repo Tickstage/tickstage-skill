@@ -25,3 +25,13 @@ api-only-skills: [ember_bolt]
 普通 interrupt 尊重可打断设置，cancel 会强制终止当前施法和未执行的后续步骤，保留已经产生的消耗与冷却。已经发出的投射物和已经创建的区域独立运行。授权变化不会追溯已经释放的效果。
 
 资源可选用 SkillResourceProvider 整体接管。扣费由引擎发起一次，外部按键监听器不应重复扣费。
+
+## 跨施法技能对象
+
+在源码 sdk 目录运行 `npm run example:swords -- /tmp/swords-demo`，或从 Tools 根目录运行 `node sdk/examples/swords-pack.ts /tmp/swords-demo`，使用不存在的新输出目录。示例用铁剑右键生成 12 个独立对象，潜行右键向自己仍存活的对象发出 recall。当前版本只变更逻辑状态，不生成可见模型或移动轨迹。
+
+- 每个技能的 release 最多包含一次 spawn 或 command，前面只能有 set、add。推荐用 self 目标。每次可生成 1 到 64 个对象，寿命为 1 到 72000 tick。对象按施法者和完整组名隔离，建议使用带包名前缀的组名。旧对象使用创建时的指令表。
+- command 只改变支持该指令且需要切换状态的对象。没有匹配对象时返回 NO_OBJECT，不扣费，不启动冷却。前摇结束会再次检查。离场、死亡和关闭引擎会清理对象，取消原施法不会追溯销毁已生成对象。
+- var.cast.x 只属于一次施法，var.owner.x 在同一施法者、同一技能 ID 命名空间内共享，无前缀的技能共享默认空间，离场清除。变量名使用小写字母开头，后续可含小写字母、数字和下划线，总长最多 32。每个作用域最多存 64 个非零数，读取缺失键得到 0，写 0 释放位置，绝对值上限 10 亿。超界写入会导致动作执行失败。对象创建时复制施法变量，每个对象有独立的数值存储。对象变量仅供对象引擎使用。
+- 通过 limits.objects、objects-per-owner、object-work-per-tick 限制总数、每人数量及每刻创建和指令工作量。容量不足时拒绝整次操作。SkillSimulation.objectEvents() 可读出逐对象生命周期记录。宿主可将 ObjectEvents 作为 SkillEngine 的监听器，在每刻结束后用 drain 限量读取，dropped() 报告观测队列溢出。观测事件不驱动战斗结算。
+- config.yml 中的 api-only-skills 必须引用现有技能，禁止从玩家绑定、连招和被动引用这些 ID。修改该配置后重启。重载时按启动设置检查新目录，失败时保留上一版。

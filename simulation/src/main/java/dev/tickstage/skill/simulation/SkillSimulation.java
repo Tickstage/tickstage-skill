@@ -2,6 +2,8 @@ package dev.tickstage.skill.simulation;
 
 import dev.tickstage.skill.core.CombatWorld;
 import dev.tickstage.skill.core.Action;
+import dev.tickstage.skill.core.CombatLimits;
+import dev.tickstage.skill.core.object.ObjectEvent;
 import dev.tickstage.skill.core.geometry.GroundPoint;
 import dev.tickstage.skill.core.geometry.AreaShape;
 import dev.tickstage.skill.core.DamageRequest;
@@ -78,6 +80,8 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
 
     private final SimulationProjectiles projectileWorld = new SimulationProjectiles(this);
     private final SkillEngine engine;
+    private final List<ObjectEvent> objectEvents = new ArrayList<>();
+    public List<ObjectEvent> objectEvents() { return List.copyOf(objectEvents); }
     private final java.util.Random rolls;
 
     public SkillSimulation() {
@@ -98,8 +102,16 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
     }
 
     private SkillSimulation(java.util.Random rolls, Map<String, ResourceDefinition> resources) {
+        this(rolls, resources, CombatLimits.DEFAULT);
+    }
+
+    public SkillSimulation(Map<String, ResourceDefinition> resources, CombatLimits limits) {
+        this(null, resources, limits);
+    }
+
+    private SkillSimulation(java.util.Random rolls, Map<String, ResourceDefinition> resources, CombatLimits limits) {
         this.rolls = rolls;
-        this.engine = new SkillEngine(this, new ResourcePool(resources));
+        this.engine = new SkillEngine(this, new ResourcePool(resources), limits, objectEvents::add);
     }
 
     @Override
@@ -148,7 +160,7 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
     int impactCount() { return hits.size() + heals.size(); }
     /** Constant-time budget check for hosts that consume snapshots at the end of a run. */
     public int recordedEvents() {
-        return impactCount() + cues.size() + boundaries.size() + projectileWorld.trailCount();
+        return objectEvents.size() + impactCount() + cues.size() + boundaries.size() + projectileWorld.trailCount();
     }
     public List<Hit> hits() { return List.copyOf(hits); }
     public List<Heal> heals() { return List.copyOf(heals); }

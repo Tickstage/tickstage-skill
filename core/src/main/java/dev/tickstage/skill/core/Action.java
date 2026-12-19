@@ -12,6 +12,21 @@ import java.util.Map;
 import java.util.Objects;
 
 public sealed interface Action {
+    record Spawn(dev.tickstage.skill.core.object.ObjectSpec spec, int count) implements Action {
+        public Spawn {
+            Objects.requireNonNull(spec);
+            if (count < 1 || count > 64) throw new IllegalArgumentException("Expected 1..64 objects");
+        }
+    }
+
+    record Command(String group, String verb) implements Action {
+        public Command { Skill.checkId(group); Skill.checkId(verb); }
+    }
+
+    record Write(dev.tickstage.skill.core.variable.Variables.Key key, Formula value, boolean add) implements Action {
+        public Write { Objects.requireNonNull(key); Objects.requireNonNull(value); }
+    }
+
     record Damage(Formula amount, String type, double lifeSteal, List<Action> onDamage) implements Action {
         public Damage(Formula amount, String type) { this(amount, type, 0, List.of()); }
 

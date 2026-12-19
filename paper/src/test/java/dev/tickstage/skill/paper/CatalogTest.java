@@ -12,7 +12,40 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class CatalogTest {
     private SkillCatalog load(Path skills, Set<String> items) throws IOException {
-        return new SkillCatalog.Loader(skills, Map.of(), items, Set.of(), null).load();
+        return new SkillCatalog.Loader(skills, Map.of(), items, Set.of(), null, Set.of()).load();
+    }
+
+    @Test void reloadRejectsEveryManagedReferenceToApiOnlySkills(@TempDir Path root) throws IOException {
+        var folder = Files.createDirectory(root.resolve("skills"));
+        var bindings = Files.writeString(root.resolve("bindings.yml"), "[]");
+        Files.writeString(folder.resolve("light.yml"), "id: light\nrelease: [{damage: 1}]");
+        var loader = new SkillCatalog.Loader(folder, Map.of(), Set.of("STICK"), Set.of(), null, Set.of("bolt"));
+        assertThrows(IllegalArgumentException.class, loader::load);
+        var file = Files.writeString(folder.resolve("bolt.yml"), "id: bolt\nrelease: [{damage: 1}]");
+        var old = loader.load();
+        var access = new PlayerSkillLevels(null, null, "", System::nanoTime, loader.apiOnly());
+        assertEquals(java.util.List.of("light"), old.visibleSkills(access, java.util.UUID.randomUUID(), ""));
+        assertEquals(java.util.List.of("light"), old.visibleSkills(access, null, ""));
+        assertTrue(old.visibleSkills(access, null, "bo").isEmpty());
+
+        Files.writeString(bindings, "- {trigger: right_click, material: STICK, skill: bolt}");
+        assertThrows(IllegalArgumentException.class, loader::load);
+        Files.writeString(bindings, "[]");
+        var combo = Files.createDirectory(root.resolve("combos")).resolve("pair.yml");
+        Files.writeString(combo, "id: pair\nsteps: [{skill: light, window: 20t}, {skill: bolt, window: 20t}]");
+        assertThrows(IllegalArgumentException.class, loader::load);
+        Files.delete(combo);
+        var passive = Files.writeString(root.resolve("passives.yml"), "- {id: shock, trigger: damaged, skill: bolt}");
+        assertThrows(IllegalArgumentException.class, loader::load);
+        Files.delete(passive);
+        Files.delete(file);
+        assertThrows(IllegalArgumentException.class, loader::load);
+        assertEquals(Set.of("light", "bolt"), old.skills().keySet());
+        assertTrue(old.combos().isEmpty());
+        assertTrue(old.passives().isEmpty());
+        assertEquals(0, old.bindings().size());
+        Files.writeString(file, "id: bolt\nrelease: [{damage: 2}]");
+        assertNotSame(old.skills().get("bolt"), loader.load().skills().get("bolt"));
     }
 
     @Test void freshDefaultsFormACompletePackAndNeverOverwriteAnExistingServer(@TempDir Path root) throws IOException {
@@ -26,7 +59,7 @@ class CatalogTest {
         }
         var resources = new dev.tickstage.skill.compiler.ResourceCompiler()
                 .compile("resources.yml", Files.readString(root.resolve("resources.yml")));
-        var catalog = new SkillCatalog.Loader(root.resolve("skills"), resources, Set.of(), Set.of(), null).load();
+        var catalog = new SkillCatalog.Loader(root.resolve("skills"), resources, Set.of(), Set.of(), null, Set.of()).load();
         assertEquals(19, catalog.skills().size());
         assertEquals(Set.of("thunder_style", "frost_style", "gale_style"), catalog.combos().keySet());
         assertTrue(catalog.passives().isEmpty());

@@ -1,6 +1,7 @@
 package dev.tickstage.skill.core;
 
 import dev.tickstage.skill.core.combat.Attributes;
+import dev.tickstage.skill.core.variable.Variables;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -14,6 +15,10 @@ public final class Formula {
     public interface Context extends Attributes.Base {
         int stacks(UUID source, UUID target, String id);
         double resource(UUID actor, String id);
+
+        default double variable(Variables.Key key) {
+            throw new IllegalStateException("Missing variable context for " + key);
+        }
     }
 
     @FunctionalInterface
@@ -26,9 +31,11 @@ public final class Formula {
     private final Set<String> attributes;
     private final Set<String> statuses;
     private final Set<String> resources;
+    private final Set<Variables.Key> variables;
 
     private Formula(Value root, Bindings bindings) {
         this.root = root;
+        this.variables = Set.copyOf(bindings.variables);
         this.slots = bindings.repeated ? bindings.slots.size() : 0;
         this.attributes = Set.copyOf(bindings.attributes);
         this.statuses = Set.copyOf(bindings.statuses);
@@ -90,6 +97,8 @@ public final class Formula {
         return statuses;
     }
 
+    public Set<Variables.Key> variables() { return variables; }
+
     public Set<String> resources() {
         return resources;
     }
@@ -123,7 +132,7 @@ public final class Formula {
 
     private static Context context(Attributes.Base attributes) {
         if (attributes instanceof Context context) return context;
-        throw new IllegalStateException("Status and resource reads require Formula.Context");
+        throw new IllegalStateException("Status, resource and variable reads require Formula.Context");
     }
 
     private static double finite(double value) {
@@ -138,6 +147,7 @@ public final class Formula {
         boolean repeated;
         final Set<String> statuses = new HashSet<>();
         final Set<String> resources = new HashSet<>();
+        final Set<Variables.Key> variables = new HashSet<>();
 
         Value attribute(String token, boolean caster, String key) {
             attributes.add(key);
@@ -285,6 +295,17 @@ public final class Formula {
             }
             String token = text.substring(start, at);
             if (token.startsWith("param.")) return inline(token, depth);
+            if (token.startsWith("var.")) {
+                if (!skill) throw error(token + " requires a skill formula");
+                Variables.Key key;
+                try {
+                    key = Variables.Key.parse(token);
+                } catch (IllegalArgumentException invalid) {
+                    throw error(invalid.getMessage());
+                }
+                bindings.variables.add(key);
+                return (w, c, t, level, saved) -> finite(context(w).variable(key));
+            }
             if (token.equals("skill.level")) {
                 if (!skill) throw error("skill.level requires a skill formula");
                 return (w, c, t, level, saved) -> level;

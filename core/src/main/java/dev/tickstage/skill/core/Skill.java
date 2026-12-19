@@ -229,6 +229,12 @@ public record Skill(String id, String name, double range, Preparation preparatio
         int steps = 0;
         for (Action action : release) {
             steps += switch (action) {
+                case Action.Spawn spawn -> spawn.count();
+                case Action.Write write -> {
+                    dependencies.variable(write.key());
+                    dependencies.formula(write.value());
+                    yield 1;
+                }
                 case Action.Extension effect -> {
                     effect.args().values().forEach(dependencies::formula);
                     var previous = dependencies.contracts.putIfAbsent(effect.id(), effect.signature());
@@ -255,6 +261,7 @@ public record Skill(String id, String name, double range, Preparation preparatio
                     yield 1;
                 }
                 case Action.Branch b -> {
+                    b.condition().variables().forEach(dependencies::variable);
                     dependencies.explicit.addAll(b.condition().attributes());
                     dependencies.resources.addAll(b.condition().resources());
                     yield 1 + Math.max(steps(b.thenActions(), depth + 1, dependencies),

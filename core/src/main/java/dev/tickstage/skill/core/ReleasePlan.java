@@ -3,6 +3,7 @@ package dev.tickstage.skill.core;
 import dev.tickstage.skill.core.geometry.AreaTarget;
 import dev.tickstage.skill.core.combat.DamagePipeline;
 import java.util.HashSet;
+import dev.tickstage.skill.core.variable.Variables;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
@@ -25,7 +26,17 @@ final class ReleasePlan extends AbstractList<Action> implements RandomAccess {
 
         final Set<String> resources = new HashSet<>();
 
+        boolean variables;
+        boolean owner;
+        void variable(Variables.Key key) {
+            if (key.scope() == Variables.Scope.OBJECT)
+                throw new IllegalArgumentException("Object variable outside object context: " + key.name());
+            variables = true;
+            owner |= key.scope() == Variables.Scope.OWNER;
+        }
+
         void formula(Formula value) {
+            value.variables().forEach(this::variable);
             explicit.addAll(value.attributes());
             resources.addAll(value.resources());
         }
@@ -37,11 +48,21 @@ final class ReleasePlan extends AbstractList<Action> implements RandomAccess {
         }
     }
     final int shots, zones;
+    final boolean variables, owner;
+    final Action objectAction;
     final boolean needsParty, hasMotion;
 
     ReleasePlan(List<Action> source, Set<String> costs) {
         actions = List.copyOf(source);
         var dependencies = Skill.inspect(actions);
+        variables = dependencies.variables;
+        owner = dependencies.owner;
+        int first = 0;
+        while (first < actions.size() && actions.get(first) instanceof Action.Write) first++;
+        objectAction = first < actions.size() ? actions.get(first) : null;
+        for (int i = first + 1; i < actions.size(); i++)
+            if (actions.get(i) instanceof Action.Spawn || actions.get(i) instanceof Action.Command)
+                throw new IllegalArgumentException("Only one spawn or command, before non-variable actions");
         extensions = List.copyOf(dependencies.contracts.values());
         explicitAttributes = Set.copyOf(dependencies.explicit);
         casterResources = Set.copyOf(dependencies.casterResources);

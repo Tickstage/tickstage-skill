@@ -1,6 +1,7 @@
 package dev.tickstage.skill.core;
 
 import dev.tickstage.skill.core.combat.Attributes;
+import dev.tickstage.skill.core.variable.Variables;
 
 import java.util.HashSet;
 import java.util.Map;
@@ -23,9 +24,11 @@ public final class Condition {
     private final Set<String> attributes;
     private final Set<String> statuses;
     private final Set<String> resources;
+    private final Set<Variables.Key> variables;
 
     private Condition(Predicate root, Parser parser) {
         this.root = root;
+        this.variables = Set.copyOf(parser.variables);
         this.attributes = Set.copyOf(parser.attributes);
         this.statuses = Set.copyOf(parser.statuses);
         this.resources = Set.copyOf(parser.resources);
@@ -64,6 +67,8 @@ public final class Condition {
         return statuses;
     }
 
+    public Set<Variables.Key> variables() { return variables; }
+
     public Set<String> resources() {
         return resources;
     }
@@ -73,6 +78,7 @@ public final class Condition {
         final Set<String> attributes = new HashSet<>();
         final Set<String> statuses = new HashSet<>();
         final Set<String> resources = new HashSet<>();
+        final Set<Variables.Key> variables = new HashSet<>();
         final Map<String, Formula.Argument> params;
         int at;
         int length;
@@ -177,6 +183,7 @@ public final class Condition {
             attributes.addAll(formula.attributes());
             statuses.addAll(formula.statuses());
             resources.addAll(formula.resources());
+            variables.addAll(formula.variables());
             return formula;
         }
     }

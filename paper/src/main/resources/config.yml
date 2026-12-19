@@ -38,6 +38,7 @@ level-provider: ""
 
 # 前摇、蓄力至扣费前复核等级，不足受理等级则取消施放。
 # 由外部插件独占的技能填写在下方，玩家命令、按键、连招和被动均不能施放。
+# 技能 ID 必须已加载，且不得在按键、连招或被动中引用。冲突会拒绝加载或重载。
 # 例如 api-only-skills: ["demo:slash"]。修改后重启生效。
 api-only-skills: []
 
@@ -91,6 +92,10 @@ limits:
   casts: 1024
   projectiles: 10000
   zones: 2000
+  objects: 10000
+  objects-per-owner: 128
+  # 每刻创建的对象数与已释放指令扫描的施法者对象数之和。超出时拒绝整次施法。
+  object-work-per-tick: 20000
   # 每刻按粒子实际接收人数计费。任一项为 0 时关闭闪电粒子和投射物拖尾。
   particles-per-viewer: 256
   particles-total: 8192

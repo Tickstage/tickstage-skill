@@ -9,6 +9,7 @@ import org.bukkit.Material;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.Collection;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
@@ -37,6 +38,8 @@ final class InputBindings {
     static InputBindings load(Path file, Set<String> skillIds, Set<String> items, Set<String> combos) throws IOException {
         return new InputBindings(new BindingCompiler().compile(file.toString(), DefinitionFiles.read(file), skillIds, items, combos));
     }
+
+    Collection<Binding> values() { return bindings.values(); }
 
     int size() { return bindings.size(); }
 
