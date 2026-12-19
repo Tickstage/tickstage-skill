@@ -38,6 +38,7 @@ final class DamageWatch implements DamagePipeline.Observer, Listener {
         }
     }
 
+    final CombatEvents events = new CombatEvents();
     final CastDamageLedger ledger = new CastDamageLedger();
     private final ArrayDeque<Sample> recent = new ArrayDeque<>(LIMIT);
     private UUID caster;
@@ -55,8 +56,12 @@ final class DamageWatch implements DamagePipeline.Observer, Listener {
         return caster != null && ticks < WINDOW && caster.equals(request.caster());
     }
 
+    private boolean observing(DamageRequest request) {
+        return ledger.tracks(request.castId()) || events.damage.interested(request.caster());
+    }
+
     NativeDamageProbe begin(DamageRequest request, LivingEntity victim) {
-        if (!recording(request) && !ledger.tracks(request.castId())) return null;
+        if (!recording(request) && !observing(request)) return null;
         return current = new NativeDamageProbe(current, request, generation, victim);
     }
 
@@ -69,13 +74,13 @@ final class DamageWatch implements DamagePipeline.Observer, Listener {
     void end(NativeDamageProbe scope, LivingEntity victim, DamageResult result) {
         if (scope == null) return;
         current = scope.parent;
-        if (result == null || (scope.generation != generation && !ledger.tracks(scope.request.castId()))) return;
+        if (result == null || (scope.generation != generation && !observing(scope.request))) return;
         pending = scope.finish(victim, result);
         pendingResult = result;
     }
 
     void delegated(DamageRequest request, DamageResult result) {
-        if (!recording(request) && !ledger.tracks(request.castId())) return;
+        if (!recording(request) && !observing(request)) return;
         pending = new NativeDamageProbe.Evidence(result, "外部服务回执", false, false);
         pendingResult = result;
     }
@@ -83,6 +88,7 @@ final class DamageWatch implements DamagePipeline.Observer, Listener {
 
     void contact(ObjectEvent event) {
         if (ticks < WINDOW && event.kind() == ObjectEvent.Kind.HIT && event.owner().equals(caster)) contacts++;
+        events.objects.publish(event.owner(), event);
     }
 
     String start(UUID actor) {
@@ -95,10 +101,13 @@ final class DamageWatch implements DamagePipeline.Observer, Listener {
         var evidence = result == pendingResult ? pending : null;
         pendingResult = null;
         pending = null;
-        if (ledger.tracks(original.castId())) {
-            ledger.append(new DamageEntry(original, submitted, evidence == null ? result : evidence.observed(),
+        boolean tracked = ledger.tracks(original.castId());
+        if (tracked || events.damage.interested(original.caster())) {
+            var entry = new DamageEntry(original, submitted, evidence == null ? result : evidence.observed(),
                     evidence != null && evidence.absorptionChanged(), evidence != null && evidence.possibleFrames(),
-                    evidence == null ? "" : evidence.detail()));
+                    evidence == null ? "" : evidence.detail());
+            if (tracked) ledger.append(entry);
+            events.damage.publish(original.caster(), entry);
         }
         if (!recording(original)) return;
         if (evidence != null) {

@@ -1,0 +1,20 @@
+{
+  "ticks": 190,
+  "actors": [
+    {"id":"hero","team":"blue","at":[0,0,0],"health":100,"hitbox":[0.6,1.8]},
+    {"id":"first","team":"red","at":[6,0,0],"health":100,"hitbox":[0.6,1.8]},
+    {"id":"second","team":"red","at":[6,0,4],"health":100,"hitbox":[0.6,1.8]},
+    {"id":"third","team":"red","at":[6,0,8],"health":100,"hitbox":[0.6,1.8]}
+  ],
+  "steps": [
+    {"tick":0,"cast":{"actor":"hero","skill":"gallery:relay","target":"first"}},
+    {"tick":40,"assert":{"actor":"hero","hits":3}},
+    {"tick":40,"assert":{"actor":"third","health":94}},
+    {"tick":42,"cast":{"actor":"hero","skill":"gallery:mirror"}},
+    {"tick":44,"cast":{"actor":"first","skill":"gallery:volley","target":"hero"}},
+    {"tick":110,"assert":{"actor":"hero","health":100}},
+    {"tick":110,"assert":{"actor":"first","health":79}},
+    {"tick":111,"cast":{"actor":"first","skill":"gallery:spring"}},
+    {"tick":160,"assert":{"actor":"first","health":91}}
+  ]
+}

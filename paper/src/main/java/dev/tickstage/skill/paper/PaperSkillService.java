@@ -4,6 +4,7 @@ import dev.tickstage.skill.core.Skill;
 import dev.tickstage.skill.core.SkillEngine;
 import dev.tickstage.skill.paper.api.TickstageSkillApi;
 import dev.tickstage.skill.core.CastHandle;
+import dev.tickstage.skill.core.object.ObjectEvent;
 import dev.tickstage.skill.core.CastStatus;
 import dev.tickstage.skill.core.geometry.GroundPoint;
 
@@ -22,6 +23,7 @@ final class PaperSkillService implements TickstageSkillApi {
     private SkillEngine engine;
     private CastMetrics metrics;
     private final CastDamageLedger ledger;
+    private final CombatEvents events;
     private final Set<Subscription> subscriptions = new HashSet<>();
     private Supplier<Map<String, Skill>> catalog;
 
@@ -37,6 +39,7 @@ final class PaperSkillService implements TickstageSkillApi {
     PaperSkillService(SkillEngine engine, Supplier<Map<String, Skill>> catalog, BooleanSupplier primaryThread,
                       CastMetrics metrics, DamageWatch watch) {
         ledger = watch.ledger;
+        events = watch.events;
         metrics.checkEngine(engine);
         this.metrics = metrics;
         this.engine = Objects.requireNonNull(engine);
@@ -66,6 +69,7 @@ final class PaperSkillService implements TickstageSkillApi {
     private Result castInternal(UUID caster, UUID target, String skillId, int level, BooleanSupplier permit) {
         checkThread();
         if (engine == null) return Result.CLOSED;
+        if (events.delivering()) return Result.BUSY;
         Skill skill = skillId == null ? null : catalog.get().get(skillId);
         if (skill == null) return Result.UNKNOWN_SKILL;
         return translate(metrics.cast(caster, target, skill, level, permit));
@@ -84,6 +88,7 @@ final class PaperSkillService implements TickstageSkillApi {
     private Result castInternal(UUID caster, GroundPoint point, String skillId, int level, BooleanSupplier permit) {
         checkThread();
         if (engine == null) return Result.CLOSED;
+        if (events.delivering()) return Result.BUSY;
         Skill skill = skillId == null ? null : catalog.get().get(skillId);
         if (skill == null) return Result.UNKNOWN_SKILL;
         return translate(metrics.castAt(caster, point, skill, level, permit));
@@ -119,7 +124,21 @@ final class PaperSkillService implements TickstageSkillApi {
 
     @Override public Subscription subscribeCasts(UUID owner, Consumer<CastStatus> listener) {
         checkOpen();
-        var token = new Registration(this, engine.observeCasts(owner, listener));
+        return register(engine.observeCasts(owner, listener));
+    }
+
+    @Override public Subscription subscribeObjects(UUID owner, Consumer<ObjectEvent> listener) {
+        checkOpen();
+        return register(events.objects.subscribe(owner, listener));
+    }
+
+    @Override public Subscription subscribeDamage(UUID owner, Consumer<DamageEntry> listener) {
+        checkOpen();
+        return register(events.damage.subscribe(owner, listener));
+    }
+
+    private Subscription register(Runnable unsubscribe) {
+        var token = new Registration(this, unsubscribe);
         subscriptions.add(token);
         return token;
     }
@@ -150,12 +169,12 @@ final class PaperSkillService implements TickstageSkillApi {
 
     @Override public boolean clearCast(CastHandle handle) {
         checkOpen();
-        return engine.clearCast(Objects.requireNonNull(handle));
+        return !events.delivering() && engine.clearCast(Objects.requireNonNull(handle));
     }
 
     @Override public int clearOwned(UUID owner) {
         checkOpen();
-        return engine.clearOwned(Objects.requireNonNull(owner));
+        return events.delivering() ? 0 : engine.clearOwned(Objects.requireNonNull(owner));
     }
 
     @Override
@@ -166,7 +185,8 @@ final class PaperSkillService implements TickstageSkillApi {
     @Override
     public Result release(UUID caster) {
         checkThread();
-        return engine == null ? Result.CLOSED : translate(metrics.release(caster));
+        if (engine == null) return Result.CLOSED;
+        return events.delivering() ? Result.BUSY : translate(metrics.release(caster));
     }
 
     @Override
@@ -204,13 +224,13 @@ final class PaperSkillService implements TickstageSkillApi {
     @Override
     public boolean interrupt(UUID caster) {
         checkOpen();
-        return engine.interrupt(Objects.requireNonNull(caster));
+        return !events.delivering() && engine.interrupt(Objects.requireNonNull(caster));
     }
 
     @Override
     public boolean cancel(UUID caster) {
         checkOpen();
-        return engine.cancel(Objects.requireNonNull(caster));
+        return !events.delivering() && engine.cancel(Objects.requireNonNull(caster));
     }
 
     @Override
@@ -222,7 +242,7 @@ final class PaperSkillService implements TickstageSkillApi {
     @Override
     public boolean endZone(UUID actor, String key, boolean expire) {
         checkOpen();
-        return engine.endZone(Objects.requireNonNull(actor), Objects.requireNonNull(key), expire);
+        return !events.delivering() && engine.endZone(Objects.requireNonNull(actor), Objects.requireNonNull(key), expire);
     }
 
     private Skill requireSkill(String skillId) {

@@ -4,7 +4,7 @@
 
 ## 独立使用
 
-在 Paper 1.21.11 新服根目录解压 Play、Emberblade、Storm、Swords 中的一个包。不要覆盖已有服务器。Play 预先启用示例按键和被动，单独安装 JAR 时默认关闭。给测试玩家授予 `tickstage.skill.use`，用 `/tskill list` 查看技能，按 bindings.yml 操作。被动还需授予相应的 `tickstage.skill.passive.<规则ID>`。不配置等级服务时，普通技能按 1 级使用。资源由本地账户管理。
+在 Paper 1.21.11 新服根目录解压 Play、Emberblade、Storm、Swords、Gallery 中的一个包。不要覆盖已有服务器。Play 预先启用示例按键和被动，单独安装 JAR 时默认关闭。给测试玩家授予 `tickstage.skill.use`，用 `/tskill list` 查看技能，按 bindings.yml 操作。被动还需授予相应的 `tickstage.skill.passive.<规则ID>`。不配置等级服务时，普通技能按 1 级使用。资源由本地账户管理。
 
 ## 让外部插件提供等级
 
@@ -148,3 +148,26 @@ phases:
 ## 自动追击场景
 
 在解压后的 Tools 目录运行 `node agent/agent.mjs chase <技能包目录> blades:swords chase.json`。工具从编译后的对象组查找召唤、可选列阵与追击指令，并尝试生成和执行离线场景。输出路径须不存在。检查报告中的轨迹、接触、实际掉血与诊断提示，再用 `node agent/agent.mjs replay <技能包目录> chase.json chase.html` 查看回放。工具不修改源技能包。离线伤害和 Paper 原版受伤保护规则有差异。
+
+## 多玩法演示包 Gallery
+
+在独立 Paper 1.21.11 测试服根目录解压 TickstageSkill-Gallery.zip。为试玩者授予 tickstage.skill.use 权限。无需客户端资源包。不同示例包各有独立配置，请勿叠加解压。控制台也可用 /tskill castas <施法实体 UUID> <技能 ID> [目标 UUID]。只有指定敌人的技能接受最后一个参数。
+
+| 手持物 | 输入 | 技能 | 玩法 |
+| --- | --- | --- | --- |
+| 末影之眼 | 右键 | gallery:gravity | 以自己为中心持续牵引附近敌人，区域结束时结算伤害和击退 |
+| 羽毛 | 右键 | gallery:comet | 向视线水平方向冲刺最多 7 格，随后在实际落点震退敌人 |
+| 避雷针 | 右键 | gallery:relay | 对指定敌人引雷，每 9 刻向附近未命中的敌人跳转，最多 7 个 |
+| 海晶砂粒 | 右键 | gallery:mirror | 持续 4 秒反射技能投射物，不接管原版箭矢 |
+| 烈焰棒 | 右键 | gallery:volley | 向指定敌人连发 3 枚投射物，可与折光对练 |
+| 发光浆果 | 右键 | gallery:spring | 自身分 6 次恢复生命，每次 2 点 |
+| 紫水晶碎片 | 右键、左键 | astral:rise、astral:burst | 升起八枚星晶，向指定敌人与附近目标分流 |
+| 紫水晶碎片 | 潜行右键、潜行左键 | astral:recall、astral:watch | 提前召回、自动警戒 |
+
+直接打开 Tools 中的 editor/index.html。轨迹工坊可导入一个含 spawn.motion.path 的 JSON 技能，拖动局部坐标关键帧和贝塞尔控制点、调整时长、预览、撤销和导出。导出的 JSON 语法 .yml 可放进 skills 目录。预览展示理想路径，速度、碰撞和结算需再通过场景或实服验证。Tools 的 replays/Gallery.html 演示连锁、反射与恢复。SDK 的 motionPath 支持 to、相对位移 by、停顿 hold 与 loop 收尾，见 sdk/examples/astral.ts。
+
+内置单次粒子图形包括 tickstage:vortex、solar、wind、thunder、aegis、bloom（均带 tickstage: 前缀）。用于 fx 动作，可配合 repeat 叠加播放，沿用每名观众和全服的粒子预算。不可用作持续区域的 zone.fx。
+
+## 实时事件
+
+控制器可在主线程调用 api.subscribeObjects(owner, listener) 或 api.subscribeDamage(owner, listener)，省略 owner 可观察所有施法者。对象事件保留原召唤施法编号。伤害事件含普通施法和派生效果的结算尝试，不会开启历史记录。HIT 代表接触，DAMAGED 表示确认掉血。诊断无法归因时保留 UNKNOWN。回调只读，需要再次施法时应推迟到下一刻，停用前调用每个订阅的 close()。接口不回放历史事件。

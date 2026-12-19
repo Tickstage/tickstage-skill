@@ -1,0 +1,510 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>轨迹工坊 · Tickstage Skill</title>
+<style>
+*{box-sizing:border-box}html{color-scheme:dark;--line:#323442;--dim:#a3a9bd;--mint:#77e4d2;--lilac:#bda6ff}
+body{margin:0;background:#0c0e15;color:#eef1f8;font:14px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC",system-ui,sans-serif}
+button,input,select,textarea{font:inherit;color:inherit;border:1px solid var(--line);border-radius:8px;background:#191c28;padding:8px 12px;min-width:0}
+button,select{cursor:pointer}button:hover:not(:disabled),button[aria-pressed=true]{background:#2a2b40;border-color:#80719f}
+button:disabled,input:disabled,select:disabled{opacity:.42;cursor:default}
+button:focus-visible,input:focus,textarea:focus,select:focus{outline:2px solid var(--lilac);outline-offset:2px}
+.primary,.primary:hover:not(:disabled){background:var(--mint);border-color:transparent;color:#082720;font-weight:700}
+.primary:hover:not(:disabled){filter:brightness(1.1)}
+header,.line,.row{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.line,header{justify-content:space-between}header{padding:16px 0 22px}
+h1,h2,h3,p{margin:0}h1{font-size:20px;letter-spacing:.5px}h2{font-size:16px}h3{font-size:13px;font-weight:600}
+small,.hint,label{color:var(--dim);font-size:12px}.hint{line-height:1.7}label{display:grid;gap:6px;min-width:0}
+main{max-width:1530px;padding:0 clamp(12px,3vw,46px) 22px;margin:auto}
+.brand{gap:13px}.brand small{font:600 11px ui-monospace,monospace;letter-spacing:2px;color:var(--mint)}
+.workspace{display:grid;grid-template-columns:minmax(0,1fr) 336px;gap:14px}
+section,aside{border:1px solid var(--line);border-radius:15px;background:#131621;overflow:hidden}
+section{display:flex;flex-direction:column;min-width:0}.tools{padding:14px 18px;border-bottom:1px solid var(--line)}
+.tools button{padding:6px 10px;font-size:12px}.tools .row{gap:5px}
+#stage{position:relative;min-height:390px;flex:1;background:radial-gradient(ellipse at center,#201c38,#0e101b 72%);overflow:hidden}
+canvas{display:block;width:100%;touch-action:none;user-select:none}#scene{position:absolute;inset:0;height:100%;cursor:grab}
+canvas:active{cursor:grabbing}
+.badge,.legend{position:absolute;pointer-events:none;display:flex;align-items:center;gap:7px;bottom:15px;left:17px;color:#bcc0d1;font-size:12px}
+.badge{top:15px;bottom:auto;font-family:ui-monospace,monospace;color:var(--mint)}
+.legend i{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--mint)}
+.legend i+i{margin-left:10px;background:var(--lilac)}
+.player{border-top:1px solid var(--line);padding:14px 18px 10px}
+#track{height:74px;cursor:ew-resize}#clock{font:600 14px ui-monospace,monospace;color:var(--mint)}
+.player button,.player select{padding:7px 10px}.player .primary{min-width:72px}
+aside article{padding:17px;display:grid;gap:12px}
+article+article{border-top:1px solid var(--line)}
+.duo,.trio{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.trio{grid-template-columns:repeat(3,minmax(0,1fr))}
+input,select{font-size:13px;color:#edf0fe;font-variant-numeric:tabular-nums;width:100%}
+input[type=number]{padding:8px}input[type=checkbox]{width:auto;accent-color:var(--mint)}
+.row select{width:auto}.switch{display:flex;align-items:center;gap:5px}
+#points{display:grid;gap:10px}#points .trio{gap:7px}#points label{gap:4px}
+p.warning,#error{color:#ffbd8b}#status{margin-top:13px}button.slim{padding:4px 9px}
+dialog{border:1px solid #444954;background:#151823;border-radius:16px;width:min(680px,95vw);padding:22px}
+dialog::backdrop{background:#03040aba;backdrop-filter:blur(3px)}
+textarea{display:block;width:100%;min-height:280px;height:46vh;margin:14px 0;font:13px/1.55 ui-monospace,monospace}
+#notice{color:var(--mint)}#info,#error{margin:8px 0;overflow-wrap:anywhere}
+#subtitle{overflow-wrap:anywhere}#step{min-width:80px;max-width:138px}
+[hidden]{display:none!important}
+@media(max-width:910px){.workspace{grid-template-columns:1fr}aside{display:grid;grid-template-columns:1fr 1fr}article+article{border-left:1px solid var(--line);border-top:0}#stage{min-height:440px}}
+@media(max-width:580px){aside{display:block}article+article{border-top:1px solid var(--line);border-left:0}header{gap:15px}.brand{width:100%}#stage{min-height:330px}.tools,.player{padding:12px}button{padding:8px 10px}.legend{font-size:11px}.player .row{gap:5px}.player button,.player select{padding:6px 8px}}
+</style>
+<main>
+<header>
+ <div class="row brand">
+  <svg width="46" height="46" viewBox="0 0 46 46" fill="none" aria-hidden="true"><ellipse cx="23" cy="23" rx="22" ry="9" transform="rotate(-36 23 23)" stroke="#bda6ff" stroke-width="2"/><path d="M23 6Q24 22 39 23Q24 24 23 40Q22 24 7 23Q22 22 23 6" fill="#77e4d2"/><circle cx="37" cy="10" r="3" fill="#fff"/></svg>
+  <div><small>TICKSTAGE / SKILL</small><h1>轨迹工坊</h1></div>
+ </div>
+ <div class="row"><button id="undo">撤销</button><button id="reset">示例</button><button id="open">导入</button><button id="export" class="primary">导出技能 ↓</button></div>
+</header>
+<div class="workspace">
+ <section>
+  <div class="line tools"><div><h2 id="title"></h2><small id="subtitle"></small></div>
+   <div class="row" id="views"><button data-view="tilt">斜视</button><button data-view="top">俯视</button><button data-view="front">正视</button><button id="fit" title="以所有轨迹点为范围">适配画布</button></div>
+  </div>
+  <div id="stage">
+   <canvas id="scene" aria-label="拖动圆点改变局部位置，选中曲线后拖动方块改变控制点"></canvas>
+   <div class="badge" id="axis"></div>
+   <div class="legend"><i></i>选中段<i></i>参考轨迹 <span id="scaleLabel"></span></div>
+  </div>
+  <div class="player">
+   <div class="line"><div class="row"><button id="home" title="回到起点">↤</button><button class="primary" id="play">▶ 播放</button><select id="rate" aria-label="预览速度"><option value=".25">0.25×</option><option value=".5">0.5×</option><option selected value="1">1×</option><option value="2">2×</option></select><span id="clock"></span></div>
+   <div class="row"><button id="insert">＋ 插帧</button><button id="delete">删帧</button></div></div>
+   <canvas id="track" aria-label="时间轴。拖动菱形修改关键帧时间，拖动空白区域定位播放头"></canvas>
+   <div class="line"><span class="hint">拖动菱形改时间，点时间轴定位后可插帧。</span><span id="loopInfo" class="hint"></span></div>
+  </div>
+ </section>
+ <aside>
+  <article>
+   <div class="line"><h2>对象组</h2><button id="appearance" class="slim">外观配置</button></div>
+   <label>技能 ID<input id="skill" spellcheck="false"></label>
+   <label>对象组 ID<input id="group" spellcheck="false"></label>
+   <div class="duo"><label>实例数量<input id="count" type="number" min="1" max="64" step="1"></label><label>速度上限 · 格/刻<input id="speed" type="number" min=".05" max="4" step=".05"></label></div>
+   <p id="speedInfo" class="hint"></p>
+  </article>
+  <article>
+   <div class="line"><h2>关键帧</h2><div class="row"><button class="slim" id="prev" aria-label="上一帧">‹</button><select aria-label="当前帧" id="step"></select><button class="slim" id="next" aria-label="下一帧">›</button></div></div>
+   <div class="duo"><label>到达时间 · 刻<input type="number" step="1" id="tick"></label>
+    <label>入段缓动<select id="ease"><option value="linear">匀速</option><option value="easeIn">渐入</option><option value="easeOut">渐出</option><option value="easeInOut">平滑</option></select></label></div>
+   <div class="line"><label class="switch"><input type="checkbox" id="cubic">三次贝塞尔</label><label class="switch"><input type="checkbox" id="loop">首尾联动</label></div>
+   <div id="points"></div>
+   <p class="hint">局部坐标，单位为格。俯视或斜视拖动右、前，正视拖动右、上。方块为当前入段的控制点。</p>
+  </article>
+ </aside>
+</div>
+<div class="line" id="status"><p class="hint">预览显示理想局部轨迹与复制实例，实际运动还受速度、地形和寿命约束。每秒 20 刻。</p><span role="status" id="notice"></span></div>
+</main>
+<dialog id="modal">
+ <div class="line"><h2 id="heading"></h2><button id="close">关闭</button></div>
+ <p class="hint" id="info"></p>
+ <input id="file" type="file" accept=".json,.yml,application/json">
+ <textarea id="source" spellcheck="false" aria-label="JSON 技能或外观配置"></textarea>
+ <p role="alert" id="error"></p>
+ <div class="row"><button id="apply" class="primary">载入技能</button><button id="copy">复制文本</button><button class="primary" id="save">下载</button></div>
+</dialog>
+<script id="model">
+"use strict";
+const sampleSkill = {
+  id:"studio:aurora", name:"极光星环", target:"self", cooldown:"12s",
+  release:[{spawn:{group:"studio:stars", count:6, lifetime:"12s", initial:"orbit", verbs:{arm:"guard", recall:"return"},
+    motion:{radius:3, height:1, spin:0, speed:0.85, range:24, collision:0.18, damage:3, stagger:2,
+      path:[
+        {tick:0,local:[3,1,0]},
+        {tick:18,local:[0,2.6,3],c1:[3,1.1,1.8],c2:[1.7,2.6,3]},
+        {tick:36,local:[-3,1,0],c1:[-1.7,2.6,3],c2:[-3,1.2,1.7]},
+        {tick:54,local:[0,0,-3],c1:[-3,0.6,-1.7],c2:[-1.7,0,-3]},
+        {tick:72,local:[3,1,0],c1:[1.7,0,-3],c2:[3,.5,-1.7]}
+      ]}}}]
+};
+const clamp=(n,min,max)=>Math.min(max,Math.max(min,n));
+const same=(a,b)=>a.every((v,i)=>v===b[i]);
+const mix=(a,b,t)=>a.map((v,i)=>v*(1-t)+b[i]*t);
+const easing={linear:t=>t,easeIn:t=>t*t,easeOut:t=>t*(2-t),easeInOut:t=>t*t*(3-2*t)};
+function sample(path,t){
+  const last=path.at(-1);
+  if(t>=last.tick){
+    if(!same(path[0].local,last.local))return last.local;
+    t%=last.tick;
+  }
+  let i=1;
+  while(t>path[i].tick)i++;
+  const a=path[i-1], b=path[i], u=easing[b.easing??"linear"]((t-a.tick)/(b.tick-a.tick));
+  if(!b.c1)return mix(a.local,b.local,u);
+  return split(a.local,b.c1,b.c2,b.local,u).point;
+}
+function split(a,b,c,d,u){
+  const ab=mix(a,b,u),bc=mix(b,c,u),cd=mix(c,d,u);
+  const left=mix(ab,bc,u),right=mix(bc,cd,u);
+  return {ab,left,point:mix(left,right,u),right,cd};
+}
+function insertFrame(path,t){
+  if(path.length>=64)throw Error("最多 64 帧");
+  const i=path.findIndex(f=>f.tick>t);
+  if(t<1||i<1||path[i-1].tick===t)throw Error("请把播放头放到两帧之间的空闲刻");
+  const a=path[i-1],b=path[i],u=easing[b.easing??"linear"]((t-a.tick)/(b.tick-a.tick));
+  const next={tick:t,local:mix(a.local,b.local,u)};
+  if(b.c1){
+    const s=split(a.local,b.c1,b.c2,b.local,u);
+    Object.assign(next,{local:s.point,c1:s.ab,c2:s.left});
+    Object.assign(b,{c1:s.right,c2:s.cd});
+  }
+  if(b.easing)next.easing=b.easing;
+  path.splice(i,0,next);
+  return i;
+}
+function check(value,message){if(!value)throw Error(message)}
+const idOK=v=>typeof v==="string"&&v.length<=96&&/^[a-z][a-z0-9_.-]*(?::[a-z][a-z0-9_.-]*)?$/.test(v);
+const validVec=v=>Array.isArray(v)&&v.length===3&&v.every(n=>Number.isFinite(n)&&Math.abs(n)<=12);
+function inspect(doc){
+  check(idOK(doc?.id)&&Array.isArray(doc.release),"需要完整技能 JSON，含合法 id 和 release 数组");
+  const objects=doc.release.filter(a=>a?.spawn?.motion);
+  check(objects.length===1,"需要恰好一个顶层 spawn.motion 动作");
+  const item=objects[0].spawn, motion=item.motion, path=motion.path;
+  check(idOK(item.group)&&Number.isInteger(item.count)&&item.count>=1&&item.count<=64,"检查组 ID 和实例数量（1 至 64）");
+  check(Number.isFinite(motion.speed)&&motion.speed>=.05&&motion.speed<=4,"速度应为 0.05 至 4 格/刻");
+  check(Array.isArray(path)&&path.length>=2&&path.length<=64,"motion.path 须有 2 至 64 帧");
+  path.forEach((f,i)=>{
+    const label="第 "+(i+1)+" 帧";
+    check(Number.isInteger(f?.tick)&&f.tick<=72000&&(i?f.tick>path[i-1].tick:f.tick===0),label+" 的时间不合法，首帧须为 0，后续严格递增");
+    check(validVec(f.local),label+" 的局部坐标须为三个 -12 至 12 的数值");
+    check(typeof (f.easing??"linear")==="string"&&Object.hasOwn(easing,f.easing??"linear"),label+" 缓动不支持");
+    if("c1" in f||"c2" in f)check(validVec(f.c1)&&validVec(f.c2),label+" 须同时提供合法的 c1 和 c2");
+    check(i||(!f.c1&&(!f.easing||f.easing==="linear")),"首帧不能有曲线控制点或缓动");
+  });
+  return item;
+}
+</script>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const scene=$("scene"), track=$("track");
+let skill, spawn, path, index=1, time=0, view="tilt", playing=false, drag=null, extent=5, cx,cy,unit;
+let linked=true,history=[],oldTime=0,mode="";
+const end=()=>path.at(-1).tick;
+const closed=()=>same(path[0].local,path.at(-1).local);
+function message(text){$("notice").textContent=text}
+function remember(){
+  history.push({skill:structuredClone(skill),index,time,linked});
+  if(history.length>50)history.shift();
+  $("undo").disabled=false;
+}
+function load(doc){
+  const item=inspect(doc);
+  skill=doc;spawn=item;path=item.motion.path;
+  index=1;time=0;linked=closed();fit();play(false);sync();
+}
+function fit(){
+  const points=path.flatMap(f=>[f.local,f.c1,f.c2].filter(Boolean));
+  extent=Math.max(2,Math.ceil(Math.max(...points.map(([x,y,z])=>Math.max(Math.hypot(x,z),Math.abs(y))))+1));
+  draw();
+}
+function play(on){
+  if(on&&!closed()&&time>=end())time=0;
+  playing=on;oldTime=performance.now();$("play").textContent=playing?"Ⅱ 暂停":"▶ 播放";draw();
+}
+function select(n,seek=true){
+  index=clamp(n,0,path.length-1);
+  if(seek)time=path[index].tick;
+  play(false);sync();
+}
+function setPoint(key,point){
+  path[index][key]=point;
+  if(key==="local" && linked && (index===0||index===path.length-1))
+    path[index===0?path.length-1:0].local=point.slice();
+}
+function updateInfo(){
+  $("clock").textContent=Math.floor(time)+" / "+end()+" t";
+  $("loopInfo").textContent=(end()/20).toFixed(2)+" 秒 · "+(closed()?"循环":"末帧停留");
+  $("insert").disabled=path.length>=64||path.some(f=>f.tick===Math.round(time));
+}
+function sync(){
+  const f=path[index];
+  $("title").textContent=typeof skill.name==="string"?skill.name:skill.id;
+  $("subtitle").textContent=spawn.group+" · "+spawn.count+" 个实例";
+  $("skill").value=skill.id;$("group").value=spawn.group;
+  $("count").value=spawn.count;$("speed").value=spawn.motion.speed;
+  $("step").replaceChildren(...path.map((k,i)=>new Option("帧 "+(i+1)+" / "+path.length,i)));
+  $("step").value=index;
+  $("prev").disabled=index===0;$("next").disabled=index===path.length-1;
+  $("tick").value=f.tick;$("tick").disabled=index===0;
+  $("tick").min=index?path[index-1].tick+1:0;$("tick").max=path[index+1]?path[index+1].tick-1:72000;
+  $("ease").value=f.easing||"linear";$("ease").disabled=!index;
+  $("cubic").checked=Boolean(f.c1);$("cubic").disabled=!index;
+  $("loop").checked=linked;$("undo").disabled=!history.length;
+  $("delete").disabled=path.length<=2||index===0;
+  $("points").replaceChildren();
+  for(const key of ["local","c1","c2"]){
+    if(!f[key])continue;
+    const group=document.createElement("div");group.className="trio";
+    f[key].forEach((v,i)=>{
+      const label=document.createElement("label"),input=document.createElement("input");
+      label.textContent=(key==="local"?"位置":key.toUpperCase())+" · "+["右","上","前"][i];
+      Object.assign(input,{type:"number",min:-12,max:12,step:.1,value:+v.toFixed(5)});
+      input.onchange=()=>{
+        const val=input.valueAsNumber;
+        if(!Number.isFinite(val)||Math.abs(val)>12){input.value=v;return message("坐标范围为 -12 到 12");}
+        remember();play(false);
+        const point=f[key].slice();point[i]=val;setPoint(key,point);fit();sync();
+      };
+      label.append(input);group.append(label);
+    });
+    $("points").append(group);
+  }
+  let peak=0;
+  for(let i=1;i<path.length;i++){
+    const a=path[i-1],b=path[i], dt=b.tick-a.tick;
+    const pts=b.c1?[a.local,b.c1,b.c2,b.local]:[a.local,b.local];
+    const factor=({linear:1,easeIn:2,easeOut:2,easeInOut:1.5})[b.easing||"linear"];
+    for(let z=1;z<pts.length;z++)
+      peak=Math.max(peak,Math.hypot(...pts[z].map((v,j)=>v-pts[z-1][j]))*(pts.length-1)*factor/dt);
+  }
+  const warn=peak>spawn.motion.speed;
+  $("speedInfo").className=warn?"hint warning":"hint";
+  $("speedInfo").textContent="估算速度上界 "+peak.toFixed(2)+" 格/刻。"+(warn?"可能追不上轨迹，可延长入段时间。":"当前速度上限可覆盖曲线。");
+  document.querySelectorAll("[data-view]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.view===view));
+  $("axis").textContent=({tilt:"斜视  /  拖动右与前",top:"俯视  /  右 →  前 ↑",front:"正视  /  右 →  上 ↑"})[view];
+  draw();
+}
+function canvas(target){
+  const w=target.clientWidth,h=target.clientHeight,d=Math.min(devicePixelRatio||1,2);
+  if(target.width!==Math.round(w*d)||target.height!==Math.round(h*d)){
+    target.width=Math.round(w*d);target.height=Math.round(h*d);
+  }
+  const g=target.getContext("2d");g.setTransform(d,0,0,d,0,0);g.clearRect(0,0,w,h);
+  return [g,w,h];
+}
+function project([x,y,z]){
+  return [cx+x*unit,cy-unit*(view==="top"?z:view==="front"?y:y*.76+z*.46)];
+}
+function rotate([x,y,z],angle){
+  const c=Math.cos(angle),s=Math.sin(angle);
+  return [x*c+z*s,y,z*c-x*s];
+}
+function line(g,a,b,color,width=1){
+  g.beginPath();g.moveTo(...a);g.lineTo(...b);g.strokeStyle=color;g.lineWidth=width;g.stroke();
+}
+function dot(g,x,y,r,color){
+  g.beginPath();g.arc(x,y,r,0,Math.PI*2);g.fillStyle=color;g.fill();
+}
+function draw(){
+  if(!path)return;
+  const [g,w,h]=canvas(scene);
+  cx=w/2;cy=h/2;
+  let top=0,bottom=0;
+  for(const f of path)for(const p of [f.local,f.c1,f.c2].filter(Boolean)){
+    const vertical=view==="top"?0:p[1]*(view==="tilt"?.76:1);
+    const ground=view==="tilt"?Math.hypot(p[0],p[2])*.46:0;
+    top=Math.max(top,vertical+ground);bottom=Math.min(bottom,vertical-ground);
+  }
+  if(view==="top"){top=extent;bottom=-extent}
+  if(!drag||drag.type!=="point"){
+    unit=Math.max(1,Math.min((w-66)/(extent*2),(h-100)/Math.max(2,top-bottom+1)));
+    cy=(h+(top+bottom)*unit)/2;
+  }else{unit=drag.unit;cy=drag.cy}
+  const gridStep=extent>9?2:1;
+  $("scaleLabel").textContent="· 网格 "+gridStep+" 格";
+  const onGrid=(x,b)=>project(view==="front"?[x,b,0]:[x,0,b]);
+  for(let j=-Math.ceil(extent/gridStep);j<=Math.ceil(extent/gridStep);j++){
+    const n=j*gridStep;
+    const color=n===0?"#555878":"#35384f";
+    line(g,onGrid(n,-extent),onGrid(n,extent),color,.8);
+    line(g,onGrid(-extent,n),onGrid(extent,n),color,.8);
+  }
+  const origin=project([0,0,0]);
+  dot(g,...origin,16,"#77e4d21b");dot(g,...origin,5,"#77e4d2");
+  g.fillStyle="#abaec9";g.font="12px system-ui";g.fillText("施法者",origin[0]+10,origin[1]+5);
+  g.lineCap="round";
+  for(let i=1;i<path.length;i++){
+    const b=path[i],a=path[i-1];
+    g.beginPath();g.moveTo(...project(a.local));
+    if(b.c1)g.bezierCurveTo(...project(b.c1),...project(b.c2),...project(b.local));
+    else g.lineTo(...project(b.local));
+    g.lineWidth=i===index?3:2;g.strokeStyle=i===index?"#77e4d2":"#bda6ff";g.stroke();
+  }
+  const f=path[index];
+  if(f.c1){
+    g.setLineDash([4,4]);
+    line(g,project(path[index-1].local),project(f.c1),"#77e4d2");
+    line(g,project(f.c2),project(f.local),"#77e4d2");
+    g.setLineDash([]);
+    for(const key of ["c1","c2"]){
+      const [x,y]=project(f[key]);g.fillStyle="#77e4d2";g.fillRect(x-4,y-4,8,8);
+    }
+  }
+  path.forEach(({local},i)=>{
+    const [x,y]=project(local);
+    if(i===0&&closed()&&index===path.length-1||i===path.length-1&&closed()&&index!==i)return;
+    dot(g,x,y,8,i===index?"#77e4d2":"#bda6ff");dot(g,x,y,5,"#161828");
+    g.fillStyle="#d8d9eb";g.font="12px ui-monospace,monospace";g.fillText(i===0&&closed()?"1 / "+path.length:String(i+1),x+10,y-9);
+  });
+  const point=sample(path,time);
+  for(let j=0;j<spawn.count;j++){
+    const angle=j*2*Math.PI/spawn.count;
+    const [x,y]=project(rotate(point,angle));
+    const hue=j===0?"#ffc674":"#b694ff";
+    const glow=g.createRadialGradient(x,y,0,x,y,21);
+    glow.addColorStop(0,hue+"b0");glow.addColorStop(1,hue+"00");dot(g,x,y,21,glow);
+    g.fillStyle=hue;
+    g.beginPath();g.moveTo(x,y-10);g.lineTo(x+6,y);g.lineTo(x,y+10);g.lineTo(x-6,y);g.closePath();g.fill();
+    g.fillStyle="#fff9";g.beginPath();g.moveTo(x,y-10);g.lineTo(x+6,y);g.lineTo(x,y+4);g.fill();
+  }
+  const [r,tw,th]=canvas(track);
+  const bar=t=>18+(tw-36)*t/end();
+  line(r,[18,39],[tw-18,39],"#595c73",2);
+  const steps=Math.min(end(),tw<400?4:8);
+  for(let i=0;i<=steps;i++){
+    const t=Math.round(i*end()/steps),x=bar(t);
+    line(r,[x,26],[x,51],"#444961");
+    r.textAlign="center";r.fillStyle="#adb0c2";r.font="11px ui-monospace,monospace";r.fillText(t,x,66);
+  }
+  path.forEach((f,i)=>{
+    r.save();r.translate(bar(f.tick),39);r.rotate(Math.PI/4);r.fillStyle=i===index?"#77e4d2":"#bda6ff";r.fillRect(-5,-5,10,10);r.restore();
+  });
+  const cursor=bar(time);line(r,[cursor,12],[cursor,52],"#ffc674",1.5);dot(r,cursor,12,3.5,"#ffc674");
+  updateInfo();
+}
+function xy(e){
+  const rect=e.currentTarget.getBoundingClientRect();return [e.clientX-rect.left,e.clientY-rect.top];
+}
+scene.onpointerdown=e=>{
+  if(drag)return;
+  const [x,y]=xy(e);
+  const spots=path.map((f,i)=>({i,key:"local",p:f.local}));
+  if(path[index].c1)for(const key of ["c1","c2"])spots.unshift({i:index,key,p:path[index][key]});
+  let choice=null,best=15;
+  for(const s of spots){
+    const [px,py]=project(s.p),dist=Math.hypot(px-x,py-y);
+    if(dist<best){choice=s;best=dist}
+  }
+  if(!choice)return;
+  remember();drag={type:"point",unit,cy,...choice,x,y};
+  scene.setPointerCapture(e.pointerId);select(choice.i);
+};
+scene.onpointermove=e=>{
+  if(drag?.type!=="point")return;
+  const [x,y]=xy(e),p=drag.p.slice(),axis=view==="front"?1:2;
+  const rounded=v=>clamp(Math.round(v*100)/100,-12,12);
+  p[0]=rounded(p[0]+(x-drag.x)/unit);
+  p[axis]=rounded(p[axis]-(y-drag.y)/unit/(view==="tilt"?.46:1));
+  setPoint(drag.key,p);draw();
+};
+const cursorTick=x=>clamp(Math.round((x-18)/(track.clientWidth-36)*(drag?.end||end())),0,drag?.end||end());
+track.onpointerdown=e=>{
+  if(drag)return;
+  play(false);track.setPointerCapture(e.pointerId);
+  const [x,y]=xy(e),r=track.clientWidth-36;
+  const i=path.findIndex(f=>Math.hypot(x-18-r*f.tick/end(),y-39)<12);
+  if(i===-1){drag={type:"scrub"};time=cursorTick(x);draw();return}
+  if(i)remember();
+  drag={type:"tick",end:end()};select(i);
+};
+track.onpointermove=e=>{
+  if(!drag||drag.type==="point")return;
+  const t=cursorTick(xy(e)[0]);
+  if(drag.type==="scrub")time=t;
+  else if(index){
+    time=path[index].tick=clamp(t,path[index-1].tick+1,(path[index+1]?.tick??72001)-1);
+    $("tick").value=time;
+  }
+  draw();
+};
+for(const c of [scene,track])c.onlostpointercapture=()=>{
+  drag=null;fit();sync();
+};
+$("tick").onchange=e=>{
+  const t=e.target.valueAsNumber;
+  if(!Number.isInteger(t)||t<+e.target.min||t>+e.target.max){sync();return message("时间必须是相邻两帧之间的整数")}
+  remember();path[index].tick=t;select(index);
+};
+$("loop").onchange=e=>{
+  remember();linked=e.target.checked;if(linked)path.at(-1).local=path[0].local.slice();sync();
+};
+$("ease").onchange=e=>{remember();path[index].easing=e.target.value;sync()};
+$("cubic").onchange=e=>{
+  remember();const f=path[index],a=path[index-1];
+  if(e.target.checked){f.c1=mix(a.local,f.local,1/3);f.c2=mix(a.local,f.local,2/3)}
+  else{delete f.c1;delete f.c2}
+  sync();
+};
+for(const [id,get,key] of [["skill",()=>skill,"id"],["group",()=>spawn,"group"],["count",()=>spawn,"count"],["speed",()=>spawn.motion,"speed"]]){
+  $(id).onchange=e=>{
+    const target=get(),old=target[key];
+    remember();target[key]=e.target.type==="number"?e.target.valueAsNumber:e.target.value.trim();
+    try{inspect(skill);message("")}catch(error){target[key]=old;history.pop();message(error.message)}
+    sync();
+  };
+}
+$("insert").onclick=()=>{
+  remember();
+  try{select(insertFrame(path,Math.round(time)));message("已按原几何轨迹拆段，缓动分段重新计时")}
+  catch(error){history.pop();message(error.message)}
+};
+$("delete").onclick=()=>{
+  remember();path.splice(index,1);if(linked)path.at(-1).local=path[0].local.slice();select(index);
+};
+$("prev").onclick=()=>select(index-1);$("next").onclick=()=>select(index+1);
+$("step").onchange=e=>select(Number(e.target.value));
+$("home").onclick=()=>select(0);
+$("fit").onclick=fit;
+$("play").onclick=()=>play(!playing);
+$("views").onclick=e=>{if(e.target.dataset.view){view=e.target.dataset.view;fit();sync()}};
+$("undo").onclick=()=>{
+  const state=history.pop();if(!state)return;
+  load(state.skill);index=state.index;time=state.time;linked=state.linked;sync();message("已撤销");
+};
+$("reset").onclick=()=>{remember();load(structuredClone(sampleSkill));message("示例已载入，可撤销")};
+function dialog(kind){
+  play(false);mode=kind;
+  const importing=kind==="import",style=kind==="style";
+  $("heading").textContent=importing?"导入 JSON 技能":style?"Paper 外观配置":"导出完整技能";
+  $("info").textContent=importing?"粘贴完整的单个技能或选择 JSON 格式的文件，须包含 spawn.motion.path。载入后可撤销。":
+    style?"将下面的组配置合并到 config.yml 的 object-displays.groups，启用展示并重启。已有组请修改对应项。":
+    "下载的 .yml 使用 JSON 语法。已校验轨迹，请用 skill-check 验证完整技能包及依赖关系。";
+  $("apply").hidden=!importing;$("save").hidden=importing;$("copy").hidden=importing;
+  $("file").hidden=!importing;$("file").value="";$("source").readOnly=!importing;
+  $("source").value=importing?"":style?
+    'object-displays:\n  enabled: true\n  groups:\n    - group: "' +spawn.group+
+    '"\n      item: AMETHYST_SHARD\n      scale: 0.85\n      facing: velocity\n      phases:\n        orbit: {trail: "minecraft:end_rod", interval: 2}\n':
+    JSON.stringify(skill,null,2)+"\n";
+  $("error").textContent="";$("modal").showModal();
+}
+$("open").onclick=()=>dialog("import");$("export").onclick=()=>dialog("export");
+$("appearance").onclick=()=>dialog("style");$("close").onclick=()=>$("modal").close();
+$("file").onchange=async e=>{
+  const file=e.target.files[0];if(!file)return;
+  try{
+    check(file.size<=1048576,"文件最大 1 MiB");
+    const text=await file.text();
+    if($("file").files[0]===file)$("source").value=text;
+  }catch(error){$("error").textContent=error.message}
+};
+$("apply").onclick=()=>{
+  try{
+    const text=$("source").value;check(text.length<=1048576,"内容过长");
+    const doc=JSON.parse(text);inspect(doc);remember();load(doc);$("modal").close();message("已载入技能");
+  }catch(error){$("error").textContent=error.message}
+};
+$("copy").onclick=async()=>{
+  try{await navigator.clipboard.writeText($("source").value);$("error").textContent="已复制"}
+  catch{$("source").select();$("error").textContent="已选中文本，请按 ⌘C 或 Ctrl+C 复制"}
+};
+$("save").onclick=()=>{
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(new Blob([$("source").value],{type:"text/plain;charset=utf-8"}));
+  a.download=mode==="style"?"appearance.yml":skill.id.replace(":","~")+".yml";a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+};
+function frame(now){
+  if(playing){
+    time+=(now-oldTime)*.02*Number($("rate").value);oldTime=now;
+    if(time>=end()){if(closed())time%=end();else{time=end();play(false)}}
+    draw();
+  }
+  requestAnimationFrame(frame);
+}
+document.addEventListener("visibilitychange",()=>{if(document.hidden)play(false)});
+new ResizeObserver(draw).observe($("stage"));
+load(structuredClone(sampleSkill));requestAnimationFrame(frame);
+</script>
+</html>

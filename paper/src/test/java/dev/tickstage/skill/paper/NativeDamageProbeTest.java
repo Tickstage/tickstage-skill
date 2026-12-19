@@ -100,6 +100,33 @@ class NativeDamageProbeTest {
         assertEquals(2, commits);
     }
 
+    @Test void subscribedUntrackedNativeDamageIsScopedAndKeepsAmbiguity() {
+        var receipts = new java.util.ArrayList<dev.tickstage.skill.paper.api.TickstageSkillApi.DamageEntry>();
+        var ignored = watch.events.damage.subscribe(target, receipts::add);
+        onDamage = () -> watch.damage(event(true));
+        pipeline.apply(hit);
+        assertEquals(0, readings);
+        assertTrue(receipts.isEmpty());
+        var remove = watch.events.damage.subscribe(actor, receipts::add);
+        assertEquals(DamageResult.unknown(), pipeline.apply(hit));
+        assertEquals(DamageResult.Outcome.CANCELLED, receipts.getFirst().result().outcome());
+        onDamage = () -> { watch.damage(event(false)); watch.damage(event(false)); health -= 2; };
+        assertEquals(2, pipeline.apply(hit).healthLost());
+        assertEquals(DamageResult.Outcome.UNKNOWN, receipts.getLast().result().outcome());
+        assertTrue(receipts.getLast().detail().contains("归因不明"));
+        onDamage = () -> {};
+        frames = 16;
+        pipeline.apply(hit);
+        assertTrue(receipts.getLast().possibleFrames());
+        assertTrue(Double.isNaN(receipts.getLast().result().healthLost()));
+        int before = readings;
+        remove.run();
+        ignored.run();
+        pipeline.apply(hit);
+        assertEquals(before, readings);
+        assertEquals(3, receipts.size());
+    }
+
     @Test void absorptionAndNoEventAreObservationsNotConfirmedCauses() {
         watch.start(actor);
         absorption = 8;

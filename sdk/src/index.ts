@@ -15,6 +15,7 @@ export { createExtensionFactory, extension } from "./extension.ts";
 export { add, command, set, spawn, objectAdd, objectSet, objectWhen, type FlightState } from "./objects.ts";
 export { studioTrack, type StudioCue } from "./studio.ts";
 export { objectGroup, type GroupSkill, type ObjectGroupSpec } from "./group.ts";
+export { motionPath, type MotionSegment } from "./motion-path.ts";
 export { mechanismCatalog, type Mechanism, type Parameter } from "./catalog.ts";
 export { call, use } from "./fragment.ts";
 export * from "./combo.ts";
@@ -226,7 +227,8 @@ function checkZone(spec: Zone) {
   if (Object.hasOwn(spec, "fx")) {
     if (typeof spec.fx !== "string") throw new TypeError("Expected zone.fx to be an effect identifier");
     identifier(spec.fx);
-    if (spec.fx === "lightning_arc" || spec.fx === "tickstage:guard_ring") {
+    if (spec.fx === "lightning_arc" || spec.fx === "tickstage:guard_ring" ||
+        /^tickstage:(vortex|aegis|solar|wind|thunder|bloom)$/.test(spec.fx)) {
       throw new RangeError("Expected tickstage:boundary or a Studio effect for zone.fx");
     }
   }

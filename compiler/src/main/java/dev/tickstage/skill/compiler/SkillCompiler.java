@@ -482,7 +482,7 @@ public final class SkillCompiler {
     private Action.Fx zoneFx(YamlValue value, AreaAnchor anchor) {
         if (value == null) return null;
         String id = identifier(value);
-        if (id.equals("lightning_arc") || id.equals("tickstage:guard_ring"))
+        if (id.equals("lightning_arc") || id.equals("tickstage:guard_ring") || dev.tickstage.skill.core.ParticleShape.find(id) != null)
             throw value.error("expected tickstage:boundary or a Studio effect");
         var at = switch (anchor) {
             case CASTER -> Action.Fx.Anchor.CASTER;

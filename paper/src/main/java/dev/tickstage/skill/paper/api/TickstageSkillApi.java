@@ -1,6 +1,7 @@
 package dev.tickstage.skill.paper.api;
 
 import dev.tickstage.skill.core.CastHandle;
+import dev.tickstage.skill.core.object.ObjectEvent;
 import dev.tickstage.skill.core.CastStatus;
 import dev.tickstage.skill.core.geometry.GroundPoint;
 import dev.tickstage.skill.core.DamageRequest;
@@ -112,6 +113,31 @@ public interface TickstageSkillApi {
      * derived instances. Events may arrive before castTracked returns. Listeners must
      * be read-only; defer commands to a subsequent tick. Service close drops listeners. */
     Subscription subscribeCasts(UUID owner, Consumer<CastStatus> listener);
+
+    /** Observe future object transitions for all owners. No replay. */
+    default Subscription subscribeObjects(Consumer<ObjectEvent> listener) {
+        return subscribeObjects(null, listener);
+    }
+
+    /** Observe one owner, or all owners when null. Includes managed and API casts, with
+     * the original spawning cast ID even when a later command caused the transition.
+     * HIT reports contact. DAMAGED indicates gameplay confirmed health loss. The position
+     * is a snapshot, absent for objects without motion. No visual is required.
+     * Synchronous, read-only, primary thread. Defer commands and unsubscribe on disable. */
+    Subscription subscribeObjects(UUID owner, Consumer<ObjectEvent> listener);
+
+    /** Observe future skill damage attempts for all casters. No replay. */
+    default Subscription subscribeDamage(Consumer<DamageEntry> listener) {
+        return subscribeDamage(null, listener);
+    }
+
+    /** Filter by request.caster (null selects all), including untracked casts and delayed
+     * effects. IDs of zero mean no known source cast or object. Reports completed pipeline
+     * attempts, including immunity and cancellation, not arbitrary Bukkit damage events.
+     * A diagnostic UNKNOWN is possible even after contact or a health change when attribution
+     * is ambiguous. This stream neither enables history retention nor modifies gameplay.
+     * Synchronous, read-only, primary thread. Defer commands and unsubscribe on disable. */
+    Subscription subscribeDamage(UUID owner, Consumer<DamageEntry> listener);
 
     /** A completed damage attempt, not a contact. A zero submission never reached the backend.
      * UNKNOWN carries NaN health loss. Absorption changes and possible invulnerability frames

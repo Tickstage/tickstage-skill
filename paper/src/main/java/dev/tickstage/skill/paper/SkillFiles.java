@@ -36,7 +36,7 @@ final class SkillFiles {
         var validation = new SkillValidation(resources,
                 key -> mapped.contains(key) || PaperCombatWorld.supports(key),
                 type -> type.equals("magic") || type.equals("physical"), id -> id.equals("lightning_arc")
-                        || id.equals("tickstage:guard_ring") || effects.containsKey(id));
+                        || id.equals("tickstage:guard_ring") || dev.tickstage.skill.core.ParticleShape.find(id) != null || effects.containsKey(id));
         var base = new SkillCompiler(loadStatuses(statuses, validation), id -> {
             var data = effects.get(id);
             return data == null ? null : new StudioAsset(data);

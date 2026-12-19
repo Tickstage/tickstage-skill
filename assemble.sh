@@ -121,6 +121,22 @@ java -jar "$tools/skill-check.jar" --pack "$stage/check-Swords/plugins/Tickstage
 cp "$root/examples/SwordTrace.java" "$tools/"
 java -cp "$tools/preview/target/skill-preview.jar" "$tools/SwordTrace.java" "$stage/check-Swords/plugins/TickstageSkill" > "$tools/replays/swords.tsv" 2> "$tools/replays/swords.log" || { cat "$tools/replays/swords.log" >&2; exit 1; }
 node "$tools/agent/agent.mjs" replay "$stage/check-Swords/plugins/TickstageSkill" "$tools/agent/swords-scenario.json" "$tools/replays/Swords.html"
+mkdir -p "$stage/Gallery/plugins"
+node sdk/examples/gallery-pack.ts "$stage/Gallery/plugins/TickstageSkill"
+cp paper/target/TickstageSkill.jar "$stage/Gallery/plugins/"
+sed '/^object-displays:/,$s/^  enabled: false/  enabled: true/' paper/src/main/resources/config.yml > "$stage/Gallery/plugins/TickstageSkill/config.yml"
+archive Gallery
+mkdir "$stage/check-Gallery"
+(cd "$stage/check-Gallery" && jar -xf "$out/TickstageSkill-Gallery.zip")
+gallery="$stage/check-Gallery/plugins/TickstageSkill"
+java -jar "$tools/skill-check.jar" --pack "$gallery" --config "$gallery/config.yml"
+cp -R "$root/editor" "$tools/editor"
+cp "$root/examples/gallery-scenario.json" "$tools/agent/"
+node "$tools/editor/check.mjs" "$stage/studio-example.yml"
+java -jar "$tools/skill-check.jar" "$stage/studio-example.yml"
+node "$tools/agent/agent.mjs" scenario "$gallery" "$tools/agent/gallery-scenario.json" > "$stage/gallery-check.json"
+node "$tools/agent/agent.mjs" replay "$gallery" "$tools/agent/gallery-scenario.json" "$tools/replays/Gallery.html"
+node "$tools/agent/agent.mjs" chase "$gallery" astral:halo "$tools/agent/astral-scenario.json" > "$stage/astral-check.json"
 archive Tools
 mkdir "$stage/check-tools"
 (
@@ -143,4 +159,4 @@ mkdir "$stage/check-tools"
 # 任一构建或联测失败时保留之前的整套产物。
 rm -f "$root/target/dist/TickstageSkill-Classes.zip"
 mv "$out"/*.zip "$root/target/dist/"
-echo "已生成独立新服包 Play、Emberblade、Storm、Swords 和离线工具包 Tools，目录 $root/target/dist"
+echo "已生成独立新服包 Play、Emberblade、Storm、Swords、Gallery 和离线工具包 Tools，目录 $root/target/dist"

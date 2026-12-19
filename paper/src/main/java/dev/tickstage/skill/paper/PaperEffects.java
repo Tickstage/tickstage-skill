@@ -68,6 +68,30 @@ final class PaperEffects implements ObjectDisplays.Particles {
 
     static Vec3 ringOffset(int index) { return RING[index]; }
 
+    void shape(dev.tickstage.skill.core.ParticleShape shape, Location at) {
+        if (!budget.enabled() || !audience.any()) return;
+        var world = at.getWorld();
+        var center = point(at);
+        int tick = server.getCurrentTick();
+        var viewers = new Audience<Player>();
+        for (var candidate : audience.candidates(world, at.getX()-RANGE, at.getX()+RANGE)) {
+            var delta = candidate.position().subtract(center);
+            int stride = distanceStride(delta.dot(delta));
+            if (stride > 0) viewers.add(candidate.player(), budget.reserveRing(tick, candidate.player().getUniqueId(), stride));
+        }
+        if (viewers.ends.isEmpty()) return;
+        var main = new Particle.DustOptions(Color.fromRGB(shape.primary), 1.35f);
+        var accent = new Particle.DustOptions(Color.fromRGB(shape.accent), 1.5f);
+        for (int i = 0; i < RING_POINTS; i++) {
+            var recipients = viewers.sampleAt(i);
+            if (recipients.isEmpty()) continue;
+            var p = center.add(shape.sample(i, tick));
+            world.spawnParticle(Particle.DUST, recipients, null, p.x(), p.y(), p.z(),
+                    1, 0, 0, 0, 0, i % 3 == 0 ? accent : main, true);
+            sent += recipients.size();
+        }
+    }
+
     void guardRing(UUID anchor) {
         if (!budget.enabled() || !audience.any()) return;
         if (!(server.getEntity(anchor) instanceof LivingEntity entity) || !entity.isValid() || entity.isDead()) return;
