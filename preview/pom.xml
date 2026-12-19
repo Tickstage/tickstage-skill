@@ -63,9 +63,9 @@
                   <zipfileset src="${dev.tickstage.skill:skill-simulation:jar}" includes="dev/**"/>
                   <zipfileset src="${dev.tickstage.skill:skill-compiler:jar}" includes="dev/**"/>
                   <zipfileset src="${dev.tickstage.skill:skill-fx-format:jar}"
-                              includes="studio/fx/player/format/**,META-INF/LICENSE-TickstageFX.txt"/>
+                              includes="dev/tickstage/skill/embedded/fx/format/**,META-INF/LICENSE-TickstageFX.txt"/>
                   <zipfileset src="${dev.tickstage.skill:skill-fx-runtime:jar}"
-                              includes="studio/fx/player/runtime/**"/>
+                              includes="dev/tickstage/skill/embedded/fx/runtime/**"/>
                   <zipfileset src="${com.google.code.gson:gson:jar}"
                               includes="com/google/gson/**,META-INF/maven/com.google.code.gson/gson/**"/>
                   <zipfileset src="${org.yaml:snakeyaml:jar}"

@@ -176,6 +176,20 @@ final class PaperSkillService implements TickstageSkillApi {
     }
 
     @Override
+    public String targetType(String skillId) {
+        checkOpen();
+        var skill = skillId == null ? null : catalog.get().get(skillId);
+        return skill == null ? "" : skill.target().name().toLowerCase(java.util.Locale.ROOT);
+    }
+
+    @Override
+    public double range(String skillId, int level) {
+        checkOpen();
+        var skill = skillId == null ? null : catalog.get().get(skillId);
+        return skill == null || level < 1 || level > skill.maxLevel() ? -1 : skill.range();
+    }
+
+    @Override
     public int maxLevel(String skillId) {
         return requireSkill(skillId).maxLevel();
     }

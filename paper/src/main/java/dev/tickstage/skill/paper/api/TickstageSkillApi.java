@@ -92,6 +92,10 @@ public interface TickstageSkillApi {
 
     int clearOwned(UUID owner);
 
+    String targetType(String skillId);
+
+    double range(String skillId, int level);
+
     int maxLevel(String skillId);
 
     default Result cast(UUID caster, String skillId) {

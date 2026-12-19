@@ -5,8 +5,8 @@ import com.google.gson.JsonParser;
 import com.google.gson.Strictness;
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonToken;
-import studio.fx.player.format.Playback;
-import studio.fx.player.format.PlaybackParser;
+import dev.tickstage.skill.embedded.fx.format.Playback;
+import dev.tickstage.skill.embedded.fx.format.PlaybackParser;
 
 import javax.imageio.ImageIO;
 import javax.imageio.stream.MemoryCacheImageInputStream;

@@ -2,7 +2,7 @@ package dev.tickstage.skill.preview;
 
 import com.google.gson.Gson;
 import dev.tickstage.skill.offline.OfflinePack;
-import studio.fx.player.format.Playback;
+import dev.tickstage.skill.embedded.fx.format.Playback;
 
 import java.io.IOException;
 import java.io.OutputStream;

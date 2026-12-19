@@ -1,8 +1,8 @@
 package dev.tickstage.skill.paper;
 
 import dev.tickstage.skill.paper.api.TickstageFxApi;
-import studio.fx.player.bukkit.EmbeddedFx;
-import studio.fx.player.format.Playback;
+import dev.tickstage.skill.embedded.fx.bukkit.EmbeddedFx;
+import dev.tickstage.skill.embedded.fx.format.Playback;
 
 import java.util.Map;
 import java.util.Objects;

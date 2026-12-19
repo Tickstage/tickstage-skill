@@ -1,9 +1,9 @@
 package dev.tickstage.skill.offline;
 
 import dev.tickstage.skill.core.zone.ZoneSpec;
-import studio.fx.player.format.Issue;
-import studio.fx.player.format.Playback;
-import studio.fx.player.format.PlaybackParser;
+import dev.tickstage.skill.embedded.fx.format.Issue;
+import dev.tickstage.skill.embedded.fx.format.Playback;
+import dev.tickstage.skill.embedded.fx.format.PlaybackParser;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;

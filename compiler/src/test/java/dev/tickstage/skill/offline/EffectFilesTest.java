@@ -2,7 +2,7 @@ package dev.tickstage.skill.offline;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import studio.fx.player.format.PlaybackParser;
+import dev.tickstage.skill.embedded.fx.format.PlaybackParser;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;

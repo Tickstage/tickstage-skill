@@ -1,16 +1,16 @@
 package dev.tickstage.skill.preview;
 
 import com.google.gson.JsonObject;
-import studio.fx.player.format.Op;
-import studio.fx.player.format.Playback;
-import studio.fx.player.format.Transform;
-import studio.fx.player.runtime.Anchor;
-import studio.fx.player.runtime.AnchorPose;
-import studio.fx.player.runtime.EffectInstance;
-import studio.fx.player.runtime.EndReason;
-import studio.fx.player.runtime.FxBackend;
-import studio.fx.player.runtime.InstanceManager;
-import studio.fx.player.runtime.PlayOptions;
+import dev.tickstage.skill.embedded.fx.format.Op;
+import dev.tickstage.skill.embedded.fx.format.Playback;
+import dev.tickstage.skill.embedded.fx.format.Transform;
+import dev.tickstage.skill.embedded.fx.runtime.Anchor;
+import dev.tickstage.skill.embedded.fx.runtime.AnchorPose;
+import dev.tickstage.skill.embedded.fx.runtime.EffectInstance;
+import dev.tickstage.skill.embedded.fx.runtime.EndReason;
+import dev.tickstage.skill.embedded.fx.runtime.FxBackend;
+import dev.tickstage.skill.embedded.fx.runtime.InstanceManager;
+import dev.tickstage.skill.embedded.fx.runtime.PlayOptions;
 
 import java.util.ArrayList;
 import java.util.HashMap;

@@ -1,6 +1,6 @@
 package dev.tickstage.skill.preview;
 
-import studio.fx.player.format.Transform;
+import dev.tickstage.skill.embedded.fx.format.Transform;
 
 final class DisplayMotion {
     private Transform start, goal;

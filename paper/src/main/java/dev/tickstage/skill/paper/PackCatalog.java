@@ -13,7 +13,7 @@ import dev.tickstage.skill.core.passive.Passive;
 import dev.tickstage.skill.core.resource.ResourceDefinition;
 import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
-import studio.fx.player.format.Playback;
+import dev.tickstage.skill.embedded.fx.format.Playback;
 
 import java.io.IOException;
 import java.nio.file.Files;

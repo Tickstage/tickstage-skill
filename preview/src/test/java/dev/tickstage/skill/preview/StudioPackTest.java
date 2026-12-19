@@ -2,7 +2,7 @@ package dev.tickstage.skill.preview;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import studio.fx.player.format.Playback;
+import dev.tickstage.skill.embedded.fx.format.Playback;
 
 import javax.imageio.ImageIO;
 import javax.imageio.stream.MemoryCacheImageOutputStream;

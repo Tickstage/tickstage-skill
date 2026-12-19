@@ -69,7 +69,7 @@
                   <fileset dir="${project.build.outputDirectory}" includes="dev/**"/>
                   <zipfileset src="${dev.tickstage.skill:skill-core:jar}" includes="dev/**"/>
                   <zipfileset src="${dev.tickstage.skill:skill-fx-format:jar}"
-                              includes="studio/fx/player/format/**,META-INF/LICENSE-TickstageFX.txt"/>
+                              includes="dev/tickstage/skill/embedded/fx/format/**,META-INF/LICENSE-TickstageFX.txt"/>
                   <zipfileset src="${com.google.code.gson:gson:jar}"
                               includes="com/google/gson/**,META-INF/maven/com.google.code.gson/gson/**"/>
                   <zipfileset src="${org.yaml:snakeyaml:jar}"

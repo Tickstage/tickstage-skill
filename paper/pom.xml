@@ -72,10 +72,10 @@
                   <patternset includes="dev/**" excludes="dev/tickstage/skill/offline/**"/>
                 </unzip>
                 <unzip src="${dev.tickstage.skill:skill-fx-format:jar}" dest="${project.build.directory}/bundled">
-                  <patternset includes="studio/fx/player/format/**,META-INF/LICENSE-TickstageFX.txt"/>
+                  <patternset includes="dev/tickstage/skill/embedded/fx/format/**,META-INF/LICENSE-TickstageFX.txt"/>
                 </unzip>
                 <unzip src="${dev.tickstage.skill:skill-fx-runtime:jar}" dest="${project.build.directory}/bundled">
-                  <patternset includes="studio/fx/player/runtime/**,studio/fx/player/bukkit/**"/>
+                  <patternset includes="dev/tickstage/skill/embedded/fx/runtime/**,dev/tickstage/skill/embedded/fx/bukkit/**"/>
                 </unzip>
                 <copy todir="${project.build.directory}/bundled">
                   <fileset dir="${project.build.outputDirectory}" excludes="skills/**,combos/**,fragments/**,statuses/**,resources.yml,passives.yml,bindings.yml"/>

@@ -6,7 +6,7 @@ import dev.tickstage.skill.core.Action;
 import dev.tickstage.skill.core.Skill;
 import dev.tickstage.skill.offline.OfflinePack;
 import org.junit.jupiter.api.Test;
-import studio.fx.player.format.PlaybackParser;
+import dev.tickstage.skill.embedded.fx.format.PlaybackParser;
 
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;

@@ -19,7 +19,7 @@ import org.bukkit.damage.DamageSource;
 import org.bukkit.damage.DamageType;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
-import studio.fx.player.bukkit.EmbeddedFx;
+import dev.tickstage.skill.embedded.fx.bukkit.EmbeddedFx;
 
 import java.util.Optional;
 import java.util.Set;

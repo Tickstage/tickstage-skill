@@ -10,7 +10,7 @@ import dev.tickstage.skill.core.Skill;
 import dev.tickstage.skill.core.combo.Combo;
 import dev.tickstage.skill.core.resource.ResourceDefinition;
 import dev.tickstage.skill.core.status.StatusDefinition;
-import studio.fx.player.format.Playback;
+import dev.tickstage.skill.embedded.fx.format.Playback;
 
 import java.io.IOException;
 import java.nio.file.Files;

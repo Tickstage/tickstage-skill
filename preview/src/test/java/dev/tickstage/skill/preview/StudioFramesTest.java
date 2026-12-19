@@ -2,10 +2,10 @@ package dev.tickstage.skill.preview;
 
 import com.google.gson.JsonObject;
 import org.junit.jupiter.api.Test;
-import studio.fx.player.format.Op;
-import studio.fx.player.format.Playback;
-import studio.fx.player.format.ParticleKind;
-import studio.fx.player.format.Transform;
+import dev.tickstage.skill.embedded.fx.format.Op;
+import dev.tickstage.skill.embedded.fx.format.Playback;
+import dev.tickstage.skill.embedded.fx.format.ParticleKind;
+import dev.tickstage.skill.embedded.fx.format.Transform;
 
 import java.util.List;
 import java.util.Map;

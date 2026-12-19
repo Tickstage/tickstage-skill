@@ -1,7 +1,7 @@
 package dev.tickstage.skill.preview;
 
 import org.junit.jupiter.api.Test;
-import studio.fx.player.format.Transform;
+import dev.tickstage.skill.embedded.fx.format.Transform;
 
 import static org.junit.jupiter.api.Assertions.*;
 

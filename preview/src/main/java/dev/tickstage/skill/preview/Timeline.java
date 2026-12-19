@@ -5,8 +5,8 @@ import dev.tickstage.skill.core.geometry.AreaShape;
 import dev.tickstage.skill.core.projectile.Vec3;
 import dev.tickstage.skill.simulation.SkillSimulation;
 import dev.tickstage.skill.simulation.SkillSimulation.Cue;
-import studio.fx.player.format.Op;
-import studio.fx.player.format.Playback;
+import dev.tickstage.skill.embedded.fx.format.Op;
+import dev.tickstage.skill.embedded.fx.format.Playback;
 
 import java.util.ArrayList;
 import java.util.Comparator;

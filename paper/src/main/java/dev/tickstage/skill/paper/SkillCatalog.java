@@ -8,8 +8,8 @@ import dev.tickstage.skill.core.Skill;
 import dev.tickstage.skill.core.combo.Combo;
 import dev.tickstage.skill.core.passive.Passive;
 import dev.tickstage.skill.core.resource.ResourceDefinition;
-import studio.fx.player.bukkit.PlaybackLibrary;
-import studio.fx.player.format.Playback;
+import dev.tickstage.skill.embedded.fx.bukkit.PlaybackLibrary;
+import dev.tickstage.skill.embedded.fx.format.Playback;
 
 import java.io.IOException;
 import java.nio.file.Files;

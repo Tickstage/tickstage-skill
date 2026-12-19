@@ -43,6 +43,8 @@ cp "$root/examples/advanced.yml" "$tools/"
 cp "$root/examples/advanced.yml" "$tools/sdk/examples/studio-config.yml"
 cp paper/target/TickstageSkill.jar "$out/"
 jar tf "$out/TickstageSkill.jar" >"$stage/contents"
+if grep -q '^studio/fx/player/' "$stage/contents"; then exit 1; fi
+grep -q '^dev/tickstage/skill/embedded/fx/bukkit/EmbeddedFx.class$' "$stage/contents"
 if grep -Eq '^(skills/|statuses/|combos/|fragments/|bindings.yml|passives.yml|resources.yml)' "$stage/contents"; then exit 1; fi
 cp "$root/examples/swords-scenario.json" "$tools/agent/"
 cp "$root/examples/ObjectLoad.java" "$tools/"

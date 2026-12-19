@@ -12,11 +12,11 @@ import org.bukkit.plugin.Plugin;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
-import studio.fx.player.bukkit.EmbeddedFx;
-import studio.fx.player.bukkit.FxTestPlayer;
-import studio.fx.player.format.Playback;
-import studio.fx.player.runtime.Anchor;
-import studio.fx.player.runtime.AnchorPose;
+import dev.tickstage.skill.embedded.fx.bukkit.EmbeddedFx;
+import dev.tickstage.skill.embedded.fx.bukkit.FxTestPlayer;
+import dev.tickstage.skill.embedded.fx.format.Playback;
+import dev.tickstage.skill.embedded.fx.runtime.Anchor;
+import dev.tickstage.skill.embedded.fx.runtime.AnchorPose;
 
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;

@@ -30,8 +30,8 @@ import org.bukkit.event.player.PlayerSwapHandItemsEvent;
 import org.bukkit.plugin.ServicePriority;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
-import studio.fx.player.bukkit.EmbeddedFx;
-import studio.fx.player.bukkit.PlaybackLibrary;
+import dev.tickstage.skill.embedded.fx.bukkit.EmbeddedFx;
+import dev.tickstage.skill.embedded.fx.bukkit.PlaybackLibrary;
 
 import java.io.IOException;
 import java.util.List;
