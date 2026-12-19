@@ -161,10 +161,14 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         if (getConfig().getBoolean("object-displays.enabled", false)) {
             displays = new ObjectDisplays(getServer(), getLogger(),
                     getConfig().getInt("object-displays.limit", 96),
-                    getConfig().getBoolean("object-displays.sounds", true));
+                    getConfig().getBoolean("object-displays.sounds", true),
+                    effects.audience(), getConfig().getInt("object-displays.range", 48));
         }
-        engine = displays == null ? new SkillEngine(combat, accounts, limits)
-                : new SkillEngine(combat, accounts, limits, displays);
+        var damageWatch = bridge.watch();
+        engine = new SkillEngine(combat, accounts, limits, event -> {
+            damageWatch.contact(event);
+            if (displays != null) displays.accept(event);
+        });
         getServer().getPluginManager().registerEvents(new ActorRemovalListener(engine::forget, engine::detach), this);
         casts = new CastMetrics(engine, SAMPLE_WINDOW);
         var labels = new java.util.HashMap<String, String>();
@@ -318,7 +322,10 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
                 sender.sendMessage("Studio 特效 " + playback.size() + "  已预留展示实体 " + playback.reservedDisplays()
                         + "  累计跳过 " + playback.skipped());
                 if (displays != null) sender.sendMessage("运动展示实体 " + displays.size()
-                        + " / " + displays.limit() + "  累计展示异常 " + displays.failures());
+                        + " / " + displays.limit() + "  可见半径 " + displays.range()
+                        + "  本刻距离剔除 " + displays.culled() + "  超额 " + displays.overflow()
+                        + "  累计创建 " + displays.created() + "  回收 " + displays.removed()
+                        + "  异常 " + displays.failures());
                 sender.sendMessage("被动规则 " + catalog.passives().size() + "  累计合并、丢弃或异常 " + passives.dropped());
                 sender.sendMessage(timing("引擎推进", "刻", samples.snapshot()));
                 sender.sendMessage(ExternalActions.timing(actions.timings()));
@@ -631,7 +638,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         feedback.tick();
         bridge.watch().tick();
         playback.tick();
-        if (displays != null) displays.tick(engine.movingObjects(displays.limit()));
+        if (displays != null) displays.tick(engine);
         samples.record(System.nanoTime() - started);
     }
 

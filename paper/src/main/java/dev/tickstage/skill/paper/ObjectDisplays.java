@@ -1,5 +1,6 @@
 package dev.tickstage.skill.paper;
 
+import dev.tickstage.skill.core.SkillEngine;
 import dev.tickstage.skill.core.object.ObjectEngine.Pose;
 import dev.tickstage.skill.core.object.ObjectEvent;
 import dev.tickstage.skill.core.projectile.Vec3;
@@ -7,6 +8,7 @@ import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.Server;
 import org.bukkit.SoundCategory;
+import org.bukkit.World;
 import org.bukkit.entity.Display;
 import org.bukkit.entity.ItemDisplay;
 import org.bukkit.entity.LivingEntity;
@@ -15,6 +17,8 @@ import org.bukkit.util.Transformation;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
+import java.util.ArrayDeque;
+import java.util.LinkedHashMap;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -41,19 +45,25 @@ final class ObjectDisplays implements Consumer<ObjectEvent>, AutoCloseable {
 
     private final Server server;
     private final Logger log;
-    private final int limit;
+    private final int limit, range;
+    private final ParticleViewers audience;
     private final boolean sounds;
     private final Consumer<ItemDisplay> equip;
     private final Map<Long, Visual> active = new HashMap<>();
     private final Map<Long, Cue> pending = new HashMap<>();
     private boolean closed;
-    private long failures;
+    private long failures, created, removed;
+    private int culled, overflow;
 
-    ObjectDisplays(Server server, Logger log, int limit, boolean sounds) {
-        this(server, log, limit, sounds, display -> display.setItemStack(new ItemStack(Material.IRON_SWORD)));
+    ObjectDisplays(Server server, Logger log, int limit, boolean sounds, ParticleViewers audience, int range) {
+        this(server, log, limit, sounds, audience, range,
+                display -> display.setItemStack(new ItemStack(Material.IRON_SWORD)));
     }
 
-    ObjectDisplays(Server server, Logger log, int limit, boolean sounds, Consumer<ItemDisplay> equip) {
+    ObjectDisplays(Server server, Logger log, int limit, boolean sounds, ParticleViewers audience, int range,
+                   Consumer<ItemDisplay> equip) {
+        this.audience = audience;
+        this.range = Math.clamp(range, 1, 128);
         this.server = server;
         this.log = log;
         this.limit = Math.clamp(limit, 0, 512);
@@ -64,6 +74,11 @@ final class ObjectDisplays implements Consumer<ObjectEvent>, AutoCloseable {
     int size() { return active.size(); }
     int limit() { return limit; }
     long failures() { return failures; }
+    long created() { return created; }
+    long removed() { return removed; }
+    int range() { return range; }
+    int culled() { return culled; }
+    int overflow() { return overflow; }
 
     @Override public void accept(ObjectEvent event) {
         if (!sounds || closed || limit == 0) return;
@@ -73,24 +88,76 @@ final class ObjectDisplays implements Consumer<ObjectEvent>, AutoCloseable {
             case STATE_CHANGED -> event.verb() != null && event.state().equals("return") ? Cue.RECALL : null;
             default -> null;
         };
-        if (cue != null && (pending.size() < limit || pending.containsKey(event.objectId())))
+        if (cue != null && (pending.size() < 1024 || pending.containsKey(event.objectId())))
             pending.put(event.objectId(), cue);
     }
 
-    void tick(List<Pose> poses) {
-        if (closed || limit == 0 || poses.isEmpty() && active.isEmpty() && pending.isEmpty()) return;
-        var wanted = new HashSet<Long>();
-        for (var pose : poses) {
-            if (wanted.size() == limit) break;
-            wanted.add(pose.id());
+    void tick(SkillEngine engine) {
+        if (closed || limit == 0) return;
+        try {
+            // The combat engine already limits moving objects. Do not truncate the snapshot to
+            // display slots: the first objects might be in empty worlds or all share one owner.
+            tick(engine.activeObjects() != 0 && audience.any() ? engine.movingObjects(Integer.MAX_VALUE) : List.of());
+        } catch (RuntimeException failure) {
+            failed(failure);
+            tick(List.of());
         }
-        // Release old slots first, even if all previous objects expired on the same tick.
-        for (var id : List.copyOf(active.keySet())) if (!wanted.contains(id)) remove(id);
-        var voices = new HashSet<Voice>();
+    }
+
+    private World ownerWorld(UUID id) {
+        return server.getEntity(id) instanceof LivingEntity owner && owner.isValid() && !owner.isDead()
+                ? owner.getWorld() : null;
+    }
+
+    void tick(List<Pose> poses) {
+        culled = overflow = 0;
+        if (closed || limit == 0) return;
+        if (poses.isEmpty() || !audience.any()) {
+            culled = poses.size();
+            clear();
+            return;
+        }
+        var worlds = new HashMap<UUID, World>();
+        var queues = new LinkedHashMap<UUID, ArrayDeque<Pose>>();
+        int visible = 0;
         for (var pose : poses) {
-            if (closed || !wanted.contains(pose.id())) break;
             try {
-                var location = sync(pose);
+                if (!worlds.containsKey(pose.owner())) worlds.put(pose.owner(), ownerWorld(pose.owner()));
+                var world = worlds.get(pose.owner());
+                if (world == null) continue;
+                var p = pose.position();
+                if (!audience.nearby(world, p, range)) {
+                    culled++;
+                    continue;
+                }
+                if (!world.isChunkLoaded((int) Math.floor(p.x()) >> 4, (int) Math.floor(p.z()) >> 4)) continue;
+                queues.computeIfAbsent(pose.owner(), ignored -> new ArrayDeque<>()).addLast(pose);
+                visible++;
+            } catch (RuntimeException failure) {
+                failed(failure);
+            }
+        }
+        overflow = Math.max(0, visible - limit);
+        var turns = new ArrayDeque<>(queues.values());
+        // Stable for a second, then rotate which caster gets any extra slots. A single large
+        // group cannot crowd everyone else out. Keep each owner's oldest poses to avoid churn.
+        if (overflow > 0) {
+            int shift = Math.floorMod(Math.floorDiv(server.getCurrentTick(), 20), turns.size());
+            for (int i = 0; i < shift; i++) turns.addLast(turns.removeFirst());
+        }
+        var wanted = new LinkedHashMap<Long, Pose>();
+        while (!turns.isEmpty() && wanted.size() < limit) {
+            var queue = turns.removeFirst();
+            var pose = queue.removeFirst();
+            wanted.put(pose.id(), pose);
+            if (!queue.isEmpty()) turns.addLast(queue);
+        }
+        for (var id : List.copyOf(active.keySet())) if (!wanted.containsKey(id)) remove(id);
+        var voices = new HashSet<Voice>();
+        for (var pose : wanted.values()) {
+            if (closed) break;
+            try {
+                var location = sync(pose, worlds.get(pose.owner()));
                 var cue = pending.get(pose.id());
                 if (location != null && cue != null && voices.size() < 16 && voices.add(new Voice(pose.owner(), cue)))
                     location.getWorld().playSound(location, cue.key, SoundCategory.PLAYERS, .4f, cue.pitch);
@@ -101,12 +168,7 @@ final class ObjectDisplays implements Consumer<ObjectEvent>, AutoCloseable {
         pending.clear();
     }
 
-    private Location sync(Pose pose) {
-        if (!(server.getEntity(pose.owner()) instanceof LivingEntity owner) || !owner.isValid() || owner.isDead()) {
-            remove(pose.id());
-            return null;
-        }
-        var world = owner.getWorld();
+    private Location sync(Pose pose, World world) {
         var pos = pose.position();
         var at = new Location(world, pos.x(), pos.y(), pos.z());
         if (!world.isChunkLoaded(at.getBlockX() >> 4, at.getBlockZ() >> 4)) {
@@ -116,15 +178,18 @@ final class ObjectDisplays implements Consumer<ObjectEvent>, AutoCloseable {
         var previous = active.get(pose.id());
         if (previous != null && (!previous.entity.isValid() || previous.entity.getWorld() != world)) {
             remove(pose.id());
+            if (active.containsKey(pose.id())) return null;
             previous = null;
         }
         if (previous == null) {
+            if (active.size() >= limit) return null;
             var entity = world.spawn(at, ItemDisplay.class, this::initialize);
             if (closed || !entity.isValid()) {
                 entity.remove();
                 return null;
             }
             active.put(pose.id(), new Visual(entity, pos));
+            created++;
         } else if (!pos.equals(previous.position)) {
             var entity = previous.entity;
             try {
@@ -167,10 +232,15 @@ final class ObjectDisplays implements Consumer<ObjectEvent>, AutoCloseable {
     }
 
     private void remove(long id) {
-        var visual = active.remove(id);
-        if (visual != null) {
-            try { visual.entity.remove(); }
-            catch (RuntimeException failure) { failed(failure); }
+        var visual = active.get(id);
+        if (visual == null) return;
+        try {
+            visual.entity.remove();
+            active.remove(id);
+            removed++;
+        } catch (RuntimeException failure) {
+            // Retain the slot for cleanup on a subsequent tick instead of orphaning the display.
+            failed(failure);
         }
     }
 
@@ -178,9 +248,13 @@ final class ObjectDisplays implements Consumer<ObjectEvent>, AutoCloseable {
         if (++failures == 1) log.log(Level.WARNING, "运动对象展示异常，技能继续执行", error);
     }
 
+    private void clear() {
+        pending.clear();
+        if (!active.isEmpty()) for (var id : List.copyOf(active.keySet())) remove(id);
+    }
+
     @Override public void close() {
         closed = true;
-        pending.clear();
-        for (var id : List.copyOf(active.keySet())) remove(id);
+        clear();
     }
 }

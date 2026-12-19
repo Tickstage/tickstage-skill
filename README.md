@@ -65,3 +65,9 @@ objectGroup 会为组内技能补命名空间、推断目标和追击范围，�
 Swords 已启用 object-displays。普通服默认关闭，可在 config.yml 设置 enabled、limit、sounds 后重启。每个运动对象使用一把原版铁剑作为可选展示，按位移更新位置和朝向。展示预算和声音不参与命中结算。可用 /tskill performance 检查实体数量与异常。需要自定义 Studio 模型、动画和音效时，参见 sdk/STUDIO.md 的三段组合示例。
 
 Tools 的 replays/Swords.html 为逐刻交互回放。自行生成时运行 `node agent/agent.mjs replay <技能包目录> agent/swords-scenario.json scene.html`。可以拖动时间轴、查看碰撞箱与轨迹。断言失败时仍输出可定位的 HTML 并返回非零退出码。详见 SCENARIOS.md。
+
+## 展示预算与外部接入
+
+object-displays.range 默认 48 格。展示只考虑附近有观众且区块已加载的对象，超额时按施法者轮换。/tskill performance 报告展示数量、距离剔除、超额和回收。/tskill damage watch <施法者> 后用 /tskill damage 查看对象接触次数、伤害提交次数、确认生命损失和未知结果。高频攻击受原版伤害保护、吸收与事件监听影响，离线直接伤害不能替代实服结果。
+
+负载基准见 examples/ObjectLoad.md，第三方服务接入见 examples/integration/README.md。示例外部服务须独立测试，避免覆盖现有账户。

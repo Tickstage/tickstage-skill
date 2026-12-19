@@ -63,6 +63,23 @@ final class ParticleViewers implements Listener {
         return !worlds.isEmpty();
     }
 
+    /** Same audience as the particle renderer, including spectators. A world identity and
+     * X interval narrow the search before the exact sphere test; stop at the first viewer. */
+    boolean nearby(World world, Vec3 position, int range) {
+        if (!any()) return false;
+        var players = worlds.get(world);
+        if (players == null) return false;
+        int first = bound(players, position.x() - range, false);
+        double max = position.x() + range;
+        for (int i = first; i < players.size(); i++) {
+            var eye = players.get(i).position;
+            if (eye.x() > max) break;
+            double dx = eye.x() - position.x(), dy = eye.y() - position.y(), dz = eye.z() - position.z();
+            if (dx * dx + dy * dy + dz * dz <= (double) range * range) return true;
+        }
+        return false;
+    }
+
     /** Conservative X bounds. Each effect still applies its full 3D distance test. */
     List<Viewer> candidates(World world, double min, double max) {
         if (!any()) return List.of();

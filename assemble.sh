@@ -47,6 +47,7 @@ cp "$root/sdk/STUDIO.md" "$tools/sdk/"
 cp paper/src/main/resources/config.yml "$tools/sdk/examples/studio-config.yml"
 cp "$root/examples/swords-scenario.json" "$tools/agent/"
 cp "$root/preview/SCENARIOS.md" "$tools/"
+cp "$root/examples/ObjectLoad.java" "$root/examples/ObjectLoad.md" "$tools/"
 # Node 24 executes the project source directly. Include the checker and standard library for offline typing.
 ts="$tools/sdk/node_modules/typescript"
 mkdir -p "$ts/lib"

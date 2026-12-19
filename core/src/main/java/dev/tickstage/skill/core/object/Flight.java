@@ -53,7 +53,7 @@ final class Flight {
     enum Outcome { MOVED, LOST, HIT, BLOCKED, ARRIVED, STUCK }
     UUID victim;
 
-    Outcome advance(CombatWorld world, UUID owner, Vec3 center, String state, long age, long now) {
+    Outcome advance(CombatWorld world, FlightQueries queries, UUID owner, Vec3 center, String state, long age, long now) {
         var space = world.projectileWorld();
         long phase = now - changed;
         String mode = state.equals("guard") ? "orbit" : state;
@@ -64,10 +64,9 @@ final class Flight {
             if (phase <= launchDelay) mode = "orbit";
             else {
                 phase -= launchDelay;
-                if (target == null || !world.active(target)) return Outcome.LOST;
-                goal = space.position(target).orElse(null);
-                if (goal == null || goal.subtract(center).length() > spec.range()
-                        || !world.canTarget(owner, owner, target, spec.range())) return Outcome.LOST;
+                if (target == null) return Outcome.LOST;
+                goal = queries.acquire(world, owner, target, spec.range());
+                if (goal == null || goal.subtract(center).length() > spec.range()) return Outcome.LOST;
             }
         }
         Vec3 from = path.position();

@@ -1,6 +1,7 @@
 package dev.tickstage.skill.paper;
 
 import dev.tickstage.skill.core.DamageRequest;
+import dev.tickstage.skill.core.object.ObjectEvent;
 import dev.tickstage.skill.core.DamageResult;
 import dev.tickstage.skill.core.combat.DamagePipeline;
 
@@ -30,7 +31,12 @@ final class DamageWatch implements DamagePipeline.Observer {
     private final ArrayDeque<Sample> recent = new ArrayDeque<>(LIMIT);
     private UUID caster;
     private int ticks;
-    private long total;
+    private long total, contacts, submissions, applied, unknown;
+    private double confirmedLoss;
+
+    void contact(ObjectEvent event) {
+        if (ticks < WINDOW && event.kind() == ObjectEvent.Kind.HIT && event.owner().equals(caster)) contacts++;
+    }
 
     String start(UUID actor) {
         clear();
@@ -41,6 +47,12 @@ final class DamageWatch implements DamagePipeline.Observer {
     @Override public void completed(DamageRequest original, double submitted, DamageResult result) {
         if (caster == null || ticks >= WINDOW || !caster.equals(original.caster())) return;
         total++;
+        if (submitted > 0) submissions++;
+        if (result.outcome() == DamageResult.Outcome.UNKNOWN) unknown++;
+        if (result.outcome() == DamageResult.Outcome.APPLIED && result.healthLost() > 0) {
+            applied++;
+            confirmedLoss += result.healthLost();
+        }
         if (recent.size() == LIMIT) recent.removeFirst();
         recent.addLast(new Sample(ticks, original, submitted, result));
     }
@@ -53,7 +65,9 @@ final class DamageWatch implements DamagePipeline.Observer {
         if (caster == null) return List.of("用 /tskill damage watch <玩家名或实体UUID> 开始记录技能伤害");
         var lines = new ArrayList<String>();
         lines.add("施法者 " + caster + (ticks < WINDOW ? "  记录中" : "  记录结束") + "  显示最近 "
-                + recent.size() + " / " + total + " 次结算");
+                + recent.size() + " / " + total + " 次结算" + String.format(Locale.ROOT,
+                "  对象碰撞 %d  伤害提交 %d  确认扣血 %d 次共 %.3f  未知 %d",
+                contacts, submissions, applied, confirmedLoss, unknown));
         for (var sample : recent) lines.add(sample.line());
         return lines;
     }
@@ -61,7 +75,8 @@ final class DamageWatch implements DamagePipeline.Observer {
     void clear() {
         caster = null;
         ticks = 0;
-        total = 0;
+        total = contacts = submissions = applied = unknown = 0;
+        confirmedLoss = 0;
         recent.clear();
     }
 }

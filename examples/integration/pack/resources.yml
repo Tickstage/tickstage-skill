@@ -1,0 +1,2 @@
+mana: {max: 40, initial: 40, regenPerSecond: 0}
+focus: {max: 5, initial: 5, regenPerSecond: 0}

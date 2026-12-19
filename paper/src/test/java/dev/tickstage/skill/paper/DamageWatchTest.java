@@ -2,6 +2,7 @@ package dev.tickstage.skill.paper;
 
 import dev.tickstage.skill.core.DamageRequest;
 import dev.tickstage.skill.core.DamageResult;
+import dev.tickstage.skill.core.object.ObjectEvent;
 import org.junit.jupiter.api.Test;
 
 import java.util.UUID;
@@ -12,6 +13,19 @@ class DamageWatchTest {
     private final UUID actor = UUID.randomUUID(), target = UUID.randomUUID();
     private final DamageWatch watch = new DamageWatch();
     private final DamageRequest hit = new DamageRequest(actor, target, "arc", 9.5, "magic");
+
+    @Test void countsContactsAndConfirmedLossIndependentlyAcrossTheWholeWindow() {
+        watch.start(actor);
+        for (int i = 0; i < 15; i++) {
+            watch.contact(new ObjectEvent(1, i, actor, "swords", ObjectEvent.Kind.HIT, "return", null));
+            watch.completed(hit, 4, i % 5 == 0 ? new DamageResult(DamageResult.Outcome.APPLIED, 4) : DamageResult.unknown());
+        }
+        watch.contact(new ObjectEvent(1, 99, target, "swords", ObjectEvent.Kind.HIT, "return", null));
+        watch.contact(new ObjectEvent(1, 99, actor, "swords", ObjectEvent.Kind.BLOCKED, "return", null));
+        assertTrue(watch.describe().getFirst().contains("对象碰撞 15  伤害提交 15  确认扣血 3 次共 12.000  未知 12"));
+        watch.start(actor);
+        assertTrue(watch.describe().getFirst().contains("对象碰撞 0  伤害提交 0"));
+    }
 
     @Test void tracesOnlyTheSelectedCasterAndSeparatesExternalHealthLossFromTheSubmittedAmount() {
         watch.completed(hit, 7, DamageResult.unknown());

@@ -254,22 +254,26 @@ public final class ObjectEngine implements AutoCloseable {
     /** Snapshot the work list because damage callbacks can detach an owner or close the engine. */
     public void move(CombatWorld world, Impact impact) {
         if (closed || delivering || moving.isEmpty()) return;
+        var queries = new FlightQueries();
         for (var item : List.copyOf(moving.values())) {
             if (!active.containsKey(item.id)) continue;
             var flight = item.flight;
             try {
                 var center = world.projectileWorld().position(item.owner).orElse(null);
                 if (center == null || !world.active(item.owner)) {
+                    queries.invalidate();
                     dissolve(item.owner, item.id);
                     continue;
                 }
-                var outcome = flight.advance(world, item.owner, center, item.state, now - item.created, now);
+                var outcome = flight.advance(world, queries, item.owner, center, item.state, now - item.created, now);
                 if (!active.containsKey(item.id)) continue;
+                if (outcome != Flight.Outcome.MOVED) queries.invalidate();
                 switch (outcome) {
                     case MOVED -> {
                         // Scan once per second at 20 TPS. Global IDs spread even single-object groups
                         // across ticks; the selected flight starts on the next tick, never twice now.
                         if (item.state.equals("guard") && now % 20 == item.id % 20) {
+                            queries.invalidate();
                             var enemy = world.nearestEnemy(item.owner, item.owner, flight.spec.range(),
                                     java.util.Set.of(item.owner));
                             if (enemy.isPresent() && active.containsKey(item.id) && item.state.equals("guard")) {
@@ -298,6 +302,7 @@ public final class ObjectEngine implements AutoCloseable {
                 if (outcome == Flight.Outcome.HIT && active.containsKey(item.id) && flight.spec.damage() > 0)
                     impact.hit(item.owner, flight.victim, flight.skill, flight.spec.damage(), item.id);
             } catch (RuntimeException error) {
+                queries.invalidate();
                 dissolve(item.owner, item.id);
                 world.projectileWorld().onProjectileError(item.owner, item.id, error);
             }

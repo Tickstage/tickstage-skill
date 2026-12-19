@@ -1,0 +1,8 @@
+id: "bridge:external"
+target: self
+maxLevel: 3
+cast: {duration: 10t, interruptible: false}
+cost: {mana: 8, focus: 1}
+cooldown: 40t
+release:
+  - extension: {id: "bridge:mark", args: {power: "skill.level * 3"}, options: {element: frost}}

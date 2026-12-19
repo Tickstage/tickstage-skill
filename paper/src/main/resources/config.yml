@@ -123,4 +123,7 @@ feedback:
 object-displays:
   enabled: false
   limit: 96
+  # 仅在同世界有玩家（含旁观者）处于对象的三维半径内时展示，范围 1..128 格。
+  # 超限时按施法者轮流分配，优先顺序每 20 刻轮换；不会更改伤害和对象寿命。
+  range: 48
   sounds: true

@@ -1,0 +1,12 @@
+name: TickstageBridgeExample
+main: dev.tickstage.example.BridgePlugin
+version: '1.0.0'
+api-version: '1.21.11'
+depend: [TickstageSkill]
+commands:
+  skillbridge:
+    permission: skillbridge.admin
+    usage: "/skillbridge verify | grant <player> <0..3> | cast <player> | status <player>"
+permissions:
+  skillbridge.admin:
+    default: op
