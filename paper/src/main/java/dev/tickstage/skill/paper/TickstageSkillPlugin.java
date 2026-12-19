@@ -162,7 +162,15 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
             displays = new ObjectDisplays(getServer(), getLogger(),
                     getConfig().getInt("object-displays.limit", 96),
                     getConfig().getBoolean("object-displays.sounds", true),
-                    effects.audience(), getConfig().getInt("object-displays.range", 48));
+                    effects.audience(), getConfig().getInt("object-displays.range", 48), null,
+                    ObjectStyle.load(getConfig().getMapList("object-displays.groups"), getLogger()::warning),
+                    effects, new ObjectDisplays.Attachment() {
+                        public UUID start(String key, UUID owner, UUID anchor) {
+                            return playback.startFollowing(catalog.effects().get(key), owner, anchor);
+                        }
+                        public boolean active(UUID id) { return playback.active(id); }
+                        public void stop(UUID id) { playback.stop(id); }
+                    }, !getConfig().getString("resource-pack.sha1", "").isBlank());
         }
         var damageWatch = bridge.watch();
         getServer().getPluginManager().registerEvents(damageWatch, this);
@@ -326,6 +334,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
                         + " / " + displays.limit() + "  可见半径 " + displays.range()
                         + "  本刻距离剔除 " + displays.culled() + "  超额 " + displays.overflow()
                         + "  累计创建 " + displays.created() + "  回收 " + displays.removed()
+                        + "  关联 FXP " + displays.attached() + "  降级 " + displays.degraded()
                         + "  异常 " + displays.failures());
                 sender.sendMessage("被动规则 " + catalog.passives().size() + "  累计合并、丢弃或异常 " + passives.dropped());
                 sender.sendMessage(timing("引擎推进", "刻", samples.snapshot()));
@@ -638,8 +647,8 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         syncControls();
         feedback.tick();
         bridge.watch().tick();
-        playback.tick();
         if (displays != null) displays.tick(engine);
+        playback.tick();
         samples.record(System.nanoTime() - started);
     }
 

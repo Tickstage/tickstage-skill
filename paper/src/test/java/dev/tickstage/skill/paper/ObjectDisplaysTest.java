@@ -16,6 +16,7 @@ import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.logging.Logger;
@@ -29,6 +30,8 @@ class ObjectDisplaysTest {
     private final UUID actor = UUID.randomUUID();
     private boolean loaded = true, valid = true, spawnFails, teleport = true, ownerPresent = true;
     private int spawns, moves, removals, equipped, sounds;
+    private final List<String> tags = new ArrayList<>();
+    private final UUID entityId = UUID.randomUUID();
     private int scans, reads, ownerLookups, tick, chunkQueries;
     private boolean viewerPresent = true, removalFails;
     private final UUID second = UUID.randomUUID();
@@ -41,7 +44,9 @@ class ObjectDisplaysTest {
         case "setTeleportDuration", "setInterpolationDuration" -> { assertEquals(1, args[0]); yield null; }
         case "setInterpolationDelay", "setItemDisplayTransform", "setBillboard" -> null;
         case "setTransformation" -> { transforms.add((Transformation) args[0]); yield null; }
-        case "addScoreboardTag" -> { assertEquals(ObjectDisplays.TAG, args[0]); yield true; }
+        case "addScoreboardTag" -> { tags.add((String) args[0]); yield true; }
+        case "getUniqueId" -> entityId;
+        case "getLocation" -> new Location(this.world, 0, 2, 3);
         case "teleport" -> { moves++; yield teleport; }
         case "remove" -> {
             if (removalFails) throw new IllegalStateException("remove failed");
@@ -104,7 +109,7 @@ class ObjectDisplaysTest {
         d.tick(List.of(pose(1, 2)));
         d.tick(List.of(pose(1, 2)));
         assertEquals(1, moves);
-        assertEquals(2, transforms.size());
+        assertEquals(1, transforms.size());
         d.tick(List.of(pose(2, 0)));
         assertEquals(2, spawns);
         assertEquals(1, removals);
@@ -159,6 +164,9 @@ class ObjectDisplaysTest {
         d.tick(poses);
         assertEquals(1, sounds);
         d.accept(new ObjectEvent(2, 1, actor, "swords", ObjectEvent.Kind.HIT, "return", null));
+        d.tick(poses);
+        assertEquals(1, sounds, "contact alone does not imply damage");
+        d.accept(new ObjectEvent(2, 1, actor, "swords", ObjectEvent.Kind.DAMAGED, "return", null));
         d.accept(new ObjectEvent(2, 2, actor, "swords", ObjectEvent.Kind.STATE_CHANGED, "return", "recall"));
         d.tick(poses);
         assertEquals(3, sounds);
@@ -251,6 +259,109 @@ class ObjectDisplaysTest {
         d.tick(List.of(pose(2, 1)));
         assertEquals(1, d.removed());
         assertEquals(2, d.created());
+    }
+
+    @Test void groupTransformsAndEffectsFollowTheirOwnLifetimes() {
+        var styles = ObjectStyle.load(List.of(
+                Map.of("group", "blue:sword", "item", "IRON_SWORD", "fxp", "blue:trail", "scale", 1.5,
+                        "offset", List.of(0, 0, 2), "destroy", Map.of("sound", "minecraft:entity.item.break")),
+                Map.of("group", "blue:gem", "item", "AMETHYST_SHARD", "scale", .6, "facing", "fixed",
+                        "rotation", List.of(90, 0, 0))), message -> fail(message));
+        var instance = UUID.randomUUID();
+        var starts = new ArrayList<String>();
+        var stops = new ArrayList<UUID>();
+        var d = new ObjectDisplays(server, Logger.getAnonymousLogger(), 4, true, audience, 48,
+                display -> equipped++, styles, null, new ObjectDisplays.Attachment() {
+                    public UUID start(String key, UUID owner, UUID anchor) {
+                        assertEquals(actor, owner);
+                        assertEquals(entityId, anchor);
+                        starts.add(key);
+                        return instance;
+                    }
+                    public boolean active(UUID id) { return instance.equals(id) && stops.isEmpty(); }
+                    public void stop(UUID id) { stops.add(id); }
+                }, false);
+        Vec3 point = new Vec3(0, 2, 3), direction = new Vec3(1, 0, 0);
+        var sword = new Pose(1, actor, point, "blue:sword", direction);
+        var gem = new Pose(2, actor, point, "blue:gem", direction);
+        d.tick(List.of(sword, gem));
+        d.tick(List.of(sword, gem));
+        assertEquals(List.of("blue:trail"), starts);
+        assertEquals(1, d.attached());
+        assertTrue(tags.contains("tickstage_group_blue:gem"));
+        assertTrue(tags.contains("tickstage_group_blue:sword"));
+        assertEquals(1.5f, transforms.getFirst().getScale().x);
+        assertEquals(.6f, transforms.getLast().getScale().x);
+        assertEquals(2, transforms.getFirst().getTranslation().x, 1e-5);
+        assertEquals(0, transforms.getFirst().getTranslation().z, 1e-5);
+        d.accept(new ObjectEvent(4, 1, actor, "blue:sword", ObjectEvent.Kind.EXPIRED, "orbit", null));
+        d.tick(List.of(gem));
+        assertEquals(1, sounds);
+        assertEquals(List.of(instance), stops);
+        assertEquals(0, d.attached());
+        d.close();
+        assertEquals(1, stops.size());
+    }
+
+    @Test void missingPlaybackKeepsItemAndIsNotRetriedEveryTick() {
+        var styles = ObjectStyle.load(List.of(Map.of("group", "blue", "fxp", "missing")), message -> fail(message));
+        var d = new ObjectDisplays(server, Logger.getAnonymousLogger(), 4, false, audience, 48,
+                display -> equipped++, styles, null, new ObjectDisplays.Attachment() {
+                    public UUID start(String key, UUID owner, UUID anchor) { return null; }
+                    public boolean active(UUID id) { return fail(); }
+                    public void stop(UUID id) { fail(); }
+                }, false);
+        var pose = new Pose(1, actor, new Vec3(0, 2, 3), "blue", new Vec3(0, 1, 0));
+        d.tick(List.of(pose));
+        d.tick(List.of(pose));
+        assertEquals(1, d.degraded());
+        assertEquals(1, d.size());
+        d.close();
+    }
+
+    @Test void audienceLossStopsFollowingPlaybackAndNeverPlaysDestroyOnCulling() {
+        var styles = ObjectStyle.load(List.of(Map.of("group", "blue", "fxp", "blue:trail",
+                "destroy", Map.of("sound", "minecraft:entity.item.break"))), message -> fail(message));
+        var starts = new ArrayList<UUID>();
+        var stops = new ArrayList<UUID>();
+        var d = new ObjectDisplays(server, Logger.getAnonymousLogger(), 4, true, audience, 48,
+                display -> equipped++, styles, null, new ObjectDisplays.Attachment() {
+                    public UUID start(String key, UUID owner, UUID anchor) {
+                        starts.add(UUID.randomUUID());
+                        return starts.getLast();
+                    }
+                    public boolean active(UUID id) { return !stops.contains(id); }
+                    public void stop(UUID id) { stops.add(id); }
+                }, false);
+        var pose = new Pose(1, actor, new Vec3(0, 2, 3), "blue", new Vec3(0, 1, 0));
+        d.tick(List.of(pose));
+        assertEquals(1, d.attached());
+        viewerPresent = false;
+        tick++;
+        d.tick(List.of(pose));
+        assertEquals(0, d.attached());
+        assertEquals(0, sounds);
+        assertEquals(1, stops.size());
+        viewerPresent = true;
+        tick++;
+        d.tick(List.of(pose));
+        assertEquals(1, d.attached());
+        loaded = false;
+        d.tick(List.of(pose));
+        assertEquals(0, d.size());
+        assertEquals(2, starts.size());
+        assertEquals(starts, stops);
+        assertEquals(0, sounds);
+    }
+
+    @Test void malformedVisualsCannotDisableOtherGroups() {
+        var warnings = new ArrayList<String>();
+        var styles = ObjectStyle.load(List.of(Map.of("group", "a", "offset", List.of(1, 2)),
+                Map.of("group", "b", "scale", -1), Map.of("group", "c", "facing", "velocity"),
+                Map.of("group", "c", "scale", 2)), warnings::add);
+        assertEquals(3, warnings.size());
+        assertEquals(1, styles.size());
+        assertEquals(ObjectStyle.Facing.VELOCITY, styles.get("c").facing());
     }
 
     @Test void bladeFollowsHorizontalAndVerticalWorldDisplacements() {

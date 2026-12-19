@@ -3,17 +3,47 @@ package dev.tickstage.skill.core.object;
 import dev.tickstage.skill.core.Skill;
 
 import java.util.Map;
+import java.util.List;
+import dev.tickstage.skill.core.Action;
 import java.util.Set;
 import dev.tickstage.skill.core.object.movement.MotionSpec;
 
 /** Immutable program retained by each instance even when its originating skill is reloaded. */
-public record ObjectSpec(String group, int lifetimeTicks, String initial, Map<String, String> verbs, MotionSpec motion) {
+public record ObjectSpec(String group, int lifetimeTicks, String initial, Map<String, String> verbs, MotionSpec motion,
+                         List<Action> onDamage) {
+    public ObjectSpec(String group, int lifetimeTicks, String initial, Map<String, String> verbs, MotionSpec motion) {
+        this(group, lifetimeTicks, initial, verbs, motion, List.of());
+    }
+
+    private static int budget(List<Action> actions, int depth) {
+        int total = 0;
+        for (var action : actions) {
+            total++;
+            if (action instanceof Action.Branch b) {
+                if (depth >= 4) throw new IllegalArgumentException("onDamage exceeds 4 branches in depth");
+                total += budget(b.thenActions(), depth+1) + budget(b.elseActions(), depth+1);
+            } else if (!(action instanceof Action.Fx fx && fx.at() != Action.Fx.Anchor.POINT
+                    || action instanceof Action.Status || action instanceof Action.RemoveStatus
+                    || action instanceof Action.Resource || action instanceof Action.Heal
+                    || action instanceof Action.Extension))
+                throw new IllegalArgumentException("Unsupported object onDamage action");
+            if (total > 16) throw new IllegalArgumentException("onDamage exceeds 16 nodes");
+        }
+        return total;
+    }
+
     public ObjectSpec(String group, int lifetimeTicks, String initial, Map<String, String> verbs) {
         this(group, lifetimeTicks, initial, verbs, null);
     }
 
     public ObjectSpec {
         Skill.checkId(group);
+        onDamage = List.copyOf(onDamage);
+        if (!onDamage.isEmpty()) {
+            if (motion == null || motion.damage() <= 0 || onDamage.size() > 8)
+                throw new IllegalArgumentException("onDamage requires damaging motion and 1..8 actions");
+            budget(onDamage, 0);
+        }
         if (lifetimeTicks < 1 || lifetimeTicks > 72000)
             throw new IllegalArgumentException("Object lifetime must be in 1..72000 ticks");
         Skill.checkId(initial);

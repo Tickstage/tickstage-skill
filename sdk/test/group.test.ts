@@ -75,7 +75,7 @@ test("catalog data round trips as JSON and every example is valid SDK input", ()
   const entry = mechanismCatalog.actions.spawn;
   const sample = (entry.example as { spawn: ObjectSpawn }).spawn;
   for (const [path, field] of Object.entries(entry.fields)) {
-    if (!path.startsWith("motion.")) continue;
+    if (!path.startsWith("motion.") || field.type !== "number" && field.type !== "integer" || path.includes("[")) continue;
     const key = path.slice(7);
     const check = (value: number) => spawn({ ...sample, motion: { ...sample.motion!, [key]: value } });
     assert.doesNotThrow(() => check(field.min!));

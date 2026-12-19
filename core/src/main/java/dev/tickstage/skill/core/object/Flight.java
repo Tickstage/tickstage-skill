@@ -5,7 +5,6 @@ import dev.tickstage.skill.core.object.movement.FlightPath;
 import dev.tickstage.skill.core.object.movement.MotionSpec;
 import dev.tickstage.skill.core.projectile.Vec3;
 import dev.tickstage.skill.core.projectile.ProjectileWorld;
-import dev.tickstage.skill.core.projectile.Aim;
 import java.util.Set;
 import java.util.UUID;
 
@@ -17,6 +16,8 @@ final class Flight {
     private final int delay;
     // True until an explicit non-guard command takes control, including during the return leg.
     boolean guarding;
+    private Vec3 forward = new Vec3(0, 0, 1);
+    Vec3 forward() { return forward; }
     UUID target;
     long changed;
     int obstructed;
@@ -38,7 +39,9 @@ final class Flight {
         return from.add(step.multiply(Math.max(0, fraction - 1e-5 / length)));
     }
 
-    void place(ProjectileWorld space, UUID owner, Vec3 center) {
+    void place(ProjectileWorld space, UUID owner, Vec3 center, Vec3 forward) {
+        this.forward = forward;
+        if (!spec.path().isEmpty()) path.place(center, forward);
         Vec3 slot = path.position();
         double fraction = space.terrainFraction(owner, center, slot, spec.collision());
         if (fraction <= 1) path.commit(clip(center, slot, fraction));
@@ -53,7 +56,9 @@ final class Flight {
     enum Outcome { MOVED, LOST, HIT, BLOCKED, ARRIVED, STUCK }
     UUID victim;
 
-    Outcome advance(CombatWorld world, FlightQueries queries, UUID owner, Vec3 center, String state, long age, long now) {
+    Outcome advance(CombatWorld world, FlightQueries queries, UUID owner, Vec3 center, String state, long age, long now,
+                    Vec3 forward) {
+        this.forward = forward;
         var space = world.projectileWorld();
         long phase = now - changed;
         String mode = state.equals("guard") ? "orbit" : state;
@@ -70,9 +75,7 @@ final class Flight {
             }
         }
         Vec3 from = path.position();
-        Vec3 to = mode.equals("formation")
-                ? path.next(mode, center, goal, age, phase, space.aim(owner).map(Aim::direction).orElse(new Vec3(0, 0, 1)))
-                : path.next(mode, center, goal, age, phase);
+        Vec3 to = path.next(mode, center, goal, age, phase, forward);
         Outcome result = Outcome.MOVED;
         if (mode.equals("seek")) {
             var hit = space.trace(owner, from, to, spec.collision(), Set.of()).orElse(null);
@@ -97,7 +100,7 @@ final class Flight {
                 if (mode.equals("return")) {
                     // A blocked slot still counts as home on the owner's side of the wall.
                     // Do not mistake a wall between a returning object and its owner for arrival.
-                    if (to.subtract(center).length() <= Math.hypot(spec.radius(), spec.height()) + 1e-5
+                    if (to.subtract(center).length() <= path.homeRadius(age) + 1e-5
                             && !space.obstructed(owner, center, to, spec.collision())) {
                         result = Outcome.ARRIVED;
                     } else if (++obstructed >= 20) return Outcome.STUCK;
@@ -109,7 +112,7 @@ final class Flight {
             try { space.trail(owner, from, to); }
             catch (RuntimeException ignored) { /* Optional presentation cannot cancel a hit. */ }
         }
-        if (mode.equals("return") && path.arrived(center, age)) return Outcome.ARRIVED;
+        if (mode.equals("return") && path.arrived(center, age, forward)) return Outcome.ARRIVED;
         return result;
     }
 }

@@ -33,6 +33,7 @@ public final class ObjectEngine implements AutoCloseable {
         final Variables frame;
         String state;
         Flight flight;
+        int level;
 
         Instance(long id, UUID owner, ObjectSpec spec, long now, Variables frame, long castId) {
             this.castId = castId;
@@ -61,7 +62,8 @@ public final class ObjectEngine implements AutoCloseable {
 
     @FunctionalInterface
     public interface Impact {
-        void hit(UUID owner, UUID target, String skill, double amount, long objectId);
+        boolean hit(UUID owner, UUID target, String skill, double amount, long objectId,
+                    ObjectSpec program, Variables variables, int level);
     }
 
     private final Map<Long, Instance> moving = new LinkedHashMap<>();
@@ -91,14 +93,18 @@ public final class ObjectEngine implements AutoCloseable {
     public int size() { return active.size(); }
 
     /** Detached, creation-ordered positions for presentation. Never exposes an object's mutable frame. */
-    public record Pose(long id, UUID owner, Vec3 position) {}
+    public record Pose(long id, UUID owner, Vec3 position, String group, Vec3 forward) {
+        public Pose(long id, UUID owner, Vec3 position) {
+            this(id, owner, position, "", new Vec3(0, 0, 1));
+        }
+    }
 
     public List<Pose> poses(int limit) {
         if (limit < 0) throw new IllegalArgumentException("Negative pose limit");
         if (limit == 0 || moving.isEmpty()) return List.of();
         var poses = new ArrayList<Pose>(Math.min(limit, moving.size()));
         for (var item : moving.values()) {
-            poses.add(new Pose(item.id, item.owner, item.flight.path.position()));
+            poses.add(new Pose(item.id, item.owner, item.flight.path.position(), item.spec.group(), item.flight.forward()));
             if (poses.size() == limit) break;
         }
         return List.copyOf(poses);
@@ -165,6 +171,12 @@ public final class ObjectEngine implements AutoCloseable {
 
     public boolean spawn(UUID owner, ObjectSpec spec, int count, Variables variables,
                          String skill, Vec3 center, ProjectileWorld space, long castId) {
+        return spawn(owner, spec, count, variables, skill, center, space, castId, 1);
+    }
+
+    public boolean spawn(UUID owner, ObjectSpec spec, int count, Variables variables,
+                         String skill, Vec3 center, ProjectileWorld space, long castId, int level) {
+        if (level < 1 || level > 1000) throw new IllegalArgumentException("Invalid object level");
         if (castId < 0) throw new IllegalArgumentException("Negative cast ID");
         if (!canSpawn(owner, count, spec)) return false;
         if (spec.motion() != null && (center == null || skill == null)) return false;
@@ -174,15 +186,17 @@ public final class ObjectEngine implements AutoCloseable {
         Flight[] paths = null;
         if (spec.motion() != null) {
             paths = new Flight[count];
+            Vec3 forward = space == null ? new Vec3(0, 0, 1) : facing(space, owner);
             for (int i = 0; i < count; i++) {
                 paths[i] = new Flight(skill, spec.motion(), i, count, center, now, "guard".equals(spec.initial()));
-                if (space != null) paths[i].place(space, owner, center);
+                if (space != null) paths[i].place(space, owner, center, forward);
             }
             if (!canSpawn(owner, count, spec)) return false;
         }
         var owned = byOwner.computeIfAbsent(owner, ignored -> new LinkedHashSet<>());
         for (int i = 0; i < count; i++) {
             var item = new Instance(++lastId, owner, spec, now, variables.forObject(), castId);
+            item.level = level;
             if (paths != null) {
                 item.flight = paths[i];
                 moving.put(item.id, item);
@@ -259,10 +273,15 @@ public final class ObjectEngine implements AutoCloseable {
         deliver();
     }
 
+    private static Vec3 facing(ProjectileWorld space, UUID owner) {
+        return space.aim(owner).map(a -> a.direction()).orElse(new Vec3(0, 0, 1));
+    }
+
     /** Snapshot the work list because damage callbacks can detach an owner or close the engine. */
     public void move(CombatWorld world, Impact impact) {
         if (closed || delivering || moving.isEmpty()) return;
         var queries = new FlightQueries();
+        var headings = new HashMap<UUID, Vec3>();
         for (var item : List.copyOf(moving.values())) {
             if (!active.containsKey(item.id)) continue;
             var flight = item.flight;
@@ -273,7 +292,8 @@ public final class ObjectEngine implements AutoCloseable {
                     dissolve(item.owner, item.id);
                     continue;
                 }
-                var outcome = flight.advance(world, queries, item.owner, center, item.state, now - item.created, now);
+                var outcome = flight.advance(world, queries, item.owner, center, item.state, now - item.created, now,
+                        headings.computeIfAbsent(item.owner, owner -> facing(world.projectileWorld(), owner)));
                 if (!active.containsKey(item.id)) continue;
                 if (outcome != Flight.Outcome.MOVED) queries.invalidate();
                 switch (outcome) {
@@ -307,8 +327,12 @@ public final class ObjectEngine implements AutoCloseable {
                 flight.enter(now, null);
                 notifyLater(item, Kind.STATE_CHANGED, null);
                 deliver();
-                if (outcome == Flight.Outcome.HIT && active.containsKey(item.id) && flight.spec.damage() > 0)
-                    impact.hit(item.owner, flight.victim, flight.skill, flight.spec.damage(), item.id);
+                if (outcome == Flight.Outcome.HIT && active.containsKey(item.id) && flight.spec.damage() > 0
+                        && impact.hit(item.owner, flight.victim, flight.skill, flight.spec.damage(), item.id,
+                                item.spec, item.frame, item.level) && active.containsKey(item.id)) {
+                    notifyLater(item, Kind.DAMAGED, null);
+                    deliver();
+                }
             } catch (RuntimeException error) {
                 queries.invalidate();
                 dissolve(item.owner, item.id);

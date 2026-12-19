@@ -9,5 +9,5 @@ public record ObjectEvent(long tick, long objectId, UUID owner, String group, Ki
         this(tick, objectId, owner, group, kind, state, verb, 0);
     }
 
-    public enum Kind { SPAWNED, STATE_CHANGED, HIT, BLOCKED, ARRIVED, EXPIRED, DISSOLVED }
+    public enum Kind { SPAWNED, STATE_CHANGED, HIT, DAMAGED, BLOCKED, ARRIVED, EXPIRED, DISSOLVED }
 }

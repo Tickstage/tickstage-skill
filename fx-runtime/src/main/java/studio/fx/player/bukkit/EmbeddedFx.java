@@ -76,6 +76,13 @@ public final class EmbeddedFx implements AutoCloseable {
         return start(playback, anchor, hold, null);
     }
 
+    /** Follow a moving display even when a file defaults to a fixed anchor.
+     * Charge the original owner, not the transient entity, for per-caster budgets and cleanup. */
+    public UUID startFollowing(Playback playback, UUID owner, UUID display) {
+        if (display == null) return skip();
+        return start(playback, owner, true, () -> anchors.apply(display));
+    }
+
     /** Play at a fixed point, retaining the owner's lifetime, detach key and budgets. */
     public UUID startAt(Playback playback, UUID owner, UUID world, double x, double y, double z,
                         float yaw, boolean hold) {

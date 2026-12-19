@@ -928,3 +928,26 @@ test("every mechanism discovery example compiles with its dependencies in Java",
   assert.equal(check.status, 0, check.stderr);
   assert.match(check.stdout, /OK pack 25 /);
 });
+
+test("animated object path and first-damage callback compile together in Java", async t => {
+  const { objectGroup } = await import("../src/index.ts");
+  const root = mkdtempSync(join(tmpdir(), "object-callback-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const group = objectGroup({
+    id: "test:probe", verbs: { fire: "seek" },
+    motion: { path: [
+      { tick: 0, local: [0, 1, 0] },
+      { tick: 10, local: [0, 2, 1], c1: [1, 2, 0], c2: [0, 2, 2], easing: "easeInOut" },
+    ] },
+    onDamage: [when(compare("skill.level", ">", 0), [heal(2)], [fx("lightning_arc")])],
+  });
+  const yaml = join(root, "probe.yml");
+  writeFileSync(yaml, serialize(group.summon({ id: "summon" })));
+  const valid = spawnSync("java", ["-jar", jar, yaml], { encoding: "utf8" });
+  assert.equal(valid.status, 0, valid.stderr);
+  const invalid = JSON.parse(readFileSync(yaml, "utf8"));
+  invalid.release[0].spawn.onDamage[0].else = [{ damage: 1 }];
+  writeFileSync(yaml, JSON.stringify(invalid));
+  const rejected = spawnSync("java", ["-jar", jar, yaml], { encoding: "utf8" });
+  assert.equal(rejected.status, 1, rejected.stderr);
+});

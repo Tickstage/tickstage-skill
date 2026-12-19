@@ -2,6 +2,8 @@ package dev.tickstage.skill.compiler;
 
 import dev.tickstage.skill.core.Action;
 import dev.tickstage.skill.core.object.ObjectSpec;
+import dev.tickstage.skill.core.object.movement.PathFrame;
+import dev.tickstage.skill.core.projectile.Vec3;
 import dev.tickstage.skill.core.variable.Variables;
 import dev.tickstage.skill.core.Charge;
 import dev.tickstage.skill.core.Condition;
@@ -160,7 +162,7 @@ public final class SkillCompiler {
     }
 
     private enum Scope {
-        RELEASE, TIMELINE, REPEAT, IMMEDIATE;
+        RELEASE, TIMELINE, REPEAT, IMMEDIATE, OBJECT_DAMAGE;
 
         void validateAction(YamlValue key) {
             if (!allows(key.string())) throw key.error("unknown field");
@@ -172,6 +174,10 @@ public final class SkillCompiler {
         }
 
         boolean allows(String key) {
+            if (this == OBJECT_DAMAGE) return switch (key) {
+                case "if", "then", "else", "fx", "status", "removeStatus", "resource", "heal", "extension" -> true;
+                default -> false;
+            };
             return switch (key) {
                 case "use", "call", "if", "then", "else", "damage", "heal", "fx", "status", "removeStatus",
                         "resource", "extension", "knockback", "pull" -> true;
@@ -312,8 +318,8 @@ public final class SkillCompiler {
                     }
                     checkStatuses(condition, compiled.statuses());
                     actions.add(new Action.Branch(compiled,
-                            actions(branch.require("then"), Scope.IMMEDIATE),
-                            branch.get("else") == null ? List.of() : actions(branch.get("else"), Scope.IMMEDIATE)));
+                            actions(branch.require("then"), scope == Scope.OBJECT_DAMAGE ? scope : Scope.IMMEDIATE),
+                            branch.get("else") == null ? List.of() : actions(branch.get("else"), scope == Scope.OBJECT_DAMAGE ? scope : Scope.IMMEDIATE)));
                     continue;
                 }
                 if (fields.values().size() != 1) throw entry.error("expected exactly one action");
@@ -324,7 +330,12 @@ public final class SkillCompiler {
                     continue;
                 }
                 actions.add(switch (action.getKey()) {
-                    case "spawn" -> spawn(body);
+                    case "spawn" -> {
+                        var fields2 = body.fields("group", "initial", "verbs", "lifetime", "count", "motion", "onDamage");
+                        var follow = fields2.get("onDamage");
+                        var steps = follow == null ? List.<Action>of() : actions(follow, Scope.OBJECT_DAMAGE);
+                        yield spawn(fields2, steps);
+                    }
                     case "command" -> {
                         var command = body.fields("group", "verb");
                         yield new Action.Command(identifier(command.require("group")), identifier(command.require("verb")));
@@ -646,28 +657,48 @@ public final class SkillCompiler {
         }
     }
 
+    private static Vec3 localVector(YamlValue vector) {
+        if (vector == null) return null;
+        var v = vector.sequence(3);
+        if (v.size() != 3) throw vector.error("Expected [right, up, forward]");
+        return new Vec3(offset(v.get(0), 12), offset(v.get(1), 12), offset(v.get(2), 12));
+    }
+
+    private static List<PathFrame> motionPath(YamlValue path) {
+        if (path == null) return List.of();
+        var entries = path.sequence(64);
+        if (entries.size() < 2) throw path.error("Expected 2..64 path frames");
+        var frames = new ArrayList<PathFrame>();
+        for (var entry : entries) {
+            var f = entry.fields("tick", "local", "easing", "c1", "c2");
+            frames.add(new PathFrame(f.require("tick").integer(0, 72000), localVector(f.require("local")),
+                    f.get("easing") == null ? "linear" : f.get("easing").string(),
+                    localVector(f.get("c1")), localVector(f.get("c2"))));
+        }
+        return List.copyOf(frames);
+    }
+
     private static dev.tickstage.skill.core.object.movement.MotionSpec objectMotion(YamlValue value) {
         if (value == null) return null;
-        var f = value.fields("radius", "height", "spin", "speed", "range", "collision", "damage", "stagger");
+        var f = value.fields("radius", "height", "spin", "speed", "range", "collision", "damage", "stagger", "path");
         try {
             return new dev.tickstage.skill.core.object.movement.MotionSpec(
                     bounded(f.require("radius"), 12, false), offset(f.require("height"), 8),
                     offset(f.require("spin"), 90), bounded(f.require("speed"), 4, false),
                     bounded(f.require("range"), 48, false), bounded(f.require("collision"), 1, true),
-                    bounded(f.require("damage"), 10000, true), f.require("stagger").integer(0, 20));
+                    bounded(f.require("damage"), 10000, true), f.require("stagger").integer(0, 20), motionPath(f.get("path")));
         } catch (IllegalArgumentException invalid) {
             throw value.error(invalid.getMessage());
         }
     }
 
-    private static Action.Spawn spawn(YamlValue body) {
-        var fields = body.fields("group", "initial", "verbs", "lifetime", "count", "motion");
+    private static Action.Spawn spawn(YamlValue.Fields fields, List<Action> onDamage) {
         var verbs = new LinkedHashMap<String, String>();
         fields.require("verbs").fields(SkillCompiler::identifier).values()
                 .forEach((key, state) -> verbs.put(key, identifier(state)));
-        if (verbs.size() > 32) throw body.error("At most 32 object verbs");
+        if (verbs.size() > 32) throw fields.require("verbs").error("At most 32 object verbs");
         var spec = new ObjectSpec(identifier(fields.require("group")), ticks(fields.require("lifetime"), 1),
-                identifier(fields.require("initial")), verbs, objectMotion(fields.get("motion")));
+                identifier(fields.require("initial")), verbs, objectMotion(fields.get("motion")), onDamage);
         return new Action.Spawn(spec, fields.require("count").integer(1, 64));
     }
 

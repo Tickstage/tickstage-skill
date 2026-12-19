@@ -93,11 +93,26 @@ public final class SkillEngine implements AutoCloseable {
         flights = space == null ? null : new ProjectileEngine(space, this::projectileContact);
     }
 
-    private void objectImpact(UUID owner, UUID target, String skill, double amount, long id) {
-        if (projectileContact(target) != ProjectileEngine.Contact.HIT) return;
-        effects.objectImpact(owner, target, skill, amount, objects.castOf(id), id,
+    private boolean objectImpact(UUID owner, UUID target, String skill, double amount, long id,
+                                 dev.tickstage.skill.core.object.ObjectSpec spec, Variables frame, int level) {
+        if (projectileContact(target) != ProjectileEngine.Contact.HIT) return false;
+        long castId = objects.castOf(id);
+        boolean applied = effects.objectImpact(owner, target, skill, amount, castId, id,
                 () -> objects.current(id) && dispatch.current(owner, owner, target)
                         && world.active(owner) && world.active(target));
+        if (applied && !spec.onDamage().isEmpty() && objects.current(id)) {
+            var source = new EffectExecutor.Source() {
+                public boolean running() { return objects.current(id); }
+                public boolean permitsHealing() { return true; }
+            };
+            try {
+                effects.batch(owner, owner, target, skill, source, new Power(level, 1, frame, castId),
+                        null, null).run(spec.onDamage());
+            } catch (RuntimeException error) {
+                report(owner, skill, error);
+            }
+        }
+        return applied;
     }
 
     private ProjectileEngine.Contact projectileContact(UUID victim) {
@@ -747,7 +762,7 @@ public final class SkillEngine implements AutoCloseable {
                     }
                     case Action.Spawn spawn -> {
                         if (!objects.spawn(caster, spawn.spec(), spawn.count(),
-                                power.variables() == null ? new Variables() : power.variables(), skill.id(), spawnCenter, space, handle.id())) return;
+                                power.variables() == null ? new Variables() : power.variables(), skill.id(), spawnCenter, space, handle.id(), power.level())) return;
                     }
                     case Action.Command cmd -> objects.command(caster, cmd.group(), cmd.verb(), target);
                     case Action.EndZone end -> zones.end(caster, end.key(), end.expire());

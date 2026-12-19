@@ -82,9 +82,10 @@ final class EffectExecutor {
         };
     }
 
-    void objectImpact(UUID owner, UUID target, String skill, double amount, long castId, long objectId, BooleanSupplier current) {
-        if (current.getAsBoolean())
-            damage.apply(new DamageRequest(owner, target, skill, amount, "physical", castId, objectId), current);
+    boolean objectImpact(UUID owner, UUID target, String skill, double amount, long castId, long objectId, BooleanSupplier current) {
+        if (!current.getAsBoolean()) return false;
+        var result = damage.apply(new DamageRequest(owner, target, skill, amount, "physical", castId, objectId), current);
+        return result.outcome() == DamageResult.Outcome.APPLIED && result.healthLost() > 0;
     }
 
     void statusDamage(StatusInstance status, Action.Damage hit, boolean periodic) {

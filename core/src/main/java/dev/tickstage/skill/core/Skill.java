@@ -235,7 +235,7 @@ public record Skill(String id, String name, double range, Preparation preparatio
                 case Action.Spawn spawn -> {
                     if (spawn.spec().motion() != null && spawn.spec().motion().damage() > 0)
                         dependencies.implicit.addAll(dev.tickstage.skill.core.combat.DamagePipeline.builtinAttributes("physical"));
-                    yield spawn.count();
+                    yield spawn.count() * (1 + steps(spawn.spec().onDamage(), depth + 1, dependencies));
                 }
                 case Action.Write write -> {
                     dependencies.variable(write.key());

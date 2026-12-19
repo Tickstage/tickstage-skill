@@ -1,7 +1,7 @@
 import { compare } from "./condition.ts";
 import { defaultMotion } from "./group.ts";
-import { flightStates, motionBounds } from "./objects.ts";
-import type { Action, ObjectMotion } from "./types.ts";
+import { flightStates, impactKeys, motionBounds, pathEasings } from "./objects.ts";
+import type { Action } from "./types.ts";
 
 export interface Parameter {
   type: string;
@@ -53,11 +53,11 @@ const control = "只在 release 顶层使用，一个技能最多一个 spawn �
 const variable = "只在 release 顶层使用，键为 var.cast.<名称> 或 var.owner.<名称>，每域最多 64 个非零值，绝对值不超过 10 亿。";
 const fragment = { id, args: field("map<formula>") };
 const hit = [{ damage: 4 }];
-const motionDescriptions: Record<keyof ObjectMotion, string> = {
+const motionDescriptions: Record<keyof typeof motionBounds, string> = {
   radius: "环绕半径，格", height: "相对高度，格", spin: "角速度，度/刻", speed: "每刻移动格数",
   range: "索敌与追击距离，格", collision: "碰撞半径，格", damage: "单次物理伤害", stagger: "同组相邻对象发射间隔，刻",
 };
-const moving = Object.fromEntries((Object.keys(motionBounds) as (keyof ObjectMotion)[]).map(key => {
+const moving = Object.fromEntries((Object.keys(motionBounds) as (keyof typeof motionBounds)[]).map(key => {
   const [min, max] = motionBounds[key];
   return ["motion." + key, field(key === "stagger" ? "integer" : "number", true,
     { min, max, description: motionDescriptions[key] })];
@@ -72,9 +72,19 @@ export const mechanismCatalog: { version: 1; actions: Record<PrimaryKey<Action>,
       initial: field("identifier", true, { description: "运动对象只能从 orbit 或 guard 开始。" }),
       verbs: field("map<state>", true, { max: 32, description: "运动状态可选 " + flightStates.join("、") }),
       motion: field("mapping"), ...moving,
+      "motion.path": field("keyframe[]", false, { min: 2, max: 64, description: "环绕、警戒和归队槽位的局部轨迹，首尾相同循环，否则保持末帧。" }),
+      "motion.path[].tick": field("integer", true, { min: 0, max: 72000, description: "首帧为 0，随后严格递增。" }),
+      "motion.path[].local": field("vec3", true, { min: -12, max: 12, description: "沿施法者右、上、前方向的格数，多对象按槽位旋转。" }),
+      "motion.path[].easing": field("enum", false, { values: pathEasings }),
+      "motion.path[].c1": field("vec3", false, { min: -12, max: 12, description: "到达该帧的三次贝塞尔曲线第一个绝对局部控制点。" }),
+      "motion.path[].c2": field("vec3", false, { min: -12, max: 12, description: "与 c1 同时指定的第二个绝对局部控制点。" }),
+      onDamage: field("immediate[]", false, { min: 1, max: 8,
+        description: "每个对象首次确认扣血后触发一次。允许 " + impactKeys.join("、") + "。" }),
     }, { spawn: { group: "demo:orbs", count: 4, lifetime: "8s", initial: "orbit",
       verbs: { attack: "seek", recall: "return", arm: "guard" }, motion: defaultMotion } },
-    control, "提供 motion 时必须填写全部 motion 子字段；省略时仅切换逻辑状态。"),
+    control, "提供 motion 时除 path 外均为必填参数，省略 motion 时仅切换逻辑状态。",
+    "path 首帧只能为 linear 且没有控制点，其余帧 c1、c2 同时填写或同时省略。",
+    "onDamage 需要正数 motion.damage，if 最多四层，含两个分支总计不超过 16 条动作，禁止伤害、位移、投射物和片段调用。"),
     command: action("控制同一施法者的对象组", { group: id, verb: id },
       { command: { group: "demo:orbs", verb: "attack" } }, control, "指令须由组定义。seek 需要敌方目标。"),
     set: action("设置运行时变量", writes, { set: { key: "var.cast.power", value: "skill.level * 2" } }, variable),

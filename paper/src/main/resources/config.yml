@@ -127,3 +127,26 @@ object-displays:
   # 超限时按施法者轮流分配，优先顺序每 20 刻轮换；不会更改伤害和对象寿命。
   range: 48
   sounds: true
+  # offset 是对象前向坐标系下的 [右, 上, 前]，rotation 为 [yaw, pitch, roll] 角度。
+  # facing: forward 使用引擎朝向，velocity 按实际位移，fixed 固定世界 +Z。
+  # item-model: "example:blade" 需先配置 resource-pack.sha1 并向客户端分发资源包。
+  # fxp: "example:trail" 引用 effects/ 内的特效，受原施法者的 FXP 预算限制。
+  # 每个阶段可选 sound、volume、pitch、particle（无额外数据的粒子）；sound: "" 静音。
+  groups:
+    - group: "blades:swords"
+      item: IRON_SWORD
+      scale: 1.05
+      facing: forward
+      offset: [0, 0, 0]
+      spawn: {particle: "minecraft:end_rod"}
+      damaged: {particle: "minecraft:crit", sound: "minecraft:entity.player.attack.sweep"}
+      recall: {particle: "minecraft:reverse_portal"}
+      destroy: {particle: "minecraft:poof"}
+    - group: "blades:sentinels"
+      item: AMETHYST_SHARD
+      scale: 0.85
+      facing: velocity
+      rotation: [0, 0, 20]
+      spawn: {sound: "minecraft:block.amethyst_block.chime", particle: "minecraft:enchant"}
+      damaged: {particle: "minecraft:electric_spark"}
+      destroy: {particle: "minecraft:end_rod"}

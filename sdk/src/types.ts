@@ -108,8 +108,23 @@ export type RepeatEffect = Immediate | { projectile: Projectile };
 export type TimelineEffect = RepeatEffect | { area: Area } | { dash: Motion };
 export type Cue = { at: string; effects: readonly TimelineEffect[] };
 export type Chain = { maxTargets: number; radius: number; interval: Duration; effects: readonly Immediate[] };
+/** Local offsets in blocks: right, up, forward. */
+export type ObjectOffset = readonly [number, number, number];
+
+/** The destination key owns the easing and both absolute cubic control points. */
+export type ObjectKeyframe = {
+  tick: number;
+  local: ObjectOffset;
+  easing?: "linear" | "easeIn" | "easeOut" | "easeInOut";
+} & (
+  | { c1: ObjectOffset; c2: ObjectOffset }
+  | { c1?: never; c2?: never }
+);
+
 /** Distances in blocks, speed in blocks/tick, spin in degrees/tick, stagger in ticks. */
 export interface ObjectMotion {
+  /** 2..64 frames from tick zero. Equal first and last positions loop, otherwise hold. */
+  path?: readonly ObjectKeyframe[];
   radius: number;
   height: number;
   spin: number;
@@ -121,6 +136,8 @@ export interface ObjectMotion {
 }
 
 export interface ObjectSpawn {
+  /** Once per object on its first confirmed health loss. Only non-damaging callbacks are allowed. */
+  onDamage?: readonly Immediate[];
   motion?: ObjectMotion;
   group: string;
   lifetime: Duration;

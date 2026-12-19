@@ -7,14 +7,27 @@ import java.util.Objects;
 public final class FlightPath {
     private static final Vec3 FORWARD = new Vec3(0, 0, 1);
     private final MotionSpec spec;
-    private final int slot, count;
+    private final int slot, count, returnWindow;
+    private final double sinSlot, cosSlot;
     private Vec3 position, velocity = new Vec3(0, 0, 0);
 
     public FlightPath(MotionSpec spec, int slot, int count, Vec3 center) {
         this.spec = Objects.requireNonNull(spec);
         this.slot = slot;
         this.count = count;
-        position = anchor(center, 0);
+        if (slot < 0 || slot >= count) throw new IllegalArgumentException("Invalid slot");
+        double angle = spec.path().isEmpty() ? 0 : 2 * Math.PI * slot / count;
+        sinSlot = angle == 0 ? 0 : StrictMath.sin(angle);
+        cosSlot = angle == 0 ? 1 : StrictMath.cos(angle);
+        double diameter = spec.path().isEmpty() ? 2 * spec.radius() : PathFrame.diameter(spec.path());
+        returnWindow = (int) Math.ceil(diameter / spec.speed()) + 1;
+        position = anchor(center, 0, FORWARD);
+    }
+
+    /** Resolve the spawn heading before the host clips the initial segment against terrain. */
+    public void place(Vec3 center, Vec3 forward) {
+        position = anchor(center, 0, forward);
+        velocity = new Vec3(0, 0, 0);
     }
 
     public Vec3 position() { return position; }
@@ -26,13 +39,13 @@ public final class FlightPath {
     public Vec3 next(String state, Vec3 center, Vec3 target, long age, long stateAge, Vec3 forward) {
         if (age < 0 || stateAge < 1) throw new IllegalArgumentException("Invalid flight age");
         return switch (state) {
-            case "orbit" -> ObjectMotion.recall(position, anchor(center, age), spec.speed());
+            case "orbit" -> ObjectMotion.recall(position, anchor(center, age, forward), spec.speed());
             case "formation" -> ObjectMotion.recall(position,
                     ObjectMotion.formation(center, forward, slot, count,
                             2 * spec.radius() / Math.max(1, count - 1), spec.height()), spec.speed());
             case "seek" -> ObjectMotion.seek(position, velocity, target, spec.speed(),
                     stateAge == 1 || target.subtract(position).length() <= 2 * spec.speed() ? 180 : 45);
-            case "return" -> intercept(center, age, stateAge);
+            case "return" -> intercept(center, age, stateAge, forward);
             default -> throw new IllegalArgumentException("Unknown flight state " + state);
         };
     }
@@ -43,21 +56,38 @@ public final class FlightPath {
     }
 
     public boolean arrived(Vec3 center, long age) {
-        return position.equals(anchor(center, age));
+        return arrived(center, age, FORWARD);
     }
 
-    private Vec3 anchor(Vec3 center, long age) {
-        return ObjectMotion.orbit(center, slot, count, age, spec.radius(), spec.height(), spec.spin());
+    public boolean arrived(Vec3 center, long age, Vec3 forward) {
+        return position.equals(anchor(center, age, forward));
     }
 
-    private Vec3 intercept(Vec3 center, long age, long stateAge) {
-        Vec3 current = anchor(center, age);
+    public double homeRadius(long age) {
+        return spec.path().isEmpty() ? Math.hypot(spec.radius(), spec.height()) : PathFrame.sample(spec.path(), age).length();
+    }
+
+    private Vec3 anchor(Vec3 center, long age, Vec3 forward) {
+        if (spec.path().isEmpty())
+            return ObjectMotion.orbit(center, slot, count, age, spec.radius(), spec.height(), spec.spin());
+        var offset = PathFrame.sample(spec.path(), age);
+        double horizontal = Math.hypot(forward.x(), forward.z());
+        double fx = horizontal == 0 ? 0 : forward.x() / horizontal;
+        double fz = horizontal == 0 ? 1 : forward.z() / horizontal;
+        // Replicate the same local path at equally spaced headings around the owner.
+        double x = fx * cosSlot - fz * sinSlot;
+        double z = fz * cosSlot + fx * sinSlot;
+        return new Vec3(center.x() + x * offset.z() - z * offset.x(), center.y() + offset.y(),
+                center.z() + z * offset.z() + x * offset.x());
+    }
+
+    private Vec3 intercept(Vec3 center, long age, long stateAge, Vec3 forward) {
+        Vec3 current = anchor(center, age, forward);
         if (current.subtract(position).length() <= spec.speed()) return current;
         // A fast orbit may outrun direct pursuit. Aim at one fixed future phase per window.
-        // After approaching the ring, a whole window covers its diameter even at minimum speed.
-        int window = (int) Math.ceil(2 * spec.radius() / spec.speed()) + 1;
-        int left = window - (int) ((stateAge - 1) % window);
-        Vec3 future = anchor(center, age + left - 1);
+        // A whole window covers the full curve diameter even at minimum speed.
+        int left = returnWindow - (int) ((stateAge - 1) % returnWindow);
+        Vec3 future = anchor(center, age + left - 1, forward);
         double distance = future.subtract(position).length();
         return ObjectMotion.recall(position, future, Math.min(spec.speed(), distance / left));
     }

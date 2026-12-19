@@ -154,6 +154,28 @@ final class PaperEffects {
         line(source.getWorld(), point(start), destination, eye, true);
     }
 
+    /** A single data-free contact particle per nearby viewer, under the regular particle budget. */
+    boolean objectParticle(Location at, String key, int range) {
+        if (!budget.enabled() || !audience.any()) return false;
+        var name = org.bukkit.NamespacedKey.fromString(key);
+        var particle = name == null ? null : org.bukkit.Registry.PARTICLE_TYPE.get(name);
+        if (particle == null || particle.getDataType() != Void.class) return false;
+        var recipients = new ArrayList<Player>();
+        var center = point(at);
+        var tick = server.getCurrentTick();
+        for (var candidate : audience.candidates(at.getWorld(), at.getX() - range, at.getX() + range)) {
+            var delta = candidate.position().subtract(center);
+            if (delta.dot(delta) <= (double) range * range
+                    && budget.reserve(tick, candidate.player().getUniqueId(), 0, 1) != 0)
+                recipients.add(candidate.player());
+        }
+        if (recipients.isEmpty()) return false;
+        at.getWorld().spawnParticle(particle, recipients, null, at.getX(), at.getY(), at.getZ(),
+                1, 0, 0, 0, 0, null, true);
+        sent += recipients.size();
+        return true;
+    }
+
     void trail(UUID owner, Vec3 from, Vec3 to) {
         if (!budget.enabled() || !audience.any()) return;
         var entity = server.getEntity(owner);

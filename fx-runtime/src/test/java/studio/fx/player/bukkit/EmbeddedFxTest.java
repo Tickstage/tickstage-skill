@@ -198,6 +198,20 @@ class EmbeddedFxTest {
         assertEquals(2, fx.skipped());
     }
 
+    @Test void displayFollowsEvenFixedAssetsAndSharesItsOwnersBudgetAndLifetime() {
+        var id = fx.startFollowing(fixed, first, second);
+        assertNotNull(id);
+        assertTrue(fx.active(id));
+        assertNull(fx.startFollowing(fixed, first, UUID.randomUUID()));
+        source.pose = new AnchorPose("world", 8, 3, 1, 90);
+        step();
+        assertEquals(1, backend.moves);
+        fx.detach(first);
+        assertFalse(fx.active(id));
+        assertLive(0);
+        assertEquals(1, backend.removals);
+    }
+
     @Test void fixedPlaybackKeepsTheOriginalPoseButStopsWhenTheOwnerDisappearsDuringHold() {
         var origin = source.pose;
         var id = fx.start(fixed, first, true);
