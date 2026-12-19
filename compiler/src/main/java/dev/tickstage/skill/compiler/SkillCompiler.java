@@ -4,6 +4,7 @@ import dev.tickstage.skill.core.Action;
 import dev.tickstage.skill.core.object.ObjectSpec;
 import dev.tickstage.skill.core.object.movement.PathFrame;
 import dev.tickstage.skill.core.object.movement.FormationSpec;
+import dev.tickstage.skill.core.object.movement.FormationStage;
 import dev.tickstage.skill.core.projectile.Vec3;
 import dev.tickstage.skill.core.variable.Variables;
 import dev.tickstage.skill.core.Charge;
@@ -332,7 +333,7 @@ public final class SkillCompiler {
                 }
                 actions.add(switch (action.getKey()) {
                     case "spawn" -> {
-                        var fields2 = body.fields("group", "initial", "verbs", "lifetime", "count", "motion", "onDamage");
+                        var fields2 = body.fields("group", "initial", "verbs", "lifetime", "count", "motion", "onDamage", "maxTargets", "retarget");
                         var follow = fields2.get("onDamage");
                         var steps = follow == null ? List.<Action>of() : actions(follow, Scope.OBJECT_DAMAGE);
                         yield spawn(fields2, steps);
@@ -679,6 +680,17 @@ public final class SkillCompiler {
         return List.copyOf(frames);
     }
 
+    private static List<FormationStage> stages(YamlValue value) {
+        if (value == null) return List.of();
+        var stages = new ArrayList<FormationStage>();
+        for (var entry : value.sequence(8)) {
+            var step = entry.fields("tick", "formation");
+            stages.add(new FormationStage(step.require("tick").integer(1, 72000), formation(step.require("formation"))));
+        }
+        if (stages.isEmpty()) throw value.error("Expected 1..8 formation stages");
+        return List.copyOf(stages);
+    }
+
     private static FormationSpec formation(YamlValue value) {
         if (value == null) return null;
         var f = value.fields("columns", "spacing", "rowHeight", "height", "forward", "arc", "duration");
@@ -691,7 +703,7 @@ public final class SkillCompiler {
     private static dev.tickstage.skill.core.object.movement.MotionSpec objectMotion(YamlValue value) {
         if (value == null) return null;
         var f = value.fields("radius", "height", "spin", "speed", "range", "collision", "damage", "stagger", "path",
-                "formation", "aimTicks", "acceleration", "turn", "tip");
+                "formation", "aimTicks", "acceleration", "turn", "tip", "stages");
         try {
             return new dev.tickstage.skill.core.object.movement.MotionSpec(
                     bounded(f.require("radius"), 12, false), offset(f.require("height"), 8),
@@ -701,7 +713,7 @@ public final class SkillCompiler {
                     formation(f.get("formation")), f.get("aimTicks") == null ? 0 : f.get("aimTicks").integer(0, 40),
                     f.get("acceleration") == null ? 0 : bounded(f.get("acceleration"), 4, true),
                     f.get("turn") == null ? 30 : bounded(f.get("turn"), 180, false),
-                    f.get("tip") == null ? 0 : bounded(f.get("tip"), 2, true));
+                    f.get("tip") == null ? 0 : bounded(f.get("tip"), 2, true), stages(f.get("stages")));
         } catch (IllegalArgumentException invalid) {
             throw value.error(invalid.getMessage());
         }
@@ -713,7 +725,9 @@ public final class SkillCompiler {
                 .forEach((key, state) -> verbs.put(key, identifier(state)));
         if (verbs.size() > 32) throw fields.require("verbs").error("At most 32 object verbs");
         var spec = new ObjectSpec(identifier(fields.require("group")), ticks(fields.require("lifetime"), 1),
-                identifier(fields.require("initial")), verbs, objectMotion(fields.get("motion")), onDamage);
+                identifier(fields.require("initial")), verbs, objectMotion(fields.get("motion")), onDamage,
+                fields.get("maxTargets") == null ? 1 : fields.get("maxTargets").integer(1, 8),
+                fields.get("retarget") != null && fields.get("retarget").bool());
         return new Action.Spawn(spec, fields.require("count").integer(1, 64));
     }
 

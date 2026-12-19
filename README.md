@@ -99,3 +99,23 @@ spawn.onDamage 仅在实际扣血得到确认后执行，每次有效命中执�
 最多保留最近受理或更新的 512 次施法，每次保留末尾 64 条，total 包含已截掉的条目。truncated 表示历史不完整。受理或最后一次结算后满 1200 刻、或因容量被淘汰时 expired 为真，后续命中不会重新建立该窗口。读取不续期。其他引擎的句柄返回 null。
 
 分组展示可另外配置 contact（接触实体）、blocked（追击碰墙）、arrived（回到阵位），默认静默。contact 和 damaged 可以先后触发，只有后者代表确认扣血。碰墙信号使用扫掠交点，飞行物保留安全位置。离线场景用 minSpacing 与 aim.maxAngle 验证阵位和朝向，语法见 preview/SCENARIOS.md。
+
+## 控制器事件、多目标与编队切换
+
+外部插件可在主线程调用 `api.subscribeCasts(owner, listener)` 订阅指定施法者，或用 `api.subscribeCasts(listener)` 观察所有施法者。受理后依次报告 PREPARING、付款后的 RELEASED 和时间轴终态。前摇失败、打断或主动取消会直接报告相应终态。未受理的调用看返回值。瞬发事件可能全部早于 castTracked 返回，应用事件里的 handle 关联记录。回调只读取快照，施法和清理安排在后续刻。结束观察时调用返回值的 close()。时间轴结束后仍可通过 status(handle) 查询派生对象。
+
+运动对象在 spawn 下可以设置 maxTargets（1 至 8，默认 1）和 retarget（默认 false）。手动追击以指定目标为首，再按距离选取合法敌人，按对象创建次序轮转分配。警戒按槽位分配。retarget 允许每个对象在单次追击中因原目标失效补锁一次，不重置发射计时。分配只决定追踪方向，实际命中仍取路径上首先碰到的实体或地形。
+
+motion.stages 可选，须先定义 motion.formation。每个阶段包含 tick 和完整的 formation，最多 8 个阶段。tick 相对进入列阵时刻，范围 1 至 72000，不得早于上一段的开始刻加 duration。切换从实际位置开始，受速度、地形和对象寿命约束。例子使用已有的运动对象，仅列出需要合并到 spawn 的字段。
+
+```yaml
+maxTargets: 3
+retarget: true
+motion:
+  formation: {columns: 6, spacing: 1.28, rowHeight: 1.25, height: 1.15, forward: 1, arc: 1, duration: 13}
+  stages:
+    - tick: 19
+      formation: {columns: 12, spacing: 0.88, rowHeight: 1, height: 2.1, forward: 2, arc: 1.5, duration: 14}
+    - tick: 42
+      formation: {columns: 6, spacing: 1.55, rowHeight: 1.25, height: 1.15, forward: 1.5, arc: -0.6, duration: 14}
+```

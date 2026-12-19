@@ -10,7 +10,12 @@ import dev.tickstage.skill.core.object.movement.MotionSpec;
 
 /** Immutable program retained by each instance even when its originating skill is reloaded. */
 public record ObjectSpec(String group, int lifetimeTicks, String initial, Map<String, String> verbs, MotionSpec motion,
-                         List<Action> onDamage) {
+                         List<Action> onDamage, int maxTargets, boolean retarget) {
+    public ObjectSpec(String group, int lifetimeTicks, String initial, Map<String, String> verbs, MotionSpec motion,
+                      List<Action> onDamage) {
+        this(group, lifetimeTicks, initial, verbs, motion, onDamage, 1, false);
+    }
+
     public ObjectSpec(String group, int lifetimeTicks, String initial, Map<String, String> verbs, MotionSpec motion) {
         this(group, lifetimeTicks, initial, verbs, motion, List.of());
     }
@@ -38,6 +43,9 @@ public record ObjectSpec(String group, int lifetimeTicks, String initial, Map<St
 
     public ObjectSpec {
         Skill.checkId(group);
+        if (maxTargets < 1 || maxTargets > 8) throw new IllegalArgumentException("Expected maxTargets in [1,8]");
+        if (motion == null && (maxTargets != 1 || retarget))
+            throw new IllegalArgumentException("maxTargets and retarget require motion");
         onDamage = List.copyOf(onDamage);
         if (!onDamage.isEmpty()) {
             if (motion == null || motion.damage() <= 0 || onDamage.size() > 8)

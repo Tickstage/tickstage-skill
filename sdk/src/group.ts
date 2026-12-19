@@ -11,6 +11,8 @@ export interface ObjectGroupSpec<V extends Verbs> {
   initial?: "orbit" | "guard";
   verbs: V;
   motion?: Partial<ObjectMotion>;
+  maxTargets?: number;
+  retarget?: boolean;
   onDamage?: ObjectSpawn["onDamage"];
 }
 
@@ -28,7 +30,7 @@ export const defaultMotion: Readonly<ObjectMotion> = Object.freeze({
 
 /** Build ordinary skills with a common namespace, one control operation and inferred targeting. */
 export function objectGroup<const V extends Verbs>(spec: ObjectGroupSpec<V>) {
-  mapping(spec, ["id", "count", "lifetime", "initial", "verbs", "motion", "onDamage"]);
+  mapping(spec, ["id", "count", "lifetime", "initial", "verbs", "motion", "onDamage", "maxTargets", "retarget"]);
   mapping(spec.verbs);
   if (spec.motion !== undefined) mapping(spec.motion);
   identifier(spec.id);
@@ -40,6 +42,8 @@ export function objectGroup<const V extends Verbs>(spec: ObjectGroupSpec<V>) {
   const motion = Object.freeze({ ...defaultMotion, ...structuredClone(spec.motion) });
   const summon = Object.freeze(spawn(Object.freeze({
     group, count: spec.count ?? 1, lifetime, initial: spec.initial ?? "orbit", verbs, motion,
+    ...(spec.maxTargets === undefined ? {} : { maxTargets: spec.maxTargets }),
+    ...(spec.retarget === undefined ? {} : { retarget: spec.retarget }),
     ...(spec.onDamage === undefined ? {} : { onDamage: structuredClone(spec.onDamage) }),
   })));
 

@@ -106,3 +106,20 @@ test("catalog data round trips as JSON and every example is valid SDK input", ()
     assert.throws(() => check(field.max! + 1));
   }
 });
+
+test("staged formations and lock policies survive export and reject invalid transitions", () => {
+  const layout = { ...formation, columns: 4, duration: 10 };
+  const setup = { id: "qa:objects" as const, verbs: { aim: "seek" as const }, maxTargets: 3, retarget: true,
+    motion: { formation, stages: [{ tick: 13, formation: layout }, { tick: 23, formation }] } };
+  const skill = objectGroup(setup).summon({ id: "deploy" });
+  const data = JSON.parse(serialize(skill)).release[0].spawn;
+  assert.equal(data.maxTargets, 3);
+  assert.equal(data.retarget, true);
+  assert.deepEqual(data.motion.stages, setup.motion.stages);
+  for (const maxTargets of [0, 9, 1.5]) assert.throws(() => objectGroup({ ...setup, maxTargets }));
+  assert.throws(() => objectGroup({ ...setup, retarget: 1 as unknown as boolean }));
+  for (const stages of [[], [{ tick: 12, formation }], [{ tick: 13, formation: layout }, { tick: 22, formation }],
+      Array.from({ length: 9 }, (_, i) => ({ tick: i * 20 + 20, formation }))])
+    assert.throws(() => objectGroup({ ...setup, motion: { formation, stages } }));
+  assert.throws(() => objectGroup({ ...setup, motion: { stages: setup.motion.stages } }));
+});

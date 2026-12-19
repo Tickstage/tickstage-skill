@@ -30,6 +30,8 @@ final class BossProbe implements Listener, AutoCloseable {
     private final TickstageSkillApi api;
     private final Runnable finished;
     private final List<Mob> spawned = new ArrayList<>();
+    private final List<CastStatus> events = new ArrayList<>();
+    private TickstageSkillApi.Subscription subscription;
     private Chunk ticket;
     private Cow boss, neighbor;
     private Slime target;
@@ -86,6 +88,7 @@ final class BossProbe implements Listener, AutoCloseable {
             boss = spawn(at, Cow.class);
             neighbor = spawn(at.clone().add(0, 0, 4), Cow.class);
             UUID owner = boss.getUniqueId();
+            subscription = api.subscribeCasts(owner, events::add);
             int authorizedPhase = phase;
             var cast = api.castTracked(owner, null, BridgeAccounts.EXTERNAL, 2,
                     () -> !closed && phase == authorizedPhase && boss.isValid());
@@ -127,11 +130,19 @@ final class BossProbe implements Listener, AutoCloseable {
         check(api.cooldownRemaining(owner, BridgeAccounts.EXTERNAL) == 0 && api.balance(owner, "mana") == 40
                 && accounts.snapshot(owner).marks() == 0, "Revocation spent resources");
         plugin.getLogger().info("BOSS_PHASE_REVOKED " + failed.result());
+        phases(windup, Phase.PREPARING, Phase.FAILED);
+        check(events.getLast().result() == CastResult.NOT_AUTHORIZED, "Missing failure reason");
         var first = field(boss);
+        phases(first, Phase.PREPARING, Phase.RELEASED, Phase.ENDED);
+        var ended = events.getLast();
+        check(ended.objects() == 2 && ended.zones() == 1, "Timeline ended without derived counts");
         var second = field(boss);
+        int beforeNeighbor = events.size();
         var other = field(neighbor);
+        check(events.size() == beforeNeighbor, "Subscription observed another owner");
         check(first != second && api.clearCast(first), "First field not cleared");
         checkGone(first);
+        check(ended.objects() == 2 && ended.zones() == 1, "Prior snapshot changed after cleanup");
         checkField(second);
         checkField(other);
         check(api.clearOwned(owner) == 3, "Expected reset of two objects and one zone");
@@ -148,11 +159,16 @@ final class BossProbe implements Listener, AutoCloseable {
         // the first synchronous commit that occurs before castTracked returns.
         double initial = target.getHealth();
         var firstHit = strike(owner);
+        phases(firstHit, Phase.PREPARING, Phase.RELEASED, Phase.ENDED);
+        int beforeClose = events.size();
+        subscription.close();
         var receipt = single(firstHit);
         double loss = initial - target.getHealth();
         check(loss > 0 && receipt.result().outcome() == DamageResult.Outcome.APPLIED
                 && receipt.result().healthLost() == loss, "Missing confirmed loss " + receipt);
         var repeated = strike(owner);
+        check(events.size() == beforeClose, "Listener invoked after unsubscribe");
+        plugin.getLogger().info("BOSS_LIFECYCLE PASS revocation instant owner-filter derived-counts unsubscribe");
         var protectedHit = single(repeated);
         check(protectedHit.result().outcome() == DamageResult.Outcome.UNKNOWN && protectedHit.possibleFrames()
                 && target.getHealth() == initial - loss, "Expected protected target " + protectedHit);
@@ -183,6 +199,11 @@ final class BossProbe implements Listener, AutoCloseable {
             close();
             plugin.getLogger().info("BOSS_VERIFY PASS phase reset isolation damage-cancel death");
         });
+    }
+
+    private void phases(CastHandle handle, Phase... expected) {
+        var actual = events.stream().filter(e -> e.handle() == handle).map(CastStatus::phase).toList();
+        check(actual.equals(List.of(expected)), "Unexpected event order " + actual);
     }
 
     private CastHandle strike(UUID owner) {
@@ -221,6 +242,7 @@ final class BossProbe implements Listener, AutoCloseable {
     @Override public void close() {
         if (closed) return;
         closed = true;
+        if (subscription != null) subscription.close();
         HandlerList.unregisterAll(this);
         try {
             for (var mob : spawned) {

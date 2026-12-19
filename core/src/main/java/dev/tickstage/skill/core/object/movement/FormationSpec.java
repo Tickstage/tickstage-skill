@@ -1,6 +1,7 @@
 package dev.tickstage.skill.core.object.movement;
 
 import dev.tickstage.skill.core.projectile.Vec3;
+import java.util.Arrays;
 
 /** Owner-relative rows. A positive arc pulls the outer columns back from the center. */
 public record FormationSpec(int columns, double spacing, double rowHeight, double height,
@@ -24,6 +25,34 @@ public record FormationSpec(int columns, double spacing, double rowHeight, doubl
         return Math.floorMod(slot - start, count);
     }
 
+    // The ring fans out in alternating directions. Keep left-to-right order when
+    // changing row widths so the reversed row does not fold through its midpoint.
+    int reassign(int index, int count, FormationSpec next) {
+        if (columns == next.columns) return index;
+        double side = side(index, count);
+        int rank = 0;
+        var order = new long[count];
+        for (int i = 0; i < count; i++) {
+            double other = side(i, count);
+            if (other < side || (other == side && i < index)) rank++;
+            // Side offsets are exact quarter slots; use the original index to break ties.
+            order[i] = ((long) (next.side(i, count) * 4) << 32) | i;
+        }
+        Arrays.sort(order);
+        return (int) order[rank];
+    }
+
+    private double side(int index, int count) {
+        int row = index / columns;
+        int width = Math.min(columns, count - row * columns);
+        double column = index % columns - (width - 1) * .5;
+        if ((row & 1) != 0) column = -column;
+        // Stagger complete adjacent rows by half a slot. A partial row remains centered.
+        double stagger = count > columns && width == columns && width > 1
+                ? ((row & 1) == 0 ? -.25 : .25) : 0;
+        return column + stagger;
+    }
+
     Vec3 destination(Vec3 center, Vec3 heading, int index, int count) {
         int row = index / columns;
         int width = Math.min(columns, count - row * columns);
@@ -31,10 +60,7 @@ public record FormationSpec(int columns, double spacing, double rowHeight, doubl
         if ((row & 1) != 0) column = -column;
         double edge = width == 1 ? 0 : 2 * column / (width - 1);
         double ahead = forward - arc * edge * edge;
-        // Stagger complete adjacent rows by half a slot. A partial row remains centered.
-        double stagger = count > columns && width == columns && width > 1
-                ? ((row & 1) == 0 ? -.25 : .25) : 0;
-        double side = spacing * (column + stagger);
+        double side = spacing * side(index, count);
         double h = Math.hypot(heading.x(), heading.z());
         double x = h < 1e-8 ? 0 : heading.x() / h;
         double z = h < 1e-8 ? 1 : heading.z() / h;

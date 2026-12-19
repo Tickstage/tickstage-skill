@@ -107,3 +107,7 @@ if (history != null && !history.expired() && !history.truncated()) {
 ```
 
 `skillbridge boss` 在独立测试服创建临时生物，先连续两次施法校验实际损失与疑似受伤保护，再让事件监听器取消第三次伤害，检查每条结果的目标与施法编号。只对这个临时目标重置一次保护计时，以便第三次触发事件。
+
+### 施法生命周期
+
+`skillbridge boss` 用 `api.subscribeCasts(owner, events::add)` 观察临时生物。通过 BOSS_LIFECYCLE 时已核对前摇撤权及原因、瞬发阶段顺序、其他生物隔离、时间轴结束时的存活对象和区域数，以及退订后不再接收事件。示例只在短期探针中保存事件列表，长时间运行的插件应按需消费并在停用时退订。

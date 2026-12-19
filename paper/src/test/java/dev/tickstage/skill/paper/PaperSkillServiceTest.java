@@ -2,6 +2,7 @@ package dev.tickstage.skill.paper;
 
 import dev.tickstage.skill.core.Action;
 import dev.tickstage.skill.core.CastResult;
+import dev.tickstage.skill.core.CastStatus;
 import dev.tickstage.skill.core.CastStatus.Phase;
 import dev.tickstage.skill.core.CombatWorld;
 import dev.tickstage.skill.core.Charge;
@@ -19,6 +20,7 @@ import dev.tickstage.skill.paper.api.TickstageSkillApi;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -342,6 +344,106 @@ class PaperSkillServiceTest {
         var replacement = new PaperSkillService(engine, () -> catalog, () -> primary);
         assertEquals(ACCEPTED, replacement.cast(caster, target, "flash"));
         assertEquals(CLOSED, api.cast(caster, target, "flash"));
+    }
+
+    @Test void instantTimelineHasEveryPhaseAndDoesNotWaitForDerivedObjects() {
+        catalog.put("field", new dev.tickstage.skill.compiler.SkillCompiler().compile("field", """
+                id: field
+                target: self
+                release:
+                  - spawn: {group: blades, count: 2, lifetime: 2t, initial: hover, verbs: {}}
+                """));
+        var all = new ArrayList<CastStatus>();
+        var mine = new ArrayList<CastStatus>();
+        api.subscribeCasts(all::add);
+        var token = api.subscribeCasts(caster, mine::add);
+        assertEquals(NOT_AUTHORIZED, api.cast(caster, null, "field", 1, () -> false));
+        assertTrue(all.isEmpty());
+        var handle = api.castTracked(caster, null, "field", 1).handle();
+        assertEquals(List.of(Phase.PREPARING, Phase.RELEASED, Phase.ENDED),
+                mine.stream().map(CastStatus::phase).toList());
+        assertTrue(mine.stream().allMatch(s -> s.handle() == handle));
+        assertEquals(-1, mine.getFirst().releasedAt());
+        assertEquals(-1, mine.get(1).endedAt());
+        assertEquals(0, mine.get(1).objects());
+        assertEquals(0, mine.getLast().endedAt());
+        assertEquals(2, mine.getLast().objects());
+        assertEquals(ACCEPTED, api.cast(target, "field"));
+        engine.tick();
+        engine.tick();
+        assertEquals(6, all.size());
+        assertEquals(3, mine.size());
+        assertEquals(0, api.status(handle).objects());
+        assertEquals(2, mine.getLast().objects());
+        token.close();
+        token.close();
+        assertEquals(CastResult.ACCEPTED, engine.cast(caster, null, catalog.get("field")));
+        assertEquals(3, mine.size());
+        assertEquals(9, all.size());
+    }
+
+    @Test void lifecycleCallbacksIsolateFailuresAndCannotReenterOrMutateCasts() {
+        catalog.put("bolt", new Skill("bolt", "Bolt", 8, 1, true, 0,
+                List.of(new Action.Damage(Formula.compile("1"), "physical")), Map.of()));
+        var seen = new ArrayList<Phase>();
+        var once = new TickstageSkillApi.Subscription[1];
+        once[0] = api.subscribeCasts(e -> {
+            once[0].close();
+            throw new IllegalStateException("Listener unavailable");
+        });
+        api.subscribeCasts(e -> {
+            seen.add(e.phase());
+            assertFalse(api.interrupt(caster));
+            assertFalse(api.cancel(caster));
+            assertEquals(0, api.clearOwned(caster));
+            assertFalse(api.clearCast(e.handle()));
+            assertEquals(BUSY, api.cast(caster, target, "bolt"));
+            assertEquals(BUSY, api.release(caster));
+        });
+        assertEquals(ACCEPTED, api.cast(caster, target, "bolt"));
+        assertTrue(api.interrupt(caster));
+        assertEquals(ACCEPTED, api.cast(caster, target, "bolt"));
+        assertTrue(api.cancel(caster));
+        assertEquals(ACCEPTED, api.cast(caster, target, "bolt"));
+        engine.tick();
+        assertEquals(List.of(Phase.PREPARING, Phase.INTERRUPTED, Phase.PREPARING, Phase.CANCELLED,
+                Phase.PREPARING, Phase.RELEASED, Phase.ENDED), seen);
+        assertEquals(1, submissions);
+    }
+
+    @Test void groundRevocationAndUnsubscriptionAreOrderedAndThreadConfined() {
+        catalog.put("circle", new dev.tickstage.skill.compiler.SkillCompiler().compile("circle", """
+                id: circle
+                target: point
+                cast: {duration: 1t}
+                release: [{fx: {id: lightning_arc, at: point}}]
+                """));
+        var events = new ArrayList<CastStatus>();
+        var other = new ArrayList<CastStatus>();
+        var later = new TickstageSkillApi.Subscription[1];
+        var subscription = api.subscribeCasts(event -> {
+            events.add(event);
+            later[0].close();
+        });
+        later[0] = api.subscribeCasts(other::add);
+        var allowed = new AtomicBoolean(true);
+        var handle = api.castAtTracked(caster, fixed, "circle", 1, allowed::get).handle();
+        allowed.set(false);
+        engine.tick();
+        assertEquals(List.of(Phase.PREPARING, Phase.FAILED), events.stream().map(CastStatus::phase).toList());
+        assertEquals(CastResult.NOT_AUTHORIZED, events.getLast().result());
+        assertSame(handle, events.getLast().handle());
+        assertTrue(other.isEmpty());
+        primary = false;
+        assertThrows(IllegalStateException.class, subscription::close);
+        assertThrows(IllegalStateException.class, () -> api.subscribeCasts(events::add));
+        primary = true;
+        service.close();
+        subscription.close();
+        assertThrows(IllegalStateException.class, () -> api.subscribeCasts(events::add));
+        assertEquals(CastResult.ACCEPTED, engine.castAt(caster, fixed, catalog.get("circle"), 1));
+        engine.tick();
+        assertEquals(2, events.size());
     }
 
     @Test void trackedAdmissionsKeepTheirOwnIdentityAndCountEachAttemptOnce() {

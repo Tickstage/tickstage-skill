@@ -951,3 +951,26 @@ test("animated object path and first-damage callback compile together in Java", 
   const rejected = spawnSync("java", ["-jar", jar, yaml], { encoding: "utf8" });
   assert.equal(rejected.status, 1, rejected.stderr);
 });
+
+test("Java checks staged formation boundaries and multi-target options on SDK output", async t => {
+  const { objectGroup } = await import("../src/index.ts");
+  const formation = { columns: 3, spacing: 1.2, rowHeight: 1, height: 1, forward: 1, arc: 1, duration: 12 };
+  const group = objectGroup({ id: "probe:group", count: 6, verbs: { fire: "seek", line: "formation" },
+    maxTargets: 3, retarget: true, motion: { formation, stages: [{ tick: 12, formation }] } });
+  const skill = JSON.parse(serialize(group.summon({ id: "deploy" })));
+  const dir = mkdtempSync(join(tmpdir(), "skill-formation-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, "deploy.yml");
+  function check(ok: boolean) {
+    writeFileSync(file, JSON.stringify(skill));
+    const run = spawnSync("java", ["-jar", jar, file], { encoding: "utf8" });
+    assert.equal(run.status === 0, ok, run.stdout + run.stderr);
+  }
+  check(true);
+  const spawn = skill.release[0].spawn;
+  spawn.maxTargets = 9;
+  check(false);
+  spawn.maxTargets = 3;
+  spawn.motion.stages[0].tick = 11;
+  check(false);
+});

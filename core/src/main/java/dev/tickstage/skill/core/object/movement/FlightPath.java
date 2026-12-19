@@ -11,7 +11,7 @@ public final class FlightPath {
     private final double sinSlot, cosSlot;
     private long formationStart = Long.MIN_VALUE;
     private Vec3 entryOffset;
-    private int formationSlot;
+    private int formationSlot, stageIndex;
     private Vec3 position, velocity = new Vec3(0, 0, 0);
 
     public FlightPath(MotionSpec spec, int slot, int count, Vec3 center) {
@@ -71,9 +71,24 @@ public final class FlightPath {
         long entered = age - stateAge;
         if (formationStart != entered) {
             formationStart = entered;
+            stageIndex = 0;
             entryOffset = position.subtract(center);
             formationSlot = spec.path().isEmpty()
                     ? layout.assign(slot, count, (entered * spec.spin()) % 360, forward) : slot;
+        }
+        // Tick N can finish one transition and be the origin of the next. Always ease
+        // from the last committed (possibly terrain-clipped) point, never an ideal slot.
+        var stages = spec.stages();
+        while (stageIndex < stages.size() && stateAge > stages.get(stageIndex).tick()) {
+            entryOffset = position.subtract(center);
+            var previous = stageIndex == 0 ? layout : stages.get(stageIndex - 1).formation();
+            formationSlot = previous.reassign(formationSlot, count, stages.get(stageIndex).formation());
+            stageIndex++;
+        }
+        if (stageIndex > 0) {
+            var stage = stages.get(stageIndex - 1);
+            layout = stage.formation();
+            stateAge -= stage.tick();
         }
         var goal = layout.destination(center, forward, formationSlot, count);
         if (stateAge < layout.duration()) {

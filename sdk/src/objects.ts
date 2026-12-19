@@ -44,7 +44,7 @@ function checkNumbers<K extends string>(prefix: string, spec: Partial<Record<K, 
   }
 }
 
-export const motionBounds: Record<keyof Omit<ObjectMotion, "path" | "formation" | ControlKey>, readonly [number, number]> = {
+export const motionBounds: Record<keyof Omit<ObjectMotion, "path" | "formation" | "stages" | ControlKey>, readonly [number, number]> = {
   radius: [0.1, 12], height: [-8, 8], spin: [-90, 90], speed: [0.05, 4],
   range: [1, 48], collision: [0, 1], damage: [0, 10000], stagger: [0, 20],
 };
@@ -54,11 +54,25 @@ export type FlightState = typeof flightStates[number];
 
 function checkMotion(motion: ObjectMotion, initial: string, verbs: [string, string][]) {
   const keys = Object.keys(motionBounds) as (keyof typeof motionBounds)[];
-  mapping(motion, [...keys, ...Object.keys(controls), "formation", "path"]);
+  mapping(motion, [...keys, ...Object.keys(controls), "formation", "path", "stages"]);
   checkNumbers("motion.", motion, controls, false);
   if (Object.hasOwn(motion, "formation")) {
     mapping(motion.formation, Object.keys(formationFields));
     checkNumbers("motion.formation.", motion.formation!, formationFields, true);
+  }
+  if (Object.hasOwn(motion, "stages")) {
+    const stages = motion.stages;
+    if (!motion.formation || !Array.isArray(stages) || stages.length < 1 || stages.length > 8)
+      throw new RangeError("motion.stages requires a formation and 1..8 transitions");
+    let earliest = motion.formation.duration;
+    for (const stage of stages) {
+      mapping(stage, ["tick", "formation"]);
+      if (!Number.isInteger(stage.tick) || stage.tick < earliest || stage.tick > 72000)
+        throw new RangeError("Invalid or overlapping motion.stages tick");
+      mapping(stage.formation, Object.keys(formationFields));
+      checkNumbers("motion.stages.formation.", stage.formation, formationFields, true);
+      earliest = stage.tick + stage.formation.duration;
+    }
   }
   if (Object.hasOwn(motion, "path")) checkPath(motion.path);
   for (const key of keys) {
@@ -168,7 +182,7 @@ function checkImpact(effects: readonly Immediate[], depth = 0): number {
 }
 
 export function spawn(spec: ObjectSpawn) {
-  mapping(spec, ["group", "lifetime", "initial", "verbs", "count", "motion", "onDamage"]);
+  mapping(spec, ["group", "lifetime", "initial", "verbs", "count", "motion", "onDamage", "maxTargets", "retarget"]);
   identifier(spec.group);
   identifier(spec.initial);
   checkDuration(spec.lifetime);
@@ -182,6 +196,12 @@ export function spawn(spec: ObjectSpawn) {
     identifier(verb);
     identifier(state);
   }
+  if (Object.hasOwn(spec, "maxTargets") && (!Number.isInteger(spec.maxTargets) || spec.maxTargets! < 1 || spec.maxTargets! > 8))
+    throw new RangeError("Expected maxTargets in [1,8]");
+  if (Object.hasOwn(spec, "retarget") && typeof spec.retarget !== "boolean")
+    throw new TypeError("Expected boolean retarget");
+  if (!spec.motion && ((spec.maxTargets ?? 1) !== 1 || spec.retarget))
+    throw new RangeError("Target selection requires motion");
   if (spec.motion !== undefined) checkMotion(spec.motion, spec.initial, verbs);
   if (Object.hasOwn(spec, "onDamage")) {
     if (!spec.motion || spec.motion.damage <= 0) throw new RangeError("spawn.onDamage requires positive motion.damage");

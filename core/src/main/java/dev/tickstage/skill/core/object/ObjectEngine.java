@@ -253,12 +253,20 @@ public final class ObjectEngine implements AutoCloseable {
         var owned = byOwner.get(owner);
         if (closed || delivering || owned == null) return 0;
         int changed = 0;
+        // Retained objects may have different policies or ranges after a catalog reload.
+        record Policy(double range, int limit) {}
+        Map<Policy, TargetOrder> orders = null;
         for (var item : owned) {
             String next = item.transition(group, verb, target);
             if (next == null) continue;
             if (item.flight != null) {
                 item.flight.guarding = "guard".equals(next);
                 item.flight.enter(now, "seek".equals(next) ? target : null, item.state);
+                if ("seek".equals(next) && item.spec.maxTargets() > 1) {
+                    if (orders == null) orders = new HashMap<>();
+                    var key = new Policy(item.flight.spec.range(), item.spec.maxTargets());
+                    item.flight.order = orders.computeIfAbsent(key, k -> new TargetOrder(target, k.limit()));
+                }
             }
             item.state = next;
             notifyLater(item, Kind.STATE_CHANGED, verb);
@@ -296,7 +304,8 @@ public final class ObjectEngine implements AutoCloseable {
                     continue;
                 }
                 var outcome = flight.advance(world, queries, item.owner, center, item.state, now - item.created, now,
-                        headings.computeIfAbsent(item.owner, owner -> facing(world.projectileWorld(), owner)));
+                        headings.computeIfAbsent(item.owner, owner -> facing(world.projectileWorld(), owner)),
+                        item.spec.retarget());
                 if (!active.containsKey(item.id)) continue;
                 if (outcome != Flight.Outcome.MOVED) queries.invalidate();
                 switch (outcome) {
@@ -305,10 +314,10 @@ public final class ObjectEngine implements AutoCloseable {
                         // across ticks; the selected flight starts on the next tick, never twice now.
                         if (item.state.equals("guard") && now % 20 == item.id % 20) {
                             queries.invalidate();
-                            var enemy = world.nearestEnemy(item.owner, item.owner, flight.spec.range(),
-                                    java.util.Set.of(item.owner));
-                            if (enemy.isPresent() && active.containsKey(item.id) && item.state.equals("guard")) {
-                                flight.enter(now, enemy.get(), item.state);
+                            var enemy = TargetOrder.guard(world, item.owner, flight.spec.range(),
+                                    flight.slot, item.spec.maxTargets());
+                            if (enemy != null && active.containsKey(item.id) && item.state.equals("guard")) {
+                                flight.enter(now, enemy, item.state);
                                 item.state = "seek";
                                 notifyLater(item, Kind.STATE_CHANGED, null);
                                 deliver();

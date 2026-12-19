@@ -136,6 +136,8 @@ export interface ObjectFormation {
 /** Distances in blocks, speed in blocks/tick, spin in degrees/tick, stagger in ticks. */
 export interface ObjectMotion {
   formation?: ObjectFormation;
+  /** Starting offsets from formation entry, after the previous transition completes. */
+  stages?: readonly { tick: number; formation: ObjectFormation }[];
   /** Time to align with the target before the first launch, in ticks. */
   aimTicks?: number;
   /** Blocks per tick squared. */
@@ -157,6 +159,8 @@ export interface ObjectMotion {
 }
 
 export interface ObjectSpawn {
+  maxTargets?: number;
+  retarget?: boolean;
   /** Once per object on its first confirmed health loss. Only non-damaging callbacks are allowed. */
   onDamage?: readonly Immediate[];
   motion?: ObjectMotion;

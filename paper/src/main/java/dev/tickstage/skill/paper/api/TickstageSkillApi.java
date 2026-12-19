@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 
 /**
  * Server-side service for trusted plugins. Obtain with
@@ -91,6 +92,26 @@ public interface TickstageSkillApi {
 
     /** Snapshot or null for a foreign handle. An ended timeline may still own independent instances. */
     CastStatus status(CastHandle handle);
+
+    interface Subscription extends AutoCloseable {
+        /** Idempotent. Unsubscribe before disabling your plugin. */
+        @Override void close();
+    }
+
+    /** Observe subsequent timeline transitions for all casters. No replay. */
+    default Subscription subscribeCasts(Consumer<CastStatus> listener) {
+        return subscribeCasts(null, listener);
+    }
+
+    /** Observe one caster, or all casters when owner is null. Primary thread only.
+     * Successful admission emits PREPARING, even for instant casts. RELEASED follows
+     * payment and precedes actions. Terminal events are ENDED, CANCELLED, INTERRUPTED
+     * or FAILED. FAILED with ACCEPTED means an execution error after release; otherwise
+     * result gives the rejection reason at the preparation boundary. Initial rejections
+     * emit nothing. ENDED finishes the timeline only: poll status(handle) for surviving
+     * derived instances. Events may arrive before castTracked returns. Listeners must
+     * be read-only; defer commands to a subsequent tick. Service close drops listeners. */
+    Subscription subscribeCasts(UUID owner, Consumer<CastStatus> listener);
 
     /** A completed damage attempt, not a contact. A zero submission never reached the backend.
      * UNKNOWN carries NaN health loss. Absorption changes and possible invulnerability frames

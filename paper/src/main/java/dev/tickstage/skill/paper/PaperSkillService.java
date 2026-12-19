@@ -7,18 +7,22 @@ import dev.tickstage.skill.core.CastHandle;
 import dev.tickstage.skill.core.CastStatus;
 import dev.tickstage.skill.core.geometry.GroundPoint;
 
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
+import java.util.function.Consumer;
 
 final class PaperSkillService implements TickstageSkillApi {
     private final BooleanSupplier primaryThread;
     private SkillEngine engine;
     private CastMetrics metrics;
     private final CastDamageLedger ledger;
+    private final Set<Subscription> subscriptions = new HashSet<>();
     private Supplier<Map<String, Skill>> catalog;
 
     PaperSkillService(SkillEngine engine, Supplier<Map<String, Skill>> catalog, BooleanSupplier primaryThread) {
@@ -111,6 +115,33 @@ final class PaperSkillService implements TickstageSkillApi {
     @Override public CastStatus status(CastHandle handle) {
         checkOpen();
         return engine.status(Objects.requireNonNull(handle));
+    }
+
+    @Override public Subscription subscribeCasts(UUID owner, Consumer<CastStatus> listener) {
+        checkOpen();
+        var token = new Registration(this, engine.observeCasts(owner, listener));
+        subscriptions.add(token);
+        return token;
+    }
+
+    // A controller can retain a closed token without keeping the engine or listener alive.
+    private static final class Registration implements Subscription {
+        private PaperSkillService service;
+        private Runnable unsubscribe;
+
+        Registration(PaperSkillService service, Runnable unsubscribe) {
+            this.service = service;
+            this.unsubscribe = unsubscribe;
+        }
+
+        @Override public void close() {
+            if (service == null) return;
+            service.checkThread();
+            service.subscriptions.remove(this);
+            unsubscribe.run();
+            unsubscribe = null;
+            service = null;
+        }
     }
 
     @Override public DamageHistory damageHistory(CastHandle handle) {
@@ -228,6 +259,7 @@ final class PaperSkillService implements TickstageSkillApi {
     void close() {
         checkThread();
         // The plugin owns the engine and the shared measurement window.
+        List.copyOf(subscriptions).forEach(Subscription::close);
         ledger.clear();
         engine = null;
         metrics = null;

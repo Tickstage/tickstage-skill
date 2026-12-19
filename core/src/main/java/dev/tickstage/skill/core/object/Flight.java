@@ -14,6 +14,9 @@ final class Flight {
     final MotionSpec spec;
     final String skill;
     private final int delay;
+    final int slot;
+    private boolean redirected;
+    TargetOrder order;
     // True until an explicit non-guard command takes control, including during the return leg.
     boolean guarding;
     private static final Vec3 UP = new Vec3(0, 1, 0);
@@ -29,6 +32,7 @@ final class Flight {
         this.guarding = guarding;
         this.skill = skill;
         this.spec = spec;
+        this.slot = slot;
         this.delay = slot * spec.stagger();
         this.changed = now;
         this.path = new FlightPath(spec, slot, count, center);
@@ -54,6 +58,8 @@ final class Flight {
         fromFormation = target != null && "formation".equals(previous);
         if (fromFormation) formationStart = changed;
         this.target = target;
+        order = null;
+        redirected = false;
         changed = now;
         obstructed = 0;
     }
@@ -63,7 +69,7 @@ final class Flight {
     Vec3 blockedAt;
 
     Outcome advance(CombatWorld world, FlightQueries queries, UUID owner, Vec3 center, String state, long age, long now,
-                    Vec3 forward) {
+                    Vec3 forward, boolean retarget) {
         var space = world.projectileWorld();
         long phase = now - changed;
         String mode = state.equals("guard") ? "orbit" : state;
@@ -71,8 +77,19 @@ final class Flight {
         Vec3 goal = null;
         boolean aiming = false;
         if (mode.equals("seek")) {
+            if (order != null) {
+                target = order.next(world, owner, spec.range());
+                order = null;
+            }
             if (target == null) return Outcome.LOST;
             goal = queries.acquire(world, owner, target, spec.range());
+            // Never restart the launch clock, retrace a segment, or redirect a confirmed impact.
+            if (retarget && !redirected && (goal == null || goal.subtract(center).length() > spec.range())) {
+                redirected = true;
+                target = queries.replacement(world, owner, target, spec.range());
+                if (target == null) return Outcome.LOST;
+                goal = queries.acquire(world, owner, target, spec.range());
+            }
             if (goal == null || goal.subtract(center).length() > spec.range()) return Outcome.LOST;
             // Hold the formation slot (including a moving anchor) until this object's launch.
             int launchDelay = spec.aimTicks() + (guarding ? 0 : delay);
