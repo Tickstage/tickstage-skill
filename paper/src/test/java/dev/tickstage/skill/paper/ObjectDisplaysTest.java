@@ -11,6 +11,7 @@ import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.util.Transformation;
 import org.joml.Vector3f;
+import org.joml.Quaternionf;
 import org.junit.jupiter.api.Test;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
@@ -364,13 +365,74 @@ class ObjectDisplaysTest {
         assertEquals(ObjectStyle.Facing.VELOCITY, styles.get("c").facing());
     }
 
-    @Test void bladeFollowsHorizontalAndVerticalWorldDisplacements() {
-        for (var delta : List.of(new Vec3(1, 0, 0), new Vec3(0, -1, 0), new Vec3(-1, 3, 2))) {
-            var blade = new Vector3f(1, 1, 0).normalize().rotate(ObjectDisplays.transform(delta).getLeftRotation());
+    // Match Minecraft 1.21.11 ItemDisplayRenderer: pose stack Y(pi) precedes drawing the sprite.
+    private static Vector3f clientBlade(Transformation transform) {
+        return new Vector3f(1, 1, 0).normalize().rotateY((float) Math.PI).rotate(transform.getLeftRotation());
+    }
+
+    @Test void actualClientBladeAndTipStayOnTheTracedAxis() {
+        for (var delta : List.of(new Vec3(1, 0, 0), new Vec3(-1, 0, 0), new Vec3(0, 0, 1),
+                new Vec3(0, 0, -1), new Vec3(0, 1, 0), new Vec3(0, -1, 0),
+                new Vec3(-1, 3, 2), new Vec3(2, -3, 1))) {
+            var transform = ObjectDisplays.transform(delta, ObjectStyle.DEFAULT, .62, null);
+            var blade = clientBlade(transform);
             var expected = delta.normalize();
             assertEquals(expected.x(), blade.x, 1e-5);
             assertEquals(expected.y(), blade.y, 1e-5);
             assertEquals(expected.z(), blade.z, 1e-5);
+            assertEquals(0, blade.mul(.62f).add(transform.getTranslation()).length(), 1e-5);
         }
+    }
+
+    @Test void verticalAndYawSeamsDoNotSpinBladeOnItsAxis() {
+        for (var crossing : List.of(List.of(new Vec3(.001, 1, 0), new Vec3(-.001, 1, 0)),
+                List.of(new Vec3(0, -1, .001), new Vec3(0, -1, -.001)),
+                List.of(new Vec3(.001, 0, -1), new Vec3(-.001, 0, -1)))) {
+            Quaternionf first = ObjectDisplays.transform(crossing.getFirst()).getLeftRotation();
+            var next = ObjectDisplays.transform(crossing.getLast(), ObjectStyle.DEFAULT, .62, first);
+            assertTrue(first.dot(next.getLeftRotation()) > .99999);
+            var expected = crossing.getLast().normalize();
+            assertEquals(expected.x(), clientBlade(next).x, 1e-5);
+            assertEquals(expected.y(), clientBlade(next).y, 1e-5);
+            assertEquals(expected.z(), clientBlade(next).z, 1e-5);
+        }
+    }
+
+    @Test void tipOffsetUsesBlocksAndKeepsTheTipPivotUnderAuthoredRotation() {
+        var warnings = new ArrayList<String>();
+        var styles = ObjectStyle.load(List.of(
+                Map.of("group", "s", "offset", List.of(0, 1, 0), "rotation", List.of(90, 0, 0),
+                        "tip-offset", .9, "scale", 2.0),
+                Map.of("group", "zero", "tip-offset", 0),
+                Map.of("group", "invalid", "tip-offset", -1),
+                Map.of("group", "bad", "tip-offset", 9),
+                Map.of("group", "notfinite", "tip-offset", Double.NaN)), warnings::add);
+        assertEquals(3, warnings.size());
+        assertEquals(2, styles.size());
+        var axis = new Vec3(0, 0, 1);
+        var transform = ObjectDisplays.transform(axis, styles.get("s"), .62, null);
+        assertEquals(1, clientBlade(transform).x, 1e-5);
+        assertEquals(-.9f, transform.getTranslation().x, 1e-5);
+        assertEquals(1f, transform.getTranslation().y, 1e-5);
+        assertEquals(0f, transform.getTranslation().z, 1e-5);
+        assertEquals(2f, transform.getScale().z);
+        assertEquals(0f, ObjectDisplays.transform(axis, styles.get("zero"), .62, null).getTranslation().length());
+        assertEquals(0f, ObjectDisplays.transform(axis).getTranslation().length());
+    }
+
+    @Test void stationaryAimChangesPivotTheModelWithoutTeleportingTheAnchor() {
+        var d = displays(1);
+        var at = new Vec3(0, 2, 3);
+        var first = new Pose(1, actor, at, "swords", new Vec3(1, 0, 0), .62);
+        var next = new Pose(1, actor, at, "swords", new Vec3(0, 0, -1), .62);
+        d.tick(List.of(first));
+        d.tick(List.of(next));
+        d.tick(List.of(next));
+        assertEquals(1, spawns);
+        assertEquals(0, moves);
+        assertEquals(2, transforms.size());
+        assertEquals(-.62f, transforms.getFirst().getTranslation().x, 1e-5);
+        assertEquals(.62f, transforms.getLast().getTranslation().z, 1e-5);
+        d.close();
     }
 }

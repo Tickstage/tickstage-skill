@@ -9,6 +9,9 @@ public final class FlightPath {
     private final MotionSpec spec;
     private final int slot, count, returnWindow;
     private final double sinSlot, cosSlot;
+    private long formationStart = Long.MIN_VALUE;
+    private Vec3 entryOffset;
+    private int formationSlot;
     private Vec3 position, velocity = new Vec3(0, 0, 0);
 
     public FlightPath(MotionSpec spec, int slot, int count, Vec3 center) {
@@ -31,6 +34,14 @@ public final class FlightPath {
     }
 
     public Vec3 position() { return position; }
+    public Vec3 velocity() { return velocity; }
+
+    /** Rotate along the shortest spherical arc. Preserve the previous axis at zero distance. */
+    public Vec3 facing(Vec3 current, Vec3 goal) {
+        if (goal.length() < 1e-9) return current.length() < 1e-9 ? FORWARD : current.normalize();
+        if (current.length() < 1e-9) return goal.normalize();
+        return ObjectMotion.seek(new Vec3(0, 0, 0), current, goal.normalize(), 1, spec.turn()).normalize();
+    }
 
     public Vec3 next(String state, Vec3 center, Vec3 target, long age, long stateAge) {
         return next(state, center, target, age, stateAge, FORWARD);
@@ -40,14 +51,38 @@ public final class FlightPath {
         if (age < 0 || stateAge < 1) throw new IllegalArgumentException("Invalid flight age");
         return switch (state) {
             case "orbit" -> ObjectMotion.recall(position, anchor(center, age, forward), spec.speed());
-            case "formation" -> ObjectMotion.recall(position,
-                    ObjectMotion.formation(center, forward, slot, count,
-                            2 * spec.radius() / Math.max(1, count - 1), spec.height()), spec.speed());
-            case "seek" -> ObjectMotion.seek(position, velocity, target, spec.speed(),
-                    stateAge == 1 || target.subtract(position).length() <= 2 * spec.speed() ? 180 : 45);
+            case "formation" -> formation(center, forward, age, stateAge);
+            case "seek" -> {
+                double speed = spec.acceleration() == 0 ? spec.speed()
+                        : Math.min(spec.speed(), stateAge * spec.acceleration());
+                yield ObjectMotion.seek(position, velocity, target, speed,
+                        stateAge == 1 || target.subtract(position).length() <= 2 * speed ? 180 : spec.turn());
+            }
             case "return" -> intercept(center, age, stateAge, forward);
             default -> throw new IllegalArgumentException("Unknown flight state " + state);
         };
+    }
+
+    private Vec3 formation(Vec3 center, Vec3 forward, long age, long stateAge) {
+        var layout = spec.formation();
+        if (layout == null)
+            return ObjectMotion.recall(position, ObjectMotion.formation(center, forward, slot, count,
+                    2 * spec.radius() / Math.max(1, count - 1), spec.height()), spec.speed());
+        long entered = age - stateAge;
+        if (formationStart != entered) {
+            formationStart = entered;
+            entryOffset = position.subtract(center);
+            formationSlot = spec.path().isEmpty()
+                    ? layout.assign(slot, count, (entered * spec.spin()) % 360, forward) : slot;
+        }
+        var goal = layout.destination(center, forward, formationSlot, count);
+        if (stateAge < layout.duration()) {
+            double t = (double) stateAge / layout.duration();
+            double u = t * t * (3 - 2 * t);
+            Vec3 start = center.add(entryOffset);
+            goal = start.add(goal.subtract(start).multiply(u));
+        }
+        return ObjectMotion.recall(position, goal, spec.speed());
     }
 
     public void commit(Vec3 actual) {

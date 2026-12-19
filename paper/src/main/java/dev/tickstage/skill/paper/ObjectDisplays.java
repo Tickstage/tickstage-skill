@@ -41,7 +41,7 @@ final class ObjectDisplays implements Consumer<ObjectEvent>, AutoCloseable {
     }
 
     private record Voice(UUID owner, String group, Cue cue) {}
-    private record Visual(ItemDisplay entity, Pose pose, Vec3 forward, UUID instance) {}
+    private record Visual(ItemDisplay entity, Pose pose, Vec3 forward, UUID instance, Quaternionf rotation) {}
 
     private final Map<String, ObjectStyle> styles;
     private final PaperEffects effects;
@@ -231,31 +231,36 @@ final class ObjectDisplays implements Consumer<ObjectEvent>, AutoCloseable {
         Vec3 forward = facing(style, pose, previous);
         if (previous == null) {
             if (active.size() >= limit) return null;
-            var entity = world.spawn(at, ItemDisplay.class, e -> initialize(e, pose, style, forward));
+            var transform = transform(forward, style, pose.tip(), null);
+            var entity = world.spawn(at, ItemDisplay.class, e -> initialize(e, pose, style, transform));
             if (closed || !entity.isValid()) {
                 entity.remove();
                 return null;
             }
-            active.put(pose.id(), new Visual(entity, pose, forward, null));
+            active.put(pose.id(), new Visual(entity, pose, forward, null, transform.getLeftRotation()));
             created++;
             if (!style.fxp().isEmpty() && attachment != null) {
                 UUID instance = attachment.start(style.fxp(), pose.owner(), entity.getUniqueId());
                 if (instance == null) degraded++;
                 else if (closed || !active.containsKey(pose.id())) attachment.stop(instance);
-                else active.put(pose.id(), new Visual(entity, pose, forward, instance));
+                else active.put(pose.id(), new Visual(entity, pose, forward, instance, transform.getLeftRotation()));
             }
-        } else if (!pos.equals(previous.pose.position()) || !forward.equals(previous.forward)) {
+        } else if (!pos.equals(previous.pose.position()) || !forward.equals(previous.forward)
+                || pose.tip() != previous.pose.tip()) {
             var entity = previous.entity;
             try {
                 if (!pos.equals(previous.pose.position()) && (!entity.teleport(at) || closed)) {
                     remove(pose.id());
                     return null;
                 }
-                if (!forward.equals(previous.forward)) {
+                var rotation = previous.rotation;
+                if (!forward.equals(previous.forward) || pose.tip() != previous.pose.tip()) {
+                    var transform = transform(forward, style, pose.tip(), rotation);
                     entity.setInterpolationDelay(0);
-                    entity.setTransformation(transform(forward, style));
+                    entity.setTransformation(transform);
+                    rotation = transform.getLeftRotation();
                 }
-                active.put(pose.id(), new Visual(entity, pose, forward, previous.instance));
+                active.put(pose.id(), new Visual(entity, pose, forward, previous.instance, rotation));
             } catch (RuntimeException failure) {
                 remove(pose.id());
                 throw failure;
@@ -276,7 +281,7 @@ final class ObjectDisplays implements Consumer<ObjectEvent>, AutoCloseable {
         return delta.length() > 1e-8 ? delta.normalize() : previous.forward;
     }
 
-    private void initialize(ItemDisplay entity, Pose pose, ObjectStyle style, Vec3 forward) {
+    private void initialize(ItemDisplay entity, Pose pose, ObjectStyle style, Transformation transform) {
         entity.setPersistent(false);
         entity.setGravity(false);
         entity.addScoreboardTag(TAG);
@@ -288,7 +293,7 @@ final class ObjectDisplays implements Consumer<ObjectEvent>, AutoCloseable {
         entity.setTeleportDuration(1);
         entity.setInterpolationDuration(1);
         entity.setInterpolationDelay(0);
-        entity.setTransformation(transform(forward, style));
+        entity.setTransformation(transform);
     }
 
     private ItemStack item(ObjectStyle style) {
@@ -313,18 +318,41 @@ final class ObjectDisplays implements Consumer<ObjectEvent>, AutoCloseable {
     static Transformation transform(Vec3 delta) { return transform(delta, ObjectStyle.DEFAULT); }
 
     static Transformation transform(Vec3 delta, ObjectStyle style) {
-        float yaw = (float) Math.atan2(delta.x(), delta.z());
+        return transform(delta, style, 0, null);
+    }
+
+    static Transformation transform(Vec3 delta, ObjectStyle style, double tip, Quaternionf previous) {
+        double yaw = Math.atan2(delta.x(), delta.z());
         float pitch = (float) -Math.atan2(delta.y(), Math.hypot(delta.x(), delta.z()));
-        var frame = new Quaternionf().rotationY(yaw).rotateX(pitch);
+        // Compute yaw in double precision near +/- pi, where float cosFromSin loses the small component.
+        var frame = new Quaternionf(0, (float) Math.sin(yaw * .5), 0, (float) Math.cos(yaw * .5)).rotateX(pitch);
         var offset = style.offset();
         var translation = new Vector3f((float) offset.x(), (float) offset.y(), (float) offset.z()).rotate(frame);
         var angles = style.rotation();
         frame.rotateYXZ((float) Math.toRadians(angles.x()), (float) Math.toRadians(angles.y()),
                 (float) Math.toRadians(angles.z()));
-        // The vanilla sword sprite points along its local XY diagonal. Custom models use local +Z.
-        if (style.model().isEmpty() && style.item().endsWith("_SWORD"))
-            frame.rotateZ(.35f).rotateY((float) (-Math.PI / 2)).rotateZ((float) (-Math.PI / 4));
+        // Keep the entity (and attached FX) on the traced point. Translate only the item,
+        // in block units, so a model rotation pivots around its tip rather than its center.
+        float distance = style.tipOffset() == null ? (float) tip : style.tipOffset();
+        if (distance > 0) translation.add(new Vector3f(0, 0, -distance).rotate(frame));
+        if (style.model().isEmpty() && style.item().toUpperCase(java.util.Locale.ROOT).endsWith("_SWORD")) {
+            // ItemDisplayRenderer applies Y(pi) after this matrix, turning the vanilla
+            // sprite's (+X,+Y) diagonal into (-X,+Y). Align that actual diagonal to +Z.
+            var aim = previous == null ? null : new Quaternionf(frame);
+            alignBlade(frame, .35f);
+            if (previous != null) {
+                // Crossing vertical can flip yaw by pi. The two faces of the blade are
+                // interchangeable; choose the closer roll, then the shorter quaternion arc.
+                var reverse = alignBlade(aim, .35f + (float) Math.PI);
+                if (Math.abs(previous.dot(reverse)) > Math.abs(previous.dot(frame))) frame = reverse;
+                if (previous.dot(frame) < 0) frame.mul(-1f);
+            }
+        }
         return new Transformation(translation, frame, new Vector3f(style.scale()), new Quaternionf());
+    }
+
+    private static Quaternionf alignBlade(Quaternionf frame, float roll) {
+        return frame.rotateZ(roll).rotateY((float) (-Math.PI / 2)).rotateZ((float) (-3 * Math.PI / 4));
     }
 
     private void remove(long id) {

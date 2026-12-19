@@ -6,6 +6,8 @@ import {
 } from "../src/index.ts";
 import { summonSwords } from "../examples/swords.ts";
 
+const formation = { columns: 6, spacing: 1.28, rowHeight: 1.25, height: 1.15, forward: 1, arc: 1, duration: 13 };
+
 const group = objectGroup({
   id: "demo:orbs", verbs: { launch: "seek", arm: "guard", back: "return" },
   motion: { speed: 1, range: 11 }, count: 4, lifetime: "8s",
@@ -52,14 +54,31 @@ test("commands and order are checked by TypeScript and at runtime", () => {
 
 test("group captures options, including guard mode and command mapping", () => {
   const verbs: { fire: "seek" | "formation" } = { fire: "seek" };
-  const motion = { range: 16 };
+  const motion = { range: 16, formation: { ...formation }, turn: 24, acceleration: 0.14, aimTicks: 6, tip: 0.62 };
   const stable = objectGroup({ id: "kit:probes", initial: "guard", verbs, motion });
   verbs.fire = "formation";
   motion.range = 2;
+  motion.formation.columns = 1;
   assert.deepEqual(stable.command("fire", { id: "shoot" }).target, { type: "enemy", range: 16 });
   const skill = JSON.parse(serialize(stable.summon({ id: "guard" })));
+  assert.deepEqual(skill.release[0].spawn.motion.formation, formation);
+  assert.equal(skill.release[0].spawn.motion.tip, 0.62);
   assert.equal(skill.release[0].spawn.initial, "guard");
   assert.equal(skill.release[0].spawn.verbs.fire, "seek");
+});
+
+test("formation is optional but must be complete and controls reject invalid inputs", () => {
+  const options = { id: "kit:probes", verbs: {} } as const;
+  for (const key of Object.keys(formation)) {
+    const incomplete = Object.fromEntries(Object.entries(formation).filter(([name]) => name !== key));
+    // @ts-expect-error partial layout from untyped input
+    assert.throws(() => objectGroup({ ...options, motion: { formation: incomplete } }), new RegExp(key));
+  }
+  for (const motion of [{ formation: { ...formation, columns: 1.2 } }, { formation: { ...formation, duration: 2.5 } },
+    { aimTicks: 0.5 }, { acceleration: NaN }, { turn: Infinity }, { tip: -Infinity }])
+    assert.throws(() => objectGroup({ ...options, motion }), /motion[.]/);
+  // @ts-expect-error unknown layout fields are not silently ignored
+  assert.throws(() => objectGroup({ ...options, motion: { formation: { ...formation, depth: 2 } } }), /Unknown field/);
 });
 
 test("catalog data round trips as JSON and every example is valid SDK input", () => {
@@ -77,7 +96,10 @@ test("catalog data round trips as JSON and every example is valid SDK input", ()
   for (const [path, field] of Object.entries(entry.fields)) {
     if (!path.startsWith("motion.") || field.type !== "number" && field.type !== "integer" || path.includes("[")) continue;
     const key = path.slice(7);
-    const check = (value: number) => spawn({ ...sample, motion: { ...sample.motion!, [key]: value } });
+    const check = (value: number) => {
+      const patch = key.startsWith("formation.") ? { formation: { ...formation, [key.slice(10)]: value } } : { [key]: value };
+      return spawn({ ...sample, motion: { ...sample.motion!, ...patch } });
+    };
     assert.doesNotThrow(() => check(field.min!));
     assert.doesNotThrow(() => check(field.max!));
     assert.throws(() => check(field.min! - 1));

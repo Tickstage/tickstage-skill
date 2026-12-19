@@ -32,6 +32,10 @@ api-only-skills: [ember_bolt]
 
 Tools 中的 replays/swords.tsv 和 swords.log 来自 SwordTrace.java 对交付包的逐刻模拟。可在 Tools 目录运行 `java -cp preview/target/skill-preview.jar SwordTrace.java <技能包目录>`，重现移动目标、主动召回和障碍物测试。离线测试可以通过 setHitbox 设置以坐标为中心的实体宽高，默认仍是点。Paper 使用实际包围盒和方块碰撞形状，真实伤害还受无敌帧等规则影响。
 
+motion.formation 用 columns 指定每排数量，spacing 和 rowHeight 控制横向、纵向间隔，height 和 forward 相对施法者中心及水平朝向定位。arc 为正时两侧后撤，duration 为展开刻数。十二剑用 13 刻从环绕展开到两排各六把。列阵后下达追击指令，每个对象保持阵位瞄准 aimTicks 刻，再按 stagger 错峰出发。acceleration 为每刻增加的速度，0 表示立即达到 speed，turn 为每刻最大转角（度），初次起飞和近距离收尾直接对准目标。
+
+motion.tip 是模型中心到前端的距离。轨迹坐标是碰撞检测的参考点，collision 为扫掠半径。Paper 按飞行方向将模型向后移 tip 格，组外观的 tip-offset 可覆盖此值。更换模型或缩放后请按实际尺寸校准。十二剑使用原版铁剑、tip 0.62 和 collision 0.08。碰撞按目标包围盒计算，模型轮廓与包围盒可能存在差异。
+
 运动参数 motion 使用格和 tick，spin 为度/刻，speed 为格/刻，stagger 为相邻对象发射间隔。orbit 和 formation 负责跟随，seek 沿每刻的线段检测最近碰撞，return 只检查地形，连续 20 刻被阻挡则解散。guard 负责自动索敌。区域更新之后先处理对象过期，再按创建顺序移动，然后处理独立投射物与到期施法。
 
 - 每个技能的 release 最多包含一次 spawn 或 command，前面只能有 set、add。推荐用 self 目标。每次可生成 1 到 64 个对象，寿命为 1 到 72000 tick。对象按施法者和完整组名隔离，建议使用带包名前缀的组名。旧对象使用创建时的指令表。

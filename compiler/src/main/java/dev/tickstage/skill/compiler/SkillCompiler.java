@@ -3,6 +3,7 @@ package dev.tickstage.skill.compiler;
 import dev.tickstage.skill.core.Action;
 import dev.tickstage.skill.core.object.ObjectSpec;
 import dev.tickstage.skill.core.object.movement.PathFrame;
+import dev.tickstage.skill.core.object.movement.FormationSpec;
 import dev.tickstage.skill.core.projectile.Vec3;
 import dev.tickstage.skill.core.variable.Variables;
 import dev.tickstage.skill.core.Charge;
@@ -678,15 +679,29 @@ public final class SkillCompiler {
         return List.copyOf(frames);
     }
 
+    private static FormationSpec formation(YamlValue value) {
+        if (value == null) return null;
+        var f = value.fields("columns", "spacing", "rowHeight", "height", "forward", "arc", "duration");
+        return new FormationSpec(f.require("columns").integer(1, 64),
+                bounded(f.require("spacing"), 3, false), bounded(f.require("rowHeight"), 3, false),
+                offset(f.require("height"), 8), offset(f.require("forward"), 6),
+                offset(f.require("arc"), 6), f.require("duration").integer(1, 80));
+    }
+
     private static dev.tickstage.skill.core.object.movement.MotionSpec objectMotion(YamlValue value) {
         if (value == null) return null;
-        var f = value.fields("radius", "height", "spin", "speed", "range", "collision", "damage", "stagger", "path");
+        var f = value.fields("radius", "height", "spin", "speed", "range", "collision", "damage", "stagger", "path",
+                "formation", "aimTicks", "acceleration", "turn", "tip");
         try {
             return new dev.tickstage.skill.core.object.movement.MotionSpec(
                     bounded(f.require("radius"), 12, false), offset(f.require("height"), 8),
                     offset(f.require("spin"), 90), bounded(f.require("speed"), 4, false),
                     bounded(f.require("range"), 48, false), bounded(f.require("collision"), 1, true),
-                    bounded(f.require("damage"), 10000, true), f.require("stagger").integer(0, 20), motionPath(f.get("path")));
+                    bounded(f.require("damage"), 10000, true), f.require("stagger").integer(0, 20), motionPath(f.get("path")),
+                    formation(f.get("formation")), f.get("aimTicks") == null ? 0 : f.get("aimTicks").integer(0, 40),
+                    f.get("acceleration") == null ? 0 : bounded(f.get("acceleration"), 4, true),
+                    f.get("turn") == null ? 30 : bounded(f.get("turn"), 180, false),
+                    f.get("tip") == null ? 0 : bounded(f.get("tip"), 2, true));
         } catch (IllegalArgumentException invalid) {
             throw value.error(invalid.getMessage());
         }

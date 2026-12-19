@@ -129,6 +129,8 @@ object-displays:
   sounds: true
   # offset 是对象前向坐标系下的 [右, 上, 前]，rotation 为 [yaw, pitch, roll] 角度。
   # facing: forward 使用引擎朝向，velocity 按实际位移，fixed 固定世界 +Z。
+  # tip-offset 可选，默认沿用 motion.tip。单位为格，范围 0..8，填 0 以物品中心对齐。
+  # 正值将模型中心向后移，让剑尖对齐运动锚点。仅调整展示，不改变碰撞。
   # item-model: "example:blade" 需先配置 resource-pack.sha1 并向客户端分发资源包。
   # fxp: "example:trail" 引用 effects/ 内的特效，受原施法者的 FXP 预算限制。
   # 每个阶段可选 sound、volume、pitch、particle（无额外数据的粒子）；sound: "" 静音。

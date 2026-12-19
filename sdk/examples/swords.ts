@@ -10,7 +10,11 @@ export const summonSwords = defineSkill({
     spawn({
       group, count: 12, lifetime: "10s", initial: "orbit",
       verbs: { attack: "seek", recall: "return", line: "formation" },
-      motion: { radius: 2.4, height: 1.6, spin: 6, speed: 0.8, range: 32, collision: 0.22, damage: 4, stagger: 2 },
+      motion: {
+        radius: 2.4, height: 1.6, spin: 6, speed: 0.88, range: 32, collision: 0.08, damage: 4, stagger: 2,
+        formation: { columns: 6, spacing: 1.28, rowHeight: 1.25, height: 1.15, forward: 1, arc: 1, duration: 13 },
+        aimTicks: 6, acceleration: 0.14, turn: 24, tip: 0.62,
+      },
     }),
     add("var.owner.summons", 1),
   ],

@@ -16,6 +16,9 @@ final class Flight {
     private final int delay;
     // True until an explicit non-guard command takes control, including during the return leg.
     boolean guarding;
+    private static final Vec3 UP = new Vec3(0, 1, 0);
+    private boolean fromFormation;
+    private long formationStart;
     private Vec3 forward = new Vec3(0, 0, 1);
     Vec3 forward() { return forward; }
     UUID target;
@@ -40,14 +43,16 @@ final class Flight {
     }
 
     void place(ProjectileWorld space, UUID owner, Vec3 center, Vec3 forward) {
-        this.forward = forward;
+        this.forward = spec.tip() > 0 ? UP : forward;
         if (!spec.path().isEmpty()) path.place(center, forward);
         Vec3 slot = path.position();
         double fraction = space.terrainFraction(owner, center, slot, spec.collision());
         if (fraction <= 1) path.commit(clip(center, slot, fraction));
     }
 
-    void enter(long now, UUID target) {
+    void enter(long now, UUID target, String previous) {
+        fromFormation = target != null && "formation".equals(previous);
+        if (fromFormation) formationStart = changed;
         this.target = target;
         changed = now;
         obstructed = 0;
@@ -58,24 +63,33 @@ final class Flight {
 
     Outcome advance(CombatWorld world, FlightQueries queries, UUID owner, Vec3 center, String state, long age, long now,
                     Vec3 forward) {
-        this.forward = forward;
         var space = world.projectileWorld();
         long phase = now - changed;
         String mode = state.equals("guard") ? "orbit" : state;
-        Vec3 goal = null;
-        if (state.equals("seek")) {
-            // Automatic launches were already staggered by the acquisition schedule.
-            int launchDelay = guarding ? 0 : delay;
-            if (phase <= launchDelay) mode = "orbit";
-            else {
-                phase -= launchDelay;
-                if (target == null) return Outcome.LOST;
-                goal = queries.acquire(world, owner, target, spec.range());
-                if (goal == null || goal.subtract(center).length() > spec.range()) return Outcome.LOST;
-            }
-        }
         Vec3 from = path.position();
+        Vec3 goal = null;
+        boolean aiming = false;
+        if (mode.equals("seek")) {
+            if (target == null) return Outcome.LOST;
+            goal = queries.acquire(world, owner, target, spec.range());
+            if (goal == null || goal.subtract(center).length() > spec.range()) return Outcome.LOST;
+            // Hold the formation slot (including a moving anchor) until this object's launch.
+            int launchDelay = spec.aimTicks() + (guarding ? 0 : delay);
+            if (phase <= launchDelay) {
+                aiming = true;
+                mode = fromFormation ? "formation" : "orbit";
+                if (fromFormation) phase = now - formationStart;
+            } else phase -= launchDelay;
+        }
         Vec3 to = path.next(mode, center, goal, age, phase, forward);
+        // The world coordinate is the contact point. Renderers place the hilt behind it.
+        // Aim in place before firing, then align to the actual swept segment, not owner yaw.
+        Vec3 direction = aiming ? goal.subtract(to) :
+                mode.equals("seek") ? to.subtract(from) :
+                mode.equals("return") && spec.tip() > 0 ? to.subtract(from) :
+                mode.equals("orbit") && spec.tip() > 0 ? UP : forward;
+        if (direction.length() > 1e-8)
+            this.forward = mode.equals("seek") ? direction.normalize() : path.facing(this.forward, direction);
         Outcome result = Outcome.MOVED;
         if (mode.equals("seek")) {
             var hit = space.trace(owner, from, to, spec.collision(), Set.of()).orElse(null);

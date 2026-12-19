@@ -11,7 +11,7 @@ import java.util.Map;
 import java.util.function.Consumer;
 
 /** Immutable configuration. Bad visual entries never invalidate the underlying skill catalog. */
-record ObjectStyle(String item, String model, Vec3 offset, float scale, Facing facing, Vec3 rotation,
+record ObjectStyle(String item, String model, Vec3 offset, Float tipOffset, float scale, Facing facing, Vec3 rotation,
                    String fxp, Map<Cue, Signal> signals) {
     enum Facing { FORWARD, VELOCITY, FIXED }
     enum Cue {
@@ -54,7 +54,8 @@ record ObjectStyle(String item, String model, Vec3 offset, float scale, Facing f
                     number(fields, "volume", .4f, 0, 2), number(fields, "pitch", cue.pitch, .5f, 2)));
         }
         return new ObjectStyle(text(row, "item", "IRON_SWORD"), text(row, "item-model", ""),
-                vector(row, "offset", 4), number(row, "scale", 1.05f, .01f, 8),
+                vector(row, "offset", 4), row.containsKey("tip-offset") ? number(row, "tip-offset", 0, 0, 8) : null,
+                number(row, "scale", 1.05f, .01f, 8),
                 Facing.valueOf(text(row, "facing", "forward").toUpperCase(Locale.ROOT)),
                 vector(row, "rotation", 360), text(row, "fxp", ""), Map.copyOf(signals));
     }

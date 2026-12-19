@@ -1,6 +1,6 @@
 import { compare } from "./condition.ts";
 import { defaultMotion } from "./group.ts";
-import { flightStates, impactKeys, motionBounds, pathEasings } from "./objects.ts";
+import { controls, formationFields, flightStates, impactKeys, motionBounds, pathEasings } from "./objects.ts";
 import type { Action } from "./types.ts";
 
 export interface Parameter {
@@ -72,6 +72,11 @@ export const mechanismCatalog: { version: 1; actions: Record<PrimaryKey<Action>,
       initial: field("identifier", true, { description: "运动对象只能从 orbit 或 guard 开始。" }),
       verbs: field("map<state>", true, { max: 32, description: "运动状态可选 " + flightStates.join("、") }),
       motion: field("mapping"), ...moving,
+      ...Object.fromEntries(Object.entries(controls).map(([name, value]) =>
+        ["motion." + name, { ...value, required: false }])),
+      "motion.formation": field("mapping", false, { description: "独立编队布局，提供时内部字段全部必填。" }),
+      ...Object.fromEntries(Object.entries(formationFields).map(([name, value]) =>
+        ["motion.formation." + name, { ...value, required: true }])),
       "motion.path": field("keyframe[]", false, { min: 2, max: 64, description: "环绕、警戒和归队槽位的局部轨迹，首尾相同循环，否则保持末帧。" }),
       "motion.path[].tick": field("integer", true, { min: 0, max: 72000, description: "首帧为 0，随后严格递增。" }),
       "motion.path[].local": field("vec3", true, { min: -12, max: 12, description: "沿施法者右、上、前方向的格数，多对象按槽位旋转。" }),
@@ -82,7 +87,7 @@ export const mechanismCatalog: { version: 1; actions: Record<PrimaryKey<Action>,
         description: "每个对象首次确认扣血后触发一次。允许 " + impactKeys.join("、") + "。" }),
     }, { spawn: { group: "demo:orbs", count: 4, lifetime: "8s", initial: "orbit",
       verbs: { attack: "seek", recall: "return", arm: "guard" }, motion: defaultMotion } },
-    control, "提供 motion 时除 path 外均为必填参数，省略 motion 时仅切换逻辑状态。",
+    control, "提供 motion 时仅 path、formation、aimTicks、acceleration、turn、tip 可选。省略 motion 时仅切换逻辑状态。",
     "path 首帧只能为 linear 且没有控制点，其余帧 c1、c2 同时填写或同时省略。",
     "onDamage 需要正数 motion.damage，if 最多四层，含两个分支总计不超过 16 条动作，禁止伤害、位移、投射物和片段调用。"),
     command: action("控制同一施法者的对象组", { group: id, verb: id },

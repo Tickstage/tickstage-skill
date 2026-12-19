@@ -16,7 +16,9 @@ test("twelve swords use a namespaced group with attack, recall and formation com
   const skill = (kind: string) => JSON.parse(files["skills/blades~" + kind + "_swords.yml"]);
   assert.deepEqual(skill("summon").release, [
     { set: { key: "var.cast.power", value: "skill.level * 2" } },
-    { spawn: moving }, { add: { key: "var.owner.summons", value: 1 } },
+    { spawn: { ...moving, motion: { ...motion, speed: 0.88, collision: 0.08,
+      formation: { columns: 6, spacing: 1.28, rowHeight: 1.25, height: 1.15, forward: 1, arc: 1, duration: 13 },
+      aimTicks: 6, acceleration: 0.14, turn: 24, tip: 0.62 } } }, { add: { key: "var.owner.summons", value: 1 } },
   ]);
   for (const verb of ["attack", "recall", "line"]) {
     assert.deepEqual(skill(verb).release, [{ command: { group: moving.group, verb } }]);

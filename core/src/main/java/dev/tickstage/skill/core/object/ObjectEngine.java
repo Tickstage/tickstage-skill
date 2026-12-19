@@ -93,7 +93,10 @@ public final class ObjectEngine implements AutoCloseable {
     public int size() { return active.size(); }
 
     /** Detached, creation-ordered positions for presentation. Never exposes an object's mutable frame. */
-    public record Pose(long id, UUID owner, Vec3 position, String group, Vec3 forward) {
+    public record Pose(long id, UUID owner, Vec3 position, String group, Vec3 forward, double tip) {
+        public Pose(long id, UUID owner, Vec3 position, String group, Vec3 forward) {
+            this(id, owner, position, group, forward, 0);
+        }
         public Pose(long id, UUID owner, Vec3 position) {
             this(id, owner, position, "", new Vec3(0, 0, 1));
         }
@@ -104,7 +107,7 @@ public final class ObjectEngine implements AutoCloseable {
         if (limit == 0 || moving.isEmpty()) return List.of();
         var poses = new ArrayList<Pose>(Math.min(limit, moving.size()));
         for (var item : moving.values()) {
-            poses.add(new Pose(item.id, item.owner, item.flight.path.position(), item.spec.group(), item.flight.forward()));
+            poses.add(new Pose(item.id, item.owner, item.flight.path.position(), item.spec.group(), item.flight.forward(), item.spec.motion().tip()));
             if (poses.size() == limit) break;
         }
         return List.copyOf(poses);
@@ -255,7 +258,7 @@ public final class ObjectEngine implements AutoCloseable {
             if (next == null) continue;
             if (item.flight != null) {
                 item.flight.guarding = "guard".equals(next);
-                item.flight.enter(now, "seek".equals(next) ? target : null);
+                item.flight.enter(now, "seek".equals(next) ? target : null, item.state);
             }
             item.state = next;
             notifyLater(item, Kind.STATE_CHANGED, verb);
@@ -305,7 +308,7 @@ public final class ObjectEngine implements AutoCloseable {
                             var enemy = world.nearestEnemy(item.owner, item.owner, flight.spec.range(),
                                     java.util.Set.of(item.owner));
                             if (enemy.isPresent() && active.containsKey(item.id) && item.state.equals("guard")) {
-                                flight.enter(now, enemy.get());
+                                flight.enter(now, enemy.get(), item.state);
                                 item.state = "seek";
                                 notifyLater(item, Kind.STATE_CHANGED, null);
                                 deliver();
@@ -324,7 +327,7 @@ public final class ObjectEngine implements AutoCloseable {
                         if (outcome == Flight.Outcome.BLOCKED) notifyLater(item, Kind.BLOCKED, null);
                     }
                 }
-                flight.enter(now, null);
+                flight.enter(now, null, null);
                 notifyLater(item, Kind.STATE_CHANGED, null);
                 deliver();
                 if (outcome == Flight.Outcome.HIT && active.containsKey(item.id) && flight.spec.damage() > 0

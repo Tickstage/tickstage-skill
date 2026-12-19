@@ -1,7 +1,7 @@
 import { operand, type Formula } from "./condition.ts";
 import { checkExtension } from "./extension.ts";
 import { checkScope } from "./fragment.ts";
-import type { Immediate, ObjectKeyframe, ObjectMotion, ObjectSpawn, ObjectCommand, VariableKey, VariableWrite } from "./types.ts";
+import type { Immediate, ObjectFormation, ObjectKeyframe, ObjectMotion, ObjectSpawn, ObjectCommand, VariableKey, VariableWrite } from "./types.ts";
 import { checkDuration, identifier } from "./validation.ts";
 
 export function mapping(value: unknown, keys?: string[]) {
@@ -12,7 +12,39 @@ export function mapping(value: unknown, keys?: string[]) {
   if (keys && Object.keys(value).some(key => !keys.includes(key))) throw new RangeError("Unknown field");
 }
 
-export const motionBounds: Record<keyof Omit<ObjectMotion, "path">, readonly [number, number]> = {
+type ControlKey = "aimTicks" | "acceleration" | "turn" | "tip";
+type NumericField = { type: "integer" | "number"; min: number; max: number; description: string };
+
+export const controls: Record<ControlKey, NumericField> = {
+  aimTicks: { type: "integer", min: 0, max: 40, description: "发射前瞄准时间，刻" },
+  acceleration: { type: "number", min: 0, max: 4, description: "出击加速度，格/刻²" },
+  turn: { type: "number", min: 1, max: 180, description: "最大转向速度，度/刻" },
+  tip: { type: "number", min: 0, max: 2, description: "从模型中心沿朝向到碰撞点的距离，格" },
+};
+
+export const formationFields: Record<keyof ObjectFormation, NumericField> = {
+  columns: { type: "integer", min: 1, max: 64, description: "每行列数" },
+  spacing: { type: "number", min: 0.3, max: 3, description: "列间距，格" },
+  rowHeight: { type: "number", min: 0.3, max: 3, description: "行间距，格" },
+  height: { type: "number", min: -6, max: 8, description: "列阵相对高度，格" },
+  forward: { type: "number", min: -6, max: 6, description: "列阵前向偏移，格" },
+  arc: { type: "number", min: -6, max: 6, description: "列阵弧度对应的前后偏移，格" },
+  duration: { type: "integer", min: 1, max: 80, description: "列阵过渡时间，刻" },
+};
+
+function checkNumbers<K extends string>(prefix: string, spec: Partial<Record<K, number>>,
+                                        fields: Record<K, NumericField>, required: boolean) {
+  for (const key of Object.keys(fields) as K[]) {
+    if (!Object.hasOwn(spec, key) && !required) continue;
+    const value = spec[key];
+    const { type, min, max } = fields[key];
+    if (typeof value !== "number" || !Number.isFinite(value) || value < min || value > max ||
+        (type === "integer" && !Number.isInteger(value)))
+      throw new RangeError("Invalid " + prefix + key);
+  }
+}
+
+export const motionBounds: Record<keyof Omit<ObjectMotion, "path" | "formation" | ControlKey>, readonly [number, number]> = {
   radius: [0.1, 12], height: [-8, 8], spin: [-90, 90], speed: [0.05, 4],
   range: [1, 48], collision: [0, 1], damage: [0, 10000], stagger: [0, 20],
 };
@@ -22,7 +54,12 @@ export type FlightState = typeof flightStates[number];
 
 function checkMotion(motion: ObjectMotion, initial: string, verbs: [string, string][]) {
   const keys = Object.keys(motionBounds) as (keyof typeof motionBounds)[];
-  mapping(motion, [...keys, "path"]);
+  mapping(motion, [...keys, ...Object.keys(controls), "formation", "path"]);
+  checkNumbers("motion.", motion, controls, false);
+  if (Object.hasOwn(motion, "formation")) {
+    mapping(motion.formation, Object.keys(formationFields));
+    checkNumbers("motion.formation.", motion.formation!, formationFields, true);
+  }
   if (Object.hasOwn(motion, "path")) checkPath(motion.path);
   for (const key of keys) {
     const [min, max] = motionBounds[key];

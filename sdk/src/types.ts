@@ -121,8 +121,29 @@ export type ObjectKeyframe = {
   | { c1?: never; c2?: never }
 );
 
+/** Local formation in blocks. Columns fill each row before moving up to the next. */
+export interface ObjectFormation {
+  columns: number;
+  spacing: number;
+  rowHeight: number;
+  height: number;
+  forward: number;
+  arc: number;
+  /** Blend duration in ticks. */
+  duration: number;
+}
+
 /** Distances in blocks, speed in blocks/tick, spin in degrees/tick, stagger in ticks. */
 export interface ObjectMotion {
+  formation?: ObjectFormation;
+  /** Time to align with the target before the first launch, in ticks. */
+  aimTicks?: number;
+  /** Blocks per tick squared. */
+  acceleration?: number;
+  /** Maximum change in heading in degrees per tick. */
+  turn?: number;
+  /** Contact point offset along the forward axis, in blocks. */
+  tip?: number;
   /** 2..64 frames from tick zero. Equal first and last positions loop, otherwise hold. */
   path?: readonly ObjectKeyframe[];
   radius: number;
