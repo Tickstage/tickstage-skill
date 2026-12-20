@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { execFile } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { compilePack, type SkillPack } from "./index.ts";
@@ -222,7 +222,8 @@ async function render(pack: SkillPack, options: PreviewOptions, format: "json" |
       await mkdir(dirname(file), { recursive: true });
       await writeFile(file, contents, { flag: "wx" });
     }
-    const { stdout } = await execute("java", ["-jar", jar, "--pack", root, "--format", format, ...args], {
+    const { stdout } = await execute("java", ["-jar", basename(jar), "--pack", root, "--format", format, ...args], {
+      cwd: dirname(jar),
       encoding: "utf8", maxBuffer: 32 * 1024 * 1024, timeout: 60_000, windowsHide: true,
     });
     return stdout;

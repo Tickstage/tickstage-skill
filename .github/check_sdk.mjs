@@ -28,11 +28,13 @@ try {
   }
   const run = (...args) => execFileSync("java", ["-jar", ...args], {cwd:root, encoding:"utf8"}).trim();
   for (const name of ["skill-check.jar", "skill-preview.jar"])
-    assert.equal(run(join(sdk, name), "--version"), version);
-  assert.match(run(join(sdk, "skill-check.jar"), "--packs", "content"), /OK packs 1/);
-  const {previewSkill} = await load("src/preview.ts");
-  const replay = await previewSkill({skills:[{id:"wave", release:[{damage:3}]}]}, {skill:"wave", distance:2, ticks:4});
-  assert.equal(replay.skill.id, "wave");
+    assert.equal(run(join("skill-sdk", name), "--version"), version);
+  assert.match(run(join("skill-sdk", "skill-check.jar"), "--packs", "content"), /OK packs 1/);
+  for (const file of ["src/preview.ts", "dist/preview.js"]) {
+    const {previewSkill} = await load(file);
+    const replay = await previewSkill({skills:[{id:"wave", release:[{damage:3}]}]}, {skill:"wave", distance:2, ticks:4});
+    assert.equal(replay.skill.id, "wave");
+  }
   console.log("OFFLINE_SDK PASS", version, process.platform, Object.keys(files).length);
 } finally {
   rmSync(root, {recursive:true, force:true});

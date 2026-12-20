@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import {cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs';
-import {dirname, join, resolve} from 'node:path';
+import {basename, dirname, join, resolve} from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {spawnSync} from 'node:child_process';
 import {analyze, diagnose, diagnosticsFor} from './diagnose.mjs';
@@ -13,10 +13,10 @@ const checker = existsSync(join(root, 'skill-check.jar')) ? join(root, 'skill-ch
 const [op, ...args] = process.argv.slice(2);
 let phase = 'arguments';
 
-function run(program, argv) {
-  let result = spawnSync(program, argv, {encoding:'utf8', timeout:60000, maxBuffer:32*1024*1024});
+function runJar(path, argv) {
+  const result = spawnSync('java', ['-jar',basename(path),...argv], {cwd:dirname(path), encoding:'utf8', timeout:60000, maxBuffer:32*1024*1024});
   if (result.error) throw result.error;
-  if (result.signal) throw Error(program + ' terminated: ' + result.signal);
+  if (result.signal) throw Error('java terminated: ' + result.signal);
   return result;
 }
 
@@ -38,7 +38,7 @@ function ensureNew(path) {
 
 function checkPacks(root, multi = true) {
   phase='compiler';
-  const result=run('java',['-jar',checker,multi?'--packs':'--pack',root]);
+  const result=runJar(checker,[multi?'--packs':'--pack',root]);
   if (result.status===0) return {ok:true,phase};
   const errors=(result.stderr || result.stdout).replaceAll(root+'/','');
   return {ok:false,phase,diagnostics:diagnosticsFor([errors])};
@@ -46,7 +46,7 @@ function checkPacks(root, multi = true) {
 
 function scenario(pack, file, chase = false) {
   phase = chase ? 'chase' : 'scenario';
-  const r = run('java',['-jar',jar,'--pack',pack,chase?'--chase':'--scenario',file]);
+  const r = runJar(jar,['--pack',pack,chase?'--chase':'--scenario',file]);
   let report;
   try { report = JSON.parse(r.stdout); }
   catch { throw Error(r.stderr || r.stdout || 'Missing scenario report'); }
@@ -64,7 +64,7 @@ async function main() {
     const output=resolve(args[2]);
     ensureNew(output);
     const subject=op==='preview'?['--skill',args[1]]:['--scenario',resolve(args[1])];
-    const result=run('java',['-jar',jar,'--pack',resolve(args[0]),...subject,'--format','html']);
+    const result=runJar(jar,['--pack',resolve(args[0]),...subject,'--format','html']);
     if (!/<html[ >]/i.test(result.stdout) || (result.status!==0 && !(op==='replay' && result.status===1)))
       throw Error(result.stderr || result.stdout.slice(0,1000) || 'Preview failed');
     writeFileSync(output,result.stdout,{flag:'wx'});
