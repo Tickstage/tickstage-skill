@@ -500,7 +500,7 @@ public final class SkillCompiler {
         }
 
         private Action.Projectile projectile(YamlValue body) {
-            var fields = body.fields("speed", "range", "lifetime", "turnRate", "radius", "pierce", "yaw", "pitch", "onHit", "target");
+            var fields = body.fields("speed", "range", "lifetime", "turnRate", "radius", "pierce", "yaw", "pitch", "onHit", "target", "locator");
             var spec = new ProjectileSpec(
                     bounded(fields.require("speed"), 1280, false),
                     distance(fields.require("range")),
@@ -512,7 +512,8 @@ public final class SkillCompiler {
             double pitch = offset(fields.get("pitch"), 90);
             if (fields.get("target") != null && !fields.get("target").string().equals("mob_players"))
                 throw fields.get("target").error("expected mob_players");
-            return new Action.Projectile(spec, actions(fields.require("onHit"), Scope.IMPACT), yaw, pitch, fields.get("target") != null);
+            return new Action.Projectile(spec, actions(fields.require("onHit"), Scope.IMPACT), yaw, pitch, fields.get("target") != null,
+                    fields.get("locator") == null ? null : fields.get("locator").string());
         }
 
         private Action.Damage hit(YamlValue body) {

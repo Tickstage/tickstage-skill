@@ -45,6 +45,46 @@ class SkillEngineTest {
             List.of(actions), java.util.Map.of(), Skill.Target.ENEMY, 0, 1);
     }
 
+    @Test void projectileUsesOnlyReachableNearbyModelSockets() {
+        var base = new Vec3(0,0,0);
+        var socket = new Vec3(0,1,0);
+        for (String name : List.of("heart","missing","blocked","remote")) {
+            var starts = new ArrayList<Vec3>();
+            World host = new World() {
+                @Override public ProjectileWorld projectileWorld() {
+                    return new ProjectileWorld() {
+                        public boolean active(UUID actor) { return true; }
+                        public Optional<Vec3> position(UUID actor) {
+                            return Optional.of(actor.equals(A) ? base : new Vec3(5,0,0));
+                        }
+                        public Optional<Vec3> locator(UUID actor, String key) {
+                            assertEquals(A,actor);
+                            assertEquals(name,key);
+                            return switch (key) {
+                                case "missing" -> Optional.empty();
+                                case "remote" -> Optional.of(new Vec3(0,50,0));
+                                default -> Optional.of(socket);
+                            };
+                        }
+                        public boolean obstructed(UUID owner, Vec3 from, Vec3 to, double r) {
+                            return name.equals("blocked") && to.equals(socket);
+                        }
+                        public Optional<Collision> trace(UUID actor, Vec3 from, Vec3 to, double r, Set<UUID> skip) {
+                            return Optional.empty();
+                        }
+                        public void trail(UUID owner, Vec3 from, Vec3 to) { starts.add(from); }
+                    };
+                }
+            };
+            try (var control = new SkillEngine(host)) {
+                var shot = new Action.Projectile(new ProjectileSpec(10, 16, 40, 0, 0, 0), List.of(HIT), 0, 0, false, name);
+                assertEquals(ACCEPTED, control.cast(A, B, skill(0, 0, shot)));
+                control.tick();
+                assertEquals(name.equals("heart") ? socket : base, starts.getFirst());
+            }
+        }
+    }
+
     @Test void revokedAccessStopsWindupAndManualOrAutomaticChargeWithoutSpending() {
         var pools = new ResourcePool(Map.of("mana", new ResourceDefinition(20, 20, 0)));
         try (var guarded = new SkillEngine(world, pools)) {

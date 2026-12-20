@@ -69,3 +69,9 @@ test("offset validation also checks literal actions in groups and fragments", ()
   // @ts-expect-error
   assert.throws(() => projectile({ ...shot, yaw: null }), /yaw/);
 });
+
+test("projectile sockets survive serialization and reject invalid names", () => {
+  assert.equal(projectile({ ...shot, locator: "heart" }).projectile.locator, "heart");
+  for (const locator of ["", "bad socket", "a".repeat(97)])
+    assert.throws(() => projectile({ ...shot, locator }), /locator/);
+});

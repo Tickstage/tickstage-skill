@@ -134,7 +134,9 @@ export function pull(spec: Motion) {
   return { pull: motion(spec) };
 }
 
-function checkProjectile({ yaw, pitch, target, onHit }: Projectile) {
+function checkProjectile({ yaw, pitch, target, onHit, locator }: Projectile) {
+  if (locator !== undefined && (typeof locator !== "string" || !/^[a-zA-Z0-9_.-]{1,96}$/.test(locator)))
+    throw new RangeError("Invalid projectile locator");
   if (!onHit.length || onHit.length > 16) throw new RangeError("Expected 1..16 impact effects");
   for (const action of onHit) {
     const spatial = "area" in action ? action.area : "zone" in action ? action.zone : undefined;

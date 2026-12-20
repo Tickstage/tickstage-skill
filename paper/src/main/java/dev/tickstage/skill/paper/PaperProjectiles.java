@@ -40,6 +40,32 @@ final class PaperProjectiles implements ProjectileWorld {
         return Optional.of(new Vec3(center.getX(), center.getY(), center.getZ()));
     }
 
+    private java.lang.reflect.Method attachment;
+
+    @Override
+    public Optional<Vec3> locator(UUID actor, String name) {
+        var entity = combat.living(actor);
+        if (entity == null) return Optional.empty();
+        var services = org.bukkit.Bukkit.getServicesManager();
+        try {
+            for (var api : services.getKnownServices()) {
+                if (!api.getName().equals("dev.tickstage.model.ModelApi")) continue;
+                var model = services.load(api);
+                if (model == null) continue;
+                if (attachment == null || attachment.getDeclaringClass() != api)
+                    attachment = api.getMethod("locator", UUID.class, String.class);
+                if (attachment.invoke(model, actor, name) instanceof Location at && at.getWorld() == entity.getWorld()) {
+                    at.checkFinite();
+                    if (entity.getWorld().isChunkLoaded(at.getBlockX() >> 4, at.getBlockZ() >> 4))
+                        return Optional.of(new Vec3(at.getX(), at.getY(), at.getZ()));
+                }
+            }
+        } catch (ReflectiveOperationException | IllegalArgumentException | IllegalStateException unavailable) {
+            // Older or unloading model providers have no usable attachment.
+        }
+        return Optional.empty();
+    }
+
     @Override
     public Optional<Aim> aim(UUID actor) {
         var caster = actor == null ? null : combat.living(actor);

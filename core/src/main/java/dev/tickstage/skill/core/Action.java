@@ -101,7 +101,11 @@ public sealed interface Action {
         }
     }
 
-    record Projectile(ProjectileSpec spec, List<Action> onHit, double yaw, double pitch, boolean mobPlayers) implements Action {
+    record Projectile(ProjectileSpec spec, List<Action> onHit, double yaw, double pitch, boolean mobPlayers, String locator) implements Action {
+        public Projectile(ProjectileSpec spec, List<Action> onHit, double yaw, double pitch, boolean mobPlayers) {
+            this(spec, onHit, yaw, pitch, mobPlayers, null);
+        }
+
         public Projectile(ProjectileSpec spec, List<Action> onHit, double yaw, double pitch) {
             this(spec, onHit, yaw, pitch, false);
         }
@@ -112,6 +116,8 @@ public sealed interface Action {
         }
 
         public Projectile {
+            if (locator != null && !locator.matches("[a-zA-Z0-9_.-]{1,96}"))
+                throw new IllegalArgumentException("Invalid projectile locator");
             Objects.requireNonNull(spec);
             if (!(yaw >= -180 && yaw <= 180 && pitch >= -90 && pitch <= 90))
                 throw new IllegalArgumentException("Expected projectile yaw in [-180,180] and pitch in [-90,90]");

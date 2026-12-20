@@ -1072,17 +1072,26 @@ public final class SkillEngine implements AutoCloseable {
         };
     }
 
+    private Vec3 launchOrigin(UUID owner, Action.Projectile shot, Vec3 fallback) {
+        if (shot.locator() == null) return fallback;
+        var point = space.locator(owner, shot.locator()).orElse(null);
+        // Do not allow a pose or a scaled attachment to bypass nearby cover.
+        if (point == null || point.subtract(fallback).length() > 8
+                || space.obstructed(owner, fallback, point, shot.spec().radius())) return fallback;
+        return point;
+    }
+
     private void launch(UUID owner, UUID primary, String skillId, Action.Projectile shot, Power power, Aim aim, boolean players, Reservations.Claim castClaim) {
         if (flights == null) throw new IllegalStateException("Missing projectile world");
         Vec3 origin, direction;
         if (aim != null) {
-            origin = aim.origin();
+            origin = launchOrigin(owner, shot, aim.origin());
             direction = aim.offset(shot.yaw(), shot.pitch());
         } else {
             var start = space.position(owner);
             var end = space.position(primary);
             if (start.isEmpty() || end.isEmpty()) return;
-            origin = start.get();
+            origin = launchOrigin(owner, shot, start.get());
             direction = end.get().subtract(origin);
             if (direction.length() == 0) return;
         }

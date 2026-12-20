@@ -19,10 +19,12 @@ class ProjectileCompilerTest {
                 release:
                   - projectile:
                       speed: 24
+                      locator: heart
                       range: 32
                       onHit: [{damage: 2}, {fx: spark}, {status: fire}, {removeStatus: fire}]
                 """);
         var shot = assertInstanceOf(Action.Projectile.class, skill.release().getFirst());
+        assertEquals("heart", shot.locator());
         assertEquals(new ProjectileSpec(24, 32, 60, 0, 0.2, 0), shot.spec());
         assertInstanceOf(Action.Damage.class, shot.onHit().getFirst());
         assertEquals(List.of(new Action.Fx("spark"), new Action.Status(fire, 1, false),

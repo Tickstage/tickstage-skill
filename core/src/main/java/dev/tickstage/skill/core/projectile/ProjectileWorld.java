@@ -9,6 +9,8 @@ public interface ProjectileWorld {
 
     default Optional<Aim> aim(UUID actor) { return Optional.empty(); }
 
+    default Optional<Vec3> locator(UUID actor, String name) { return Optional.empty(); }
+
     Optional<Vec3> position(UUID actor);
 
     Optional<Collision> trace(UUID owner, Vec3 from, Vec3 to, double radius, Set<UUID> excluded);

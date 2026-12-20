@@ -49,6 +49,7 @@ export type Immediate =
 export type Impact = Immediate | { area: Area & { at: "point" } } | { zone: Zone & { at: "point" } };
 
 export interface Projectile {
+  locator?: string;
   target?: "mob_players";
   speed: number;
   range: number;
