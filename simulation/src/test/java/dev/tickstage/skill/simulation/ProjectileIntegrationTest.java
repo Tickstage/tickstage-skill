@@ -12,6 +12,23 @@ class ProjectileIntegrationTest {
     private final java.util.UUID player = sim.spawn("blue", 100, 0, 0, 0);
     private final java.util.UUID target = sim.spawn("red", 100, 12, 0, 0);
 
+    @Test void revokedRecipientIsSkippedEvenAfterTheCastEnds() {
+        var shot = new SkillCompiler().compile("shot", """
+                id: shot
+                release:
+                  - projectile: {speed: 20, range: 16, onHit: [{damage: 4}]}
+                """);
+        var permitted = new java.util.concurrent.atomic.AtomicBoolean(true);
+        assertEquals(CastResult.ACCEPTED, sim.engine().castChecked(player, target, shot, 1, () -> true, id -> permitted.get()));
+        assertEquals(0, sim.engine().activeCasts());
+        sim.advance(3);
+        permitted.set(false);
+        sim.advance(16);
+        assertEquals(0, sim.engine().activeProjectiles());
+        assertTrue(sim.hits().isEmpty());
+        assertEquals(CastResult.INVALID_TARGET, sim.engine().castChecked(player, target, shot, 1, () -> true, id -> false));
+    }
+
     @Test void launchedProjectileSurvivesCastAndStopsAtWallAfterHittingBystander() {
         var skill = new SkillCompiler().compile("lance", """
                 id: lance
@@ -24,8 +41,8 @@ class ProjectileIntegrationTest {
                 """);
         var ally = sim.spawn("blue", 100, 1, 0, 0);
         var closer = sim.spawn("red", 100, 3, 0, 0);
-        sim.projectileWorld().addObstacle(new Aabb(new Vec3(5,-1,-1), new Vec3(6,1,1)));
         assertEquals(CastResult.ACCEPTED, sim.engine().cast(player, target, skill));
+        sim.projectileWorld().addObstacle(new Aabb(new Vec3(5,-1,-1), new Vec3(6,1,1)));
         assertEquals(0, sim.engine().activeCasts());
         assertEquals(1, sim.engine().activeProjectiles());
         sim.advance(1);

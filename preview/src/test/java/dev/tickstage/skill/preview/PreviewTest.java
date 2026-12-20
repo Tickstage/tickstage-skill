@@ -124,7 +124,8 @@ class PreviewTest {
 
     @Test void flagsRepeatedHitsOnOneTargetWithoutConflatingSimultaneousAreaTargets() {
         var damage = new Action.Damage(dev.tickstage.skill.core.Formula.compile("2"), "magic");
-        var skill = new Skill("burst", "Burst", 10, 0, true, 0, List.of(damage, damage, damage));
+        var skill = new Skill("burst", "Burst", 10, new Skill.Preparation(0, true, null, null), 0,
+                List.of(damage, damage, damage), java.util.Map.of(), Skill.Target.ENEMY, 0, 1);
         var opts = new Preview.Options();
         opts.id = skill.id();
         var t = Replay.run(new OfflinePack(Map.of(skill.id(), skill), Map.of(), Map.of()), opts);

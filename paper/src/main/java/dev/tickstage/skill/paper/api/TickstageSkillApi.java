@@ -39,6 +39,10 @@ public interface TickstageSkillApi {
         return castAt(caster, point, skillId, 1);
     }
 
+    Result trigger(UUID caster, UUID target, String skillId, int level, BooleanSupplier permit, Predicate<UUID> recipientPermit);
+
+    Result triggerAt(UUID caster, GroundPoint point, String skillId, int level, BooleanSupplier permit, Predicate<UUID> recipientPermit);
+
     record TrackedCast(Result result, CastHandle handle) {
         public TrackedCast {
             java.util.Objects.requireNonNull(result);
@@ -108,6 +112,10 @@ public interface TickstageSkillApi {
     boolean clearCast(CastHandle handle);
 
     int clearOwned(UUID owner);
+
+    default int resetEncounter(UUID owner) { return clearOwned(owner); }
+
+    long revision(String skillId);
 
     String targetType(String skillId);
 

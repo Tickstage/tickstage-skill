@@ -24,11 +24,21 @@ final class ReleasePlan extends AbstractList<Action> implements RandomAccess {
 
         final Set<String> resources = new HashSet<>();
 
-        boolean variables;
+        boolean variables, mobPlayers, resolving, needsParty;
+
+        void selection(AreaTarget target, Condition where) {
+            needsParty |= !target.hostile();
+            if (where == null) return;
+            where.variables().forEach(key -> variable(key, false));
+            explicit.addAll(where.attributes());
+            resources.addAll(where.resources());
+        }
         boolean owner;
         void variable(Variables.Key key, boolean objectReaction) {
             if (!objectReaction && key.scope() == Variables.Scope.OBJECT)
                 throw new IllegalArgumentException("Object variable outside object context: " + key.name());
+            if (key.scope() == Variables.Scope.ZONE && !resolving)
+                throw new IllegalArgumentException("zone.count requires zone.onResolve.members");
             variables = true;
             owner |= key.scope() == Variables.Scope.OWNER;
         }
@@ -46,7 +56,7 @@ final class ReleasePlan extends AbstractList<Action> implements RandomAccess {
         }
     }
     final int shots, zones;
-    final boolean variables, owner;
+    final boolean variables, owner, mobPlayers;
     final Action objectAction;
     final boolean needsParty, hasMotion;
 
@@ -54,6 +64,7 @@ final class ReleasePlan extends AbstractList<Action> implements RandomAccess {
         actions = List.copyOf(source);
         var dependencies = Skill.inspect(actions);
         variables = dependencies.variables;
+        mobPlayers = dependencies.mobPlayers;
         owner = dependencies.owner;
         int first = 0;
         while (first < actions.size() && actions.get(first) instanceof Action.Write) first++;
@@ -69,24 +80,25 @@ final class ReleasePlan extends AbstractList<Action> implements RandomAccess {
         dependencies.explicit.addAll(dependencies.implicit);
         builtinAttributes = dependencies.implicit.isEmpty() ? explicitAttributes : Set.copyOf(dependencies.explicit);
         int shots = 0, areas = 0;
-        boolean needsParty = false;
         boolean hasMotion = false;
         for (var action : actions) {
-            if (action instanceof Action.Zone zone) {
-                areas++;
-                needsParty |= zone.spec().target() != AreaTarget.ENEMIES;
-            }
-            if (action instanceof Action.Area area) needsParty |= !area.target().hostile();
+            if (action instanceof Action.Zone) areas++;
             if (action instanceof Action.Motion) hasMotion = true;
-            if (action instanceof Action.Projectile) shots++;
+            if (action instanceof Action.Projectile shot) {
+                shots++;
+                areas += shot.reservedZones();
+            }
             if (action instanceof Action.Repeat repeat) {
                 for (var item : repeat.effects())
-                    if (item instanceof Action.Projectile) shots += repeat.count();
+                    if (item instanceof Action.Projectile shot) {
+                        shots += repeat.count();
+                        areas += shot.reservedZones() * repeat.count();
+                    }
             }
         }
         this.shots = shots;
         this.zones = areas;
-        this.needsParty = needsParty;
+        this.needsParty = dependencies.needsParty;
         this.hasMotion = hasMotion;
     }
 

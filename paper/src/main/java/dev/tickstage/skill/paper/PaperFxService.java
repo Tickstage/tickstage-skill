@@ -72,6 +72,15 @@ final class PaperFxService implements TickstageFxApi {
         return playback.size();
     }
 
+    int retireReplaced(Map<String, Playback> next) {
+        checkOpen();
+        Set<Playback> retired = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        catalog.get().forEach((id, old) -> {
+            if (next.get(id) != old) retired.add(old);
+        });
+        return retired.isEmpty() ? 0 : playback.retire(retired);
+    }
+
     void close() {
         checkThread();
         playback = null;

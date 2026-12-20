@@ -36,15 +36,8 @@ final class BukkitBackend implements FxBackend {
     private final NamespacedKey instanceKey;
     private final Map<String, ItemStack> stacks = new HashMap<>();
     private final Map<String, Particle> particles = new HashMap<>();
-    private int followSmoothing;
-
-    BukkitBackend(NamespacedKey instanceKey, int followSmoothing) {
+    BukkitBackend(NamespacedKey instanceKey) {
         this.instanceKey = instanceKey;
-        this.followSmoothing = followSmoothing;
-    }
-
-    void setFollowSmoothing(int ticks) {
-        this.followSmoothing = Math.max(0, Math.min(59, ticks));
     }
 
     private ItemStack stack(String model) {
@@ -90,7 +83,7 @@ final class BukkitBackend implements FxBackend {
             e.setViewRange((float) spec.viewRange());
             e.setInterpolationDelay(0);
             e.setInterpolationDuration(0);
-            e.setTeleportDuration(followSmoothing);
+            e.setTeleportDuration(2);
             e.setTransformation(toBukkit(initial));
         });
         return new H(d);

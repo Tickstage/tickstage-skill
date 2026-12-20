@@ -48,7 +48,9 @@ class ZoneEngineTest {
     }
 
     private static ZoneSpec spec(boolean atCaster, int duration, int interval) {
-        return new ZoneSpec(SHAPE, atCaster, 4, true, duration, interval, ENTER, PULSE, EXIT, EXPIRE);
+        return new ZoneSpec(SHAPE, atCaster ? AreaAnchor.CASTER : AreaAnchor.TARGET, 4, true, duration, interval,
+                ENTER, PULSE, EXIT, EXPIRE,
+                null, AreaTarget.ENEMIES, null, null, AreaQuery.Selection.DEFAULT);
     }
 
     private void ticks(int count) {
@@ -120,18 +122,16 @@ class ZoneEngineTest {
         var host = new World() {
             @Override public boolean pointActive(UUID caster, GroundPoint point) { return true; }
             @Override public AreaQuery areas() {
-                return new AreaQuery() {
-                    public List<UUID> enemies(UUID caster, UUID center, UUID aim, AreaShape shape, int limit, boolean sight) {
-                        throw new AssertionError();
-                    }
-                    public List<UUID> atPoint(UUID caster, GroundPoint point, AreaShape shape, int limit,
-                                              boolean sight, AreaTarget target) { return List.of(A); }
+                return search -> {
+                    assertNotNull(search.point());
+                    return List.of(A);
                 };
             }
         };
         var point = new GroundPoint(B, new dev.tickstage.skill.core.projectile.Vec3(1, 0, 0), 0);
-        var fixed = new ZoneSpec(SHAPE, AreaAnchor.POINT, 4, true, 6, 3, ENTER, PULSE, EXIT, EXPIRE,
-                "fixed", AreaTarget.ENEMIES);
+        var fixed = new ZoneSpec(SHAPE, AreaAnchor.POINT, 4, true, 6, 3,
+                ENTER, PULSE, EXIT, EXPIRE,
+                "fixed", AreaTarget.ENEMIES, null, null, AreaQuery.Selection.DEFAULT);
         var zones = new ZoneEngine(host, (id, caster, target, center, skill, actions) -> fail());
         assertTrue(zones.createAt(CASTER, point, "field", fixed, (id, caster, target, center, skill, actions) -> {
             assertTrue(zones.current(id));
@@ -281,18 +281,24 @@ class ZoneEngineTest {
     void specRejectsInvalidSchedulingShapesAndDelayedEffects() {
         assertThrows(IllegalArgumentException.class, () -> spec(true, 0, 1));
         assertThrows(IllegalArgumentException.class, () -> spec(true, 1, 0));
-        assertThrows(IllegalArgumentException.class, () -> new ZoneSpec(new AreaShape.Cone(1, 1),
-                true, 1, true, 1, 1, ENTER, PULSE, EXIT, EXPIRE));
-        assertThrows(IllegalArgumentException.class, () -> new ZoneSpec(SHAPE, true, 65,
-                true, 1, 1, ENTER, PULSE, EXIT, EXPIRE));
-        assertThrows(IllegalArgumentException.class, () -> new ZoneSpec(SHAPE, true, 1,
-                true, 1, 1, List.of(new Action.Delay(1)), PULSE, EXIT, EXPIRE));
-        assertThrows(IllegalArgumentException.class, () -> new ZoneSpec(SHAPE, true, 1,
-                true, 1, 1, List.of(), List.of(), List.of(), List.of()));
+        assertThrows(IllegalArgumentException.class, () -> new ZoneSpec(new AreaShape.Cone(1, 1), AreaAnchor.CASTER, 1, true, 1, 1,
+                ENTER, PULSE, EXIT, EXPIRE,
+                null, AreaTarget.ENEMIES, null, null, AreaQuery.Selection.DEFAULT));
+        assertThrows(IllegalArgumentException.class, () -> new ZoneSpec(SHAPE, AreaAnchor.CASTER, 65, true, 1, 1,
+                ENTER, PULSE, EXIT, EXPIRE,
+                null, AreaTarget.ENEMIES, null, null, AreaQuery.Selection.DEFAULT));
+        assertThrows(IllegalArgumentException.class, () -> new ZoneSpec(SHAPE, AreaAnchor.CASTER, 1, true, 1, 1,
+                List.of(new Action.Delay(1)), PULSE, EXIT, EXPIRE,
+                null, AreaTarget.ENEMIES, null, null, AreaQuery.Selection.DEFAULT));
+        assertThrows(IllegalArgumentException.class, () -> new ZoneSpec(SHAPE, AreaAnchor.CASTER, 1, true, 1, 1,
+                List.of(), List.of(), List.of(), List.of(),
+                null, AreaTarget.ENEMIES, null, null, AreaQuery.Selection.DEFAULT));
     }
 
     private static ZoneSpec named(boolean atCaster, String key) {
-        return new ZoneSpec(SHAPE, atCaster, 4, true, 6, 3, ENTER, PULSE, EXIT, EXPIRE, key);
+        return new ZoneSpec(SHAPE, atCaster ? AreaAnchor.CASTER : AreaAnchor.TARGET, 4, true, 6, 3,
+                ENTER, PULSE, EXIT, EXPIRE,
+                key, AreaTarget.ENEMIES, null, null, AreaQuery.Selection.DEFAULT);
     }
 
     @Test void optionalKeyUsesSkillIdRulesAndUnnamedZonesRemainIndependent() {
@@ -486,7 +492,8 @@ class ZoneEngineTest {
 
     private static ZoneSpec visual(String name, String id) {
         return new ZoneSpec(SHAPE, AreaAnchor.CASTER, 4, true, 6, 2,
-                ENTER, PULSE, EXIT, EXPIRE, name, AreaTarget.ENEMIES, new Action.Fx(id, Action.Fx.Anchor.CASTER));
+                ENTER, PULSE, EXIT, EXPIRE,
+                name, AreaTarget.ENEMIES, new Action.Fx(id, Action.Fx.Anchor.CASTER), null, AreaQuery.Selection.DEFAULT);
     }
 
     @Test void boundariesAreIndependentOfVictimCountAndNeverRedrawnOnExpiry() {
@@ -501,7 +508,7 @@ class ZoneEngineTest {
         };
         var zones = new ZoneEngine(host, (id, caster, target, center, skill, effects) -> {});
         inside = List.of();
-        zones.create(CASTER, A, "ice", visual("ice", ZoneSpec.BOUNDARY));
+        zones.create(CASTER, A, "ice", visual("ice", Action.Fx.BOUNDARY));
         inside = List.of(A, B);
         for (int i = 0; i < 6; i++) zones.tick();
         assertEquals(List.of(1L, 2L, 3L), times);
@@ -583,12 +590,12 @@ class ZoneEngineTest {
     private class World implements CombatWorld {
         public boolean active(UUID actor) { return !dead.contains(actor); }
         public AreaQuery areas() {
-            return (caster, center, aim, shape, limit, sight) -> {
-                assertEquals(anchor, center);
-                assertEquals(center, aim);
-                assertEquals(SHAPE, shape);
-                assertEquals(4, limit);
-                assertTrue(sight);
+            return search -> {
+                assertEquals(anchor, search.center());
+                assertEquals(search.center(), search.primary());
+                assertEquals(SHAPE, search.shape());
+                assertEquals(4, search.limit());
+                assertTrue(search.sight());
                 samples++;
                 duringQuery.run();
                 return inside;

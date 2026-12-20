@@ -20,6 +20,8 @@ import java.util.function.Supplier;
 import java.util.function.Consumer;
 
 final class PaperSkillService implements TickstageSkillApi {
+    private static final java.util.concurrent.atomic.AtomicLong GENERATION = new java.util.concurrent.atomic.AtomicLong();
+    private final Map<String, Long> revisions = new java.util.HashMap<>();
     private final BooleanSupplier primaryThread;
     private SkillEngine engine;
     private CastMetrics metrics;
@@ -46,6 +48,21 @@ final class PaperSkillService implements TickstageSkillApi {
         this.engine = Objects.requireNonNull(engine);
         this.catalog = Objects.requireNonNull(catalog);
         this.primaryThread = Objects.requireNonNull(primaryThread);
+        published(Set.of());
+    }
+
+    void published(Set<String> retired) {
+        var current = catalog.get().keySet();
+        revisions.keySet().retainAll(current);
+        long revision = GENERATION.incrementAndGet();
+        for (String id : current) {
+            if (retired.contains(id) || !revisions.containsKey(id)) revisions.put(id, revision);
+        }
+    }
+
+    @Override public long revision(String skillId) {
+        checkThread();
+        return engine == null || skillId == null ? 0 : revisions.getOrDefault(skillId, 0L);
     }
 
     private void checkThread() {
@@ -87,6 +104,27 @@ final class PaperSkillService implements TickstageSkillApi {
         Skill skill = skillId == null ? null : catalog.get().get(skillId);
         if (skill == null) return Result.UNKNOWN_SKILL;
         return translate(metrics.castAt(caster, point, skill, level, permit, recipientPermit));
+    }
+
+    @Override public Result trigger(UUID caster, UUID target, String skillId, int level, BooleanSupplier permit,
+                                    Predicate<UUID> recipientPermit) {
+        return triggerInternal(caster, target, null, skillId, level, permit, recipientPermit);
+    }
+
+    @Override public Result triggerAt(UUID caster, GroundPoint point, String skillId, int level, BooleanSupplier permit,
+                                      Predicate<UUID> recipientPermit) {
+        if (point == null) return Result.INVALID_TARGET;
+        return triggerInternal(caster, null, point, skillId, level, permit, recipientPermit);
+    }
+
+    private Result triggerInternal(UUID caster, UUID target, GroundPoint point, String id, int level,
+                                   BooleanSupplier permit, Predicate<UUID> recipients) {
+        checkThread();
+        if (engine == null) return Result.CLOSED;
+        if (events.delivering()) return Result.BUSY;
+        var skill = id == null ? null : catalog.get().get(id);
+        if (skill == null) return Result.UNKNOWN_SKILL;
+        return translate(engine.trigger(caster, target, point, skill, level, permit, recipients));
     }
 
     @Override
@@ -174,6 +212,11 @@ final class PaperSkillService implements TickstageSkillApi {
         return !events.delivering() && engine.clearCast(Objects.requireNonNull(handle));
     }
 
+    @Override public int resetEncounter(UUID owner) {
+        checkOpen();
+        return events.delivering() ? 0 : engine.resetEncounter(Objects.requireNonNull(owner));
+    }
+
     @Override public int clearOwned(UUID owner) {
         checkOpen();
         return events.delivering() ? 0 : engine.clearOwned(Objects.requireNonNull(owner));
@@ -183,7 +226,7 @@ final class PaperSkillService implements TickstageSkillApi {
     public String targetType(String skillId) {
         checkOpen();
         var skill = skillId == null ? null : catalog.get().get(skillId);
-        return skill == null ? "" : skill.target().name().toLowerCase(java.util.Locale.ROOT);
+        return skill == null ? "" : skill.target() == Skill.Target.MOB_PLAYER ? "enemy" : skill.target().name().toLowerCase(java.util.Locale.ROOT);
     }
 
     @Override
@@ -296,6 +339,7 @@ final class PaperSkillService implements TickstageSkillApi {
         checkThread();
         List.copyOf(subscriptions).forEach(Subscription::close);
         ledger.clear();
+        revisions.clear();
         engine = null;
         metrics = null;
         catalog = null;

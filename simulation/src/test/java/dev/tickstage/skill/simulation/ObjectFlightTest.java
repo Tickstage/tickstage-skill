@@ -94,7 +94,7 @@ class ObjectFlightTest {
 
     @Test void solidWallBlocksEveryOutgoingSword() {
         command("attack");
-        sim.projectileWorld().addObstacle(new Aabb(new Vec3(6, -3, -6), new Vec3(7, 5, 6)));
+        sim.projectileWorld().addObstacle(new Aabb(new Vec3(6, .01, -6), new Vec3(7, 5, 6)));
         sim.advance(80);
         assertEquals(12, events(Kind.BLOCKED));
         for (var event : sim.objectEvents()) {

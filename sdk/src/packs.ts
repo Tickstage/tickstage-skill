@@ -23,9 +23,12 @@ export function orderPacks(packs: readonly NamedSkillPack[]): NamedSkillPack[] {
   const byId = new Map<string, NamedSkillPack>();
   const owners = new Map<string, string>();
   for (const pack of packs as readonly NamedSkillPack[]) {
-    mapping(pack, ["id", "namespaces", "depends", "displays", "skills", "statuses", "resources", "passives",
+    mapping(pack, ["id", "apiOnly", "namespaces", "depends", "displays", "skills", "statuses", "resources", "passives",
       "bindings", "fragments", "combos"]);
     const { id, namespaces = [id], depends = [], displays } = pack;
+    if (pack.apiOnly !== undefined && typeof pack.apiOnly !== "boolean") throw new TypeError("Expected boolean apiOnly");
+    if (pack.apiOnly && (pack.bindings?.length || pack.combos?.length || pack.passives?.length))
+      throw new RangeError("API-only packs cannot define managed inputs");
     if (byId.has(packId(id))) throw new RangeError("Duplicate pack " + id);
     byId.set(id, pack);
     ids(depends, "dependency", 0);

@@ -42,7 +42,6 @@ final class StudioFrames implements FxBackend {
     int dropped() { return dropped; }
 
     private static final int MAX_POSES = 16_384;
-    private static final PlayOptions HOLD = PlayOptions.DEFAULT.withUntilStopped(true);
     private final Map<Long, UUID> active = new HashMap<>();
     private final Set<Display> live = new LinkedHashSet<>();
     private final List<Replay.Frame> frames;
@@ -98,7 +97,7 @@ final class StudioFrames implements FxBackend {
         if (operations > 2_000_000) throw new IllegalArgumentException("三维特效指令过多，请减少目标或缩短回放");
         var anchor = new RecordedAnchor(e, playback.anchorFixed());
         try {
-            var options = phase.equals("start") ? HOLD : PlayOptions.DEFAULT;
+            var options = phase.equals("start") ? PlayOptions.HOLD : PlayOptions.DEFAULT;
             var instance = manager.play(playback, anchor, options.withTag(Long.toString(id)));
             if (instance.running()) active.put(id, instance.id());
         } catch (InstanceManager.LimitException budget) {

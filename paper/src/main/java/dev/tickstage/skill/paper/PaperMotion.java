@@ -3,6 +3,7 @@ package dev.tickstage.skill.paper;
 import dev.tickstage.skill.core.motion.MotionSpec;
 import dev.tickstage.skill.core.motion.MotionWorld;
 import dev.tickstage.skill.core.projectile.Vec3;
+import io.papermc.paper.entity.TeleportFlag.Relative;
 import org.bukkit.Server;
 import org.bukkit.World;
 import org.bukkit.entity.Enemy;
@@ -39,6 +40,20 @@ final class PaperMotion implements MotionWorld {
                 || !combat.validHit(source, victim)) return Optional.empty();
         if (kind != MotionSpec.Kind.DASH && (!(victim instanceof Enemy) || victim instanceof Player))
             return Optional.empty();
+        return frame(source, victim);
+    }
+
+    @Override
+    public Optional<Frame> mobPlayerFrame(UUID caster, UUID target) {
+        if (!server.isPrimaryThread()) return Optional.empty();
+        var source = combat.living(caster);
+        var victim = combat.living(target);
+        if (!(source instanceof Enemy) || source instanceof Player || !(victim instanceof Player)
+                || !PaperTargets.PLAYERS.allowed(source, victim)) return Optional.empty();
+        return frame(source, victim);
+    }
+
+    private static Optional<Frame> frame(LivingEntity source, LivingEntity victim) {
         var a = center(source);
         var b = center(victim);
         double dx = Math.abs(a.x() - b.x()), dz = Math.abs(a.z() - b.z());
@@ -59,7 +74,10 @@ final class PaperMotion implements MotionWorld {
                 || actor.isInsideVehicle() || !actor.getPassengers().isEmpty()) return false;
         if (!clear(actor, delta)) return false;
         var destination = actor.getLocation().add(delta.x(), 0, delta.z());
-        if (!actor.teleport(destination.clone(), TeleportCause.PLUGIN)) return false;
+        if (actor instanceof Player player) {
+            if (!player.teleport(destination.clone(), TeleportCause.PLUGIN, Relative.VELOCITY_X, Relative.VELOCITY_Y,
+                    Relative.VELOCITY_Z, Relative.VELOCITY_ROTATION)) return false;
+        } else if (!actor.teleport(destination.clone(), TeleportCause.PLUGIN)) return false;
         var actual = actor.getLocation();
         return actual.getWorld() == destination.getWorld() && actual.distanceSquared(destination) < 1e-10;
     }

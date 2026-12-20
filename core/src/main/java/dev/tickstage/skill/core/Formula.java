@@ -11,6 +11,7 @@ import java.util.regex.Pattern;
 
 public final class Formula {
     public interface Context extends Attributes.Base {
+        default boolean inZone(UUID source, UUID target, String id) { return false; }
         int stacks(UUID source, UUID target, String id);
         double resource(UUID actor, String id);
 
@@ -283,6 +284,11 @@ public final class Formula {
             }
             String token = text.substring(start, at);
             if (token.startsWith("param.")) return inline(token, depth);
+            if (token.equals("zone.count") && skill) {
+                var key = new Variables.Key(Variables.Scope.ZONE, "count");
+                bindings.variables.add(key);
+                return (w, c, t, level, saved) -> context(w).variable(key);
+            }
             if (token.startsWith("var.")) {
                 if (!skill) throw error(token + " requires a skill formula");
                 Variables.Key key;
@@ -301,10 +307,12 @@ public final class Formula {
             if (token.matches("(caster|target)\\.[a-z][a-z0-9_]*")) {
                 boolean caster = token.startsWith("caster.");
                 String key = token.substring(7);
-                if ((key.equals("stacks") || key.equals("resource")) && take('(')) {
+                if ((key.equals("stacks") || key.equals("resource") || key.equals("in_zone")) && take('(')) {
                     if (!skill) throw error(token + " requires a skill formula");
                     if (depth >= 24) throw error("Nesting limit exceeded");
                     String id = argument();
+                    if (key.equals("in_zone"))
+                        return (w, c, t, level, saved) -> context(w).inZone(c, caster ? c : t, id) ? 1 : 0;
                     if (key.equals("stacks")) {
                         bindings.statuses.add(id);
                         return (w, c, t, level, saved) -> context(w).stacks(c, caster ? c : t, id);

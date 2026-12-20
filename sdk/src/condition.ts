@@ -6,10 +6,14 @@ export type Formula = string | number;
 declare const validated: unique symbol;
 export type Condition = string & { readonly [validated]: true };
 
-function lookup(actor: Target, name: "stacks" | "resource", id: string): string {
+function lookup(actor: Target, name: "stacks" | "resource" | "in_zone", id: string): string {
   if (actor !== "caster" && actor !== "target") throw new RangeError("Expected caster or target");
   identifier(id);
   return `${actor}.${name}(${id})`;
+}
+
+export function inZone(skill: string): Condition {
+  return compare(lookup("target", "in_zone", skill), "==", 1);
 }
 
 export function stacks(id: string, actor: Target = "target"): string {
@@ -32,7 +36,7 @@ export function operand(value: Formula): string {
   const text = String(value).trim();
   if (text.length > 256) throw new RangeError("Formula exceeds 256 characters");
   let at = 0;
-  const token = /(?:caster|target)\.(?:stacks|resource)\s*\(([^()]*)\)|var\.(?:cast|owner|object)\.[a-z][a-z0-9_]{0,31}|param\.[a-z][a-z0-9_]{0,31}|skill\.level|(?:caster|target)\.[a-z][a-z0-9_]*|[0-9]+(?:\.[0-9]+)?/y;
+  const token = /(?:caster|target)\.(?:stacks|resource|in_zone)\s*\(([^()]*)\)|var\.(?:cast|owner|object)\.[a-z][a-z0-9_]{0,31}|param\.[a-z][a-z0-9_]{0,31}|skill\.level|zone\.count|(?:caster|target)\.[a-z][a-z0-9_]*|[0-9]+(?:\.[0-9]+)?/y;
   function peek() {
     while (at < text.length && /[ \r\n\t]/.test(text[at])) at++;
     return text[at];

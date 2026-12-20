@@ -1,5 +1,7 @@
 package dev.tickstage.skill.simulation;
 
+import dev.tickstage.skill.core.geometry.AreaTarget;
+import dev.tickstage.skill.core.geometry.AreaQuery;
 import dev.tickstage.skill.compiler.SkillCompiler;
 import dev.tickstage.skill.compiler.StatusCompiler;
 import dev.tickstage.skill.core.DamageRequest;
@@ -87,10 +89,10 @@ class PartyIntegrationTest {
         var shape = new AreaShape.Sphere(5);
         sim.projectileWorld().addObstacle(new Aabb(new Vec3(-1.2, -1, -1), new Vec3(-1, 1, 1)));
         for (int pass = 0; pass < 2; pass++) {
-            assertEquals(List.of(owner), sim.areas().allies(owner, owner, owner, shape, 1, true, true));
-            assertEquals(List.of(friend), sim.areas().allies(owner, owner, owner, shape, 3, true, false));
-            assertEquals(List.of(friend, other), sim.areas().allies(owner, owner, owner, shape, 3, false, false));
-            assertEquals(List.of(attacker), sim.areas().enemies(owner, owner, owner, shape, 3, false));
+            assertEquals(List.of(owner), sim.areas().select(search(owner, owner, owner, shape, 1, true, AreaTarget.PARTY)));
+            assertEquals(List.of(friend), sim.areas().select(search(owner, owner, owner, shape, 3, true, AreaTarget.ALLIES)));
+            assertEquals(List.of(friend, other), sim.areas().select(search(owner, owner, owner, shape, 3, false, AreaTarget.ALLIES)));
+            assertEquals(List.of(attacker), sim.areas().select(search(owner, owner, owner, shape, 3, false, AreaTarget.ENEMIES)));
             for (int i = 0; i < 80; i++) sim.spawn("blue", 20, i + 20, 0, 0);
         }
     }
@@ -167,5 +169,10 @@ class PartyIntegrationTest {
         assertEquals(3, sim.engine().attributes().get(friend, "attack"));
         sim.advance(3);
         assertEquals(1, sim.engine().attributes().get(friend, "attack"));
+    }
+
+    private static AreaQuery.Search search(UUID caster, UUID center, UUID aim, AreaShape shape,
+                                           int limit, boolean sight, AreaTarget target) {
+        return new AreaQuery.Search(caster, center, aim, null, null, shape, limit, sight, target, AreaQuery.Sort.NEAREST, id -> true);
     }
 }

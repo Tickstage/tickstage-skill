@@ -38,7 +38,7 @@ export function defineStatus(definition: StatusDefinition): StatusDefinition {
     if (typeof amount === "string" && /\bskill\.level\b/.test(amount)) {
       throw new RangeError("Status damage cannot reference skill.level");
     }
-    if (typeof amount === "string" && /\b(?:caster|target)\.(?:stacks|resource)\s*\(/.test(amount)) {
+    if (typeof amount === "string" && /\b(?:caster|target)\.(?:stacks|resource|in_zone)\s*\(/.test(amount)) {
       throw new RangeError("Status damage cannot read stacks or resource balances");
     }
     if (typeof hit === "object") {

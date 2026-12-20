@@ -1,0 +1,34 @@
+{
+  "id": "eclipse:moon_well",
+  "name": "月井",
+  "target": {
+    "type": "point",
+    "range": 48
+  },
+  "release": [
+    {
+      "zone": {
+        "at": "point",
+        "target": "mob_players",
+        "shape": "cylinder",
+        "radius": 1.8,
+        "height": 3.6,
+        "duration": "72000t",
+        "interval": "2t",
+        "limit": 64,
+        "sight": false,
+        "fx": "tickstage:boundary",
+        "onEnter": [
+          {
+            "fx": "tickstage:guard_ring"
+          }
+        ],
+        "onExit": [
+          {
+            "removeStatus": "eclipse:channel"
+          }
+        ]
+      }
+    }
+  ]
+}

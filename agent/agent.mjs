@@ -55,7 +55,9 @@ function scenario(pack, file, chase = false) {
 
 let importTS;
 async function main() {
-  if (!op || op === 'help') return {ok:true,commands:['init NEW_DIR [PACK_ID]','check-packs ROOT','mechanisms [NAME]',
+  const version = JSON.parse(readFileSync(join(root, "sdk/package.json"), "utf8")).version;
+  if (op === "--version" || op === "version") return {ok:true,version};
+  if (!op || op === 'help') return {ok:true,version,commands:['init NEW_DIR [PACK_ID]','check-packs ROOT','mechanisms [NAME]',
     'check PROJECT','build PROJECT NEW_PACK','verify PROJECT NEW_PACK','scenario PACK FILE.json','chase PACK GROUP NEW.json','preview PACK SKILL NEW.html','replay PACK SCENARIO.json NEW.html']};
   if ((op === 'preview' || op === 'replay') && args.length === 3) {
     phase=op;

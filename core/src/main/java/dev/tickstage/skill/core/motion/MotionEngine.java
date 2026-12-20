@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.Set;
+import java.util.function.Predicate;
 
 public final class MotionEngine implements AutoCloseable {
     private final MotionWorld world;
@@ -31,13 +32,17 @@ public final class MotionEngine implements AutoCloseable {
     }
 
     public boolean startDash(UUID actor, Vec3 direction, MotionSpec spec, String skill) {
+        return startDash(actor, direction, spec, skill, 0);
+    }
+
+    public boolean startDash(UUID actor, Vec3 direction, MotionSpec spec, String skill, long castId) {
         if (spec == null || spec.kind() != MotionSpec.Kind.DASH) return false;
         var heading = MotionPlan.dashHeading(direction);
         if (heading == null) return false;
         UUID origin = dashWorld(actor);
         if (origin == null) return false;
         var plan = new MotionPlan(spec, heading, spec.distance());
-        replace(new Track(actor, null, actor, origin, plan, skill));
+        replace(new Track(actor, null, actor, origin, plan, skill, castId, null));
         return true;
     }
 
@@ -61,16 +66,27 @@ public final class MotionEngine implements AutoCloseable {
     }
 
     public boolean start(UUID caster, UUID target, MotionSpec spec, String skill) {
+        return start(caster, target, spec, skill, 0);
+    }
+
+    public boolean start(UUID caster, UUID target, MotionSpec spec, String skill, long castId) {
+        return start(caster, target, spec, skill, castId, null);
+    }
+
+    public boolean start(UUID caster, UUID target, MotionSpec spec, String skill, long castId,
+                         Predicate<UUID> playerPermit) {
         if (closed || starting || target == null || caster.equals(target)) return false;
+        if (playerPermit != null && spec.kind() == MotionSpec.Kind.DASH) return false;
         starting = true;
         try {
             long before = cancellations;
-            var frame = world.frame(caster, target, spec.kind());
+            var frame = playerPermit == null ? world.frame(caster, target, spec.kind())
+                    : world.mobPlayerFrame(caster, target);
             if (closed || before != cancellations || frame.isEmpty()) return false;
             var plan = MotionPlan.create(spec, frame.get());
             if (plan.isEmpty()) return false;
             var mover = spec.kind() == MotionSpec.Kind.DASH ? caster : target;
-            replace(new Track(caster, target, mover, frame.get().world(), plan.get(), skill));
+            replace(new Track(caster, target, mover, frame.get().world(), plan.get(), skill, castId, playerPermit));
             return true;
         } catch (RuntimeException error) {
             report(caster, error);
@@ -109,6 +125,21 @@ public final class MotionEngine implements AutoCloseable {
         if (track == null) return false;
         unindex(track);
         return true;
+    }
+
+    public int countCast(UUID source, long castId) {
+        var self = tracks.get(source);
+        int count = self != null && self.caster.equals(source) && self.castId == castId ? 1 : 0;
+        for (var t = byCounterpart.get(source); t != null; t = t.next)
+            if (t.caster.equals(source) && t.castId == castId) count++;
+        return count;
+    }
+
+    public int clearSource(UUID source, long castId) {
+        var selected = tracks.values().stream().filter(t -> t.caster.equals(source)
+                && (castId == 0 || t.castId == castId)).toList();
+        selected.forEach(this::finish);
+        return selected.size();
     }
 
     public int clearSkills(Set<String> ids) {
@@ -153,7 +184,15 @@ public final class MotionEngine implements AutoCloseable {
         if (track.target == null) {
             if (!track.world.equals(world.dashWorld(track.caster).orElse(null))) return false;
         } else {
-            var frame = world.frame(track.caster, track.target, plan.spec().kind());
+            if (track.playerPermit != null) {
+                try {
+                    if (!track.playerPermit.test(track.target) || tracks.get(track.mover) != track) return false;
+                } catch (RuntimeException | LinkageError denied) {
+                    return false;
+                }
+            }
+            var frame = track.playerPermit == null ? world.frame(track.caster, track.target, plan.spec().kind())
+                    : world.mobPlayerFrame(track.caster, track.target);
             if (frame.isEmpty() || !frame.get().world().equals(track.world)) return false;
             gap = plan.gap(frame.get());
         }
@@ -174,12 +213,17 @@ public final class MotionEngine implements AutoCloseable {
         final UUID caster, target, mover, world;
         final MotionPlan plan;
         final String skill;
+        final long castId;
+        final Predicate<UUID> playerPermit;
         int age;
         Track previous, next;
 
         UUID counterpart() { return mover.equals(caster) ? target : caster; }
 
-        Track(UUID caster, UUID target, UUID mover, UUID world, MotionPlan plan, String skill) {
+        Track(UUID caster, UUID target, UUID mover, UUID world, MotionPlan plan, String skill, long castId,
+              Predicate<UUID> playerPermit) {
+            this.playerPermit = playerPermit;
+            this.castId = castId;
             this.skill = skill;
             this.caster = caster;
             this.target = target;

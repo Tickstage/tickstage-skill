@@ -13,7 +13,7 @@ public final class Variables {
     public static final double MAX_VALUE = 1_000_000_000d;
     private static final Pattern NAME = Pattern.compile("[a-z][a-z0-9_]{0,31}");
 
-    public enum Scope { CAST, OBJECT, OWNER }
+    public enum Scope { CAST, OBJECT, OWNER, ZONE }
 
     public record Key(Scope scope, String name) {
         public Key {
@@ -70,7 +70,13 @@ public final class Variables {
         public void clear() { frame.data = null; }
     }
 
+    private int zoneCount;
     private final Owner owner;
+    public Variables resolving(int count) {
+        var resolved = new Variables(owner, cast, object);
+        resolved.zoneCount = count;
+        return resolved;
+    }
     private final Frame cast;
     private final Frame object;
 
@@ -115,6 +121,7 @@ public final class Variables {
 
     private Frame frame(Key key) {
         return switch (key.scope()) {
+            case ZONE -> throw new IllegalStateException("zone.count is read only");
             case CAST -> cast;
             case OWNER -> owner.frame;
             case OBJECT -> {
@@ -124,7 +131,10 @@ public final class Variables {
         };
     }
 
-    public double get(Key key) { return frame(key).get(key.name()); }
+    public double get(Key key) {
+        if (key.scope() == Scope.ZONE && zoneCount > 0) return zoneCount;
+        return frame(key).get(key.name());
+    }
     public void set(Key key, double value) { frame(key).put(key.name(), value); }
 
     public void add(Key key, double delta) {
@@ -137,6 +147,7 @@ public final class Variables {
         return new Formula.Context() {
             @Override public double get(UUID actor, String key) { return world.get(actor, key); }
             @Override public double resource(UUID actor, String id) { return world.resource(actor, id); }
+            @Override public boolean inZone(UUID source, UUID target, String id) { return world.inZone(source, target, id); }
             @Override public int stacks(UUID source, UUID target, String id) { return world.stacks(source, target, id); }
             @Override public double variable(Key key) { return Variables.this.get(key); }
         };

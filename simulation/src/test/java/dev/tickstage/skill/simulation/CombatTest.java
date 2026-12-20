@@ -10,8 +10,8 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 class CombatTest {
-    private final Skill skill = new Skill("bolt", "雷击", 20, 0, true, 0,
-            List.of(new Action.Damage(Formula.compile("caster.attack * 2"), "magic")));
+    private final Skill skill = new Skill("bolt", "雷击", 20, new Skill.Preparation(0, true, null, null), 0,
+                List.of(new Action.Damage(Formula.compile("caster.attack * 2"), "magic")), java.util.Map.of(), Skill.Target.ENEMY, 0, 1);
 
     @Test void builtinUsesLiveAttributesAndOnlyOneCommit() {
         try (var sim = SkillSimulation.builtin(17)) {

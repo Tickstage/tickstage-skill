@@ -191,7 +191,7 @@ class ExternalActionsTest {
         provider.run = ignored -> { throw new NoClassDefFoundError(); };
         actions.execute(call);
         assertEquals(2, provider.calls);
-        var spell = new Skill("spell", "Spell", 5, 0, true, 0, List.of(
+        var spell = SkillFixture.enemy("spell", "Spell", 5, List.of(
                 new Action.Extension(other, Map.of("power", Formula.compile("1")), Map.of())));
         var diagnostics = actions.describe(List.of(spell));
         assertTrue(diagnostics.getFirst().contains("异常 2"));

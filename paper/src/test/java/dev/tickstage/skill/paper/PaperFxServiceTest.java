@@ -156,6 +156,14 @@ class PaperFxServiceTest {
         assertEquals(UNKNOWN_EFFECT, api.play(second, "spark"));
     }
 
+    @Test void builtinsCannotBeOverriddenByPackAssets(@TempDir Path directory) {
+        for (String id : List.of("lightning_arc", "tickstage:chime", "tickstage:guard_ring", "tickstage:boundary", "tickstage:wind")) {
+            var error = assertThrows(IllegalArgumentException.class,
+                    () -> SkillFiles.load(directory, null, Map.of(), Set.of(), Map.of(id, playback(id, 0))));
+            assertTrue(error.getMessage().contains(id));
+        }
+    }
+
     @Test void preparationHoldsTheFinalFrameAndStopsOnlyItsOwnInstance(@TempDir Path dir) throws IOException {
         Files.writeString(dir.resolve("ward.yml"), """
                 id: ward
@@ -274,5 +282,24 @@ class PaperFxServiceTest {
         assertEquals(CLOSED, api.play(first, "spark"));
         assertEquals(CLOSED, api.startAt(first, "spark", second, 0, 0, 0, 0, false).result());
         assertEquals(0, player.size());
+    }
+
+    @Test void replacingOrUnloadingRetiresOnlyInstancesOfOldPlayback() {
+        var other = playback("other", 10);
+        catalog = Map.of("spark", spark, "other", other);
+        var crown = api.start(first, "spark", true);
+        var sibling = api.start(second, "other", true);
+        assertTrue(api.active(crown.instanceId()));
+        assertTrue(api.active(sibling.instanceId()));
+        assertEquals(0, service.retireReplaced(catalog));
+        var replacement = Map.of("spark", playback("spark", 10), "other", other);
+        assertEquals(1, service.retireReplaced(replacement));
+        assertFalse(api.active(crown.instanceId()));
+        assertTrue(api.active(sibling.instanceId()));
+        catalog = replacement;
+        var fresh = api.start(first, "spark", false);
+        assertEquals(1, service.retireReplaced(Map.of("other", other)));
+        assertFalse(api.active(fresh.instanceId()));
+        assertTrue(api.active(sibling.instanceId()));
     }
 }

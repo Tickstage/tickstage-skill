@@ -51,7 +51,12 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
         return dx * dx + dy * dy + dz * dz;
     }
 
+    public enum Role { UNSPECIFIED, PLAYER, MONSTER, OTHER }
+    public void setRole(UUID id, Role role) { actor(id).role = java.util.Objects.requireNonNull(role); }
+    Role role(UUID id) { return actor(id).role; }
+
     private static final class Actor {
+        Role role = Role.UNSPECIFIED;
         final UUID id;
         String team;
         final double maxHealth;
@@ -305,6 +310,10 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
 
     public List<PointFx> pointEffects() { return List.copyOf(pointEffects); }
 
+    @Override public Optional<GroundPoint> impactPoint(UUID caster, Vec3 position) {
+        return groundLoaded && active(caster) ? Optional.of(new GroundPoint(WORLD, position, yaw(caster))) : Optional.empty();
+    }
+
     @Override public Optional<GroundPoint> pickGround(UUID caster, double range) {
         if (!groundLoaded || !active(caster)) return Optional.empty();
         Vec3 origin = point(caster), direction = facing(caster);
@@ -364,9 +373,16 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
     }
 
     @Override
+    public boolean canTargetPlayer(UUID caster, UUID target, double range) {
+        return canTarget(caster, caster, target, range) && (role(caster) == Role.UNSPECIFIED || role(caster) == Role.MONSTER)
+                && (role(target) == Role.UNSPECIFIED || role(target) == Role.PLAYER);
+    }
+
+    @Override
     public boolean canTarget(UUID caster, UUID from, UUID target, double range) {
         return enemies(caster, target) && active(from) && range >= 0
-                && distanceSquared(point(from), point(target)) <= range * range;
+                && distanceSquared(point(from), point(target)) <= range * range
+                && projectileWorld.clearLine(point(from), point(target));
     }
 
     @Override
@@ -378,7 +394,7 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
             double limit = radius * radius;
 
             void offer(UUID id, Vec3 position) {
-                if (excluded.contains(id)) return;
+                if (excluded.contains(id) || !projectileWorld.clearLine(origin, position)) return;
                 double distance = distanceSquared(origin, position);
                 if (distance > limit || (distance == limit && best != null && id.compareTo(best) >= 0)) return;
                 best = id;

@@ -19,7 +19,7 @@
     {"tick":102,"cast":{"actor":"hero","skill":"blades:recall_swords"}},
     {"tick":125,"assert":{"actor":"hero","group":"blades:swords","state":"orbit","hits":12}},
     {"tick":128,"obstacle":{"min":[6,-2,-5],"max":[6.4,4,5]}},
-    {"tick":132,"cast":{"actor":"hero","skill":"blades:attack_swords","target":"dummy"}},
+    {"tick":132,"cast":{"actor":"hero","skill":"blades:attack_swords","target":"dummy","expect":"INVALID_TARGET"}},
     {"tick":190,"assert":{"actor":"hero","group":"blades:swords","objects":12,"state":"orbit","hits":12}},
     {"tick":200,"assert":{"actor":"hero","group":"blades:swords","objects":0}},
     {"tick":200,"assert":{"actor":"dummy","health":52}}

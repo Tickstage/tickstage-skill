@@ -1,5 +1,7 @@
 package dev.tickstage.skill.simulation;
 
+import dev.tickstage.skill.core.geometry.AreaTarget;
+import dev.tickstage.skill.core.geometry.AreaQuery;
 import dev.tickstage.skill.compiler.SkillCompiler;
 import dev.tickstage.skill.core.*;
 import dev.tickstage.skill.core.projectile.Aabb;
@@ -33,6 +35,32 @@ class WardenTest {
     @AfterEach void close() {
         sim.close();
         assertTrue(sim.errors().isEmpty());
+    }
+
+    @Test void obstructedEnemyCannotConsumeTheNearestVisibleSlot() {
+        var hidden = sim.spawn("blue", 100, 4, 2, 0);
+        var visible = sim.spawn("blue", 100, 0, 2, 6);
+        sim.projectileWorld().addObstacle(new Aabb(new Vec3(1,0,-1), new Vec3(2,5,1)));
+        assertFalse(sim.canTarget(boss, boss, hidden, 8));
+        assertEquals(visible, sim.nearestEnemy(boss, boss, 8, Set.of()).orElseThrow());
+        sim.projectileWorld().clearObstacles();
+        assertTrue(sim.canTarget(boss, boss, hidden, 8));
+        assertEquals(hidden, sim.nearestEnemy(boss, boss, 8, Set.of()).orElseThrow());
+    }
+
+    @Test void onlyPermittedPlayersConsumeSlots() {
+        var near = sim.spawn("blue", 20, 1, 2, 0);
+        var denied = sim.spawn("blue", 20, 2, 2, 0);
+        var far = sim.spawn("blue", 20, 3, 2, 0);
+        sim.setRole(boss, SkillSimulation.Role.MONSTER);
+        sim.setRole(near, SkillSimulation.Role.MONSTER);
+        sim.setRole(denied, SkillSimulation.Role.PLAYER);
+        sim.setRole(far, SkillSimulation.Role.PLAYER);
+        var shape = new dev.tickstage.skill.core.geometry.AreaShape.Sphere(5);
+        var aim = new dev.tickstage.skill.core.projectile.Aim(sim.position(boss), new Vec3(1,0,0));
+        assertEquals(java.util.List.of(far), sim.areas().select(new AreaQuery.Search(boss, boss, boss, aim, null, shape, 1, false, AreaTarget.MOB_PLAYERS, AreaQuery.Sort.NEAREST, id -> !id.equals(denied))));
+        sim.setRole(boss, SkillSimulation.Role.PLAYER);
+        assertTrue(sim.areas().select(new AreaQuery.Search(boss, boss, boss, aim, null, shape, 1, false, AreaTarget.MOB_PLAYERS, AreaQuery.Sort.NEAREST, id -> true)).isEmpty());
     }
 
     @Test void pointSamplesVictimsAtRelease() throws IOException {

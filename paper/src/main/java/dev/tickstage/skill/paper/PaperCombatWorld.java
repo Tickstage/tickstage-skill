@@ -3,6 +3,7 @@ package dev.tickstage.skill.paper;
 import dev.tickstage.skill.core.Action;
 import dev.tickstage.skill.core.Skill;
 import dev.tickstage.skill.core.projectile.Aim;
+import dev.tickstage.skill.core.projectile.Vec3;
 import dev.tickstage.skill.core.CombatWorld;
 import dev.tickstage.skill.core.DamageRequest;
 import dev.tickstage.skill.core.DamageResult;
@@ -150,6 +151,15 @@ final class PaperCombatWorld implements CombatWorld {
     }
 
     @Override
+    public boolean canTargetPlayer(UUID caster, UUID target, double range) {
+        var source = living(caster);
+        return source instanceof org.bukkit.entity.Enemy && living(target) instanceof Player victim
+                && PaperTargets.PLAYERS.allowed(source, victim)
+                && source.getLocation().distanceSquared(victim.getLocation()) <= range * range
+                && source.hasLineOfSight(victim);
+    }
+
+    @Override
     public boolean canTarget(UUID caster, UUID from, UUID target, double range) {
         var source = living(caster);
         var origin = from.equals(caster) ? source : living(from);
@@ -278,10 +288,17 @@ final class PaperCombatWorld implements CombatWorld {
             }
             double loss = before - victim.getHealth();
             raw = loss > 0 ? new DamageResult(DamageResult.Outcome.APPLIED, loss) : DamageResult.unknown();
-            return raw;
         } finally {
-            watch.end(scope, victim, raw);
+            raw = watch.end(scope, victim, raw);
         }
+        return raw;
+    }
+
+    @Override public Optional<GroundPoint> impactPoint(UUID caster, Vec3 position) {
+        var source = living(caster);
+        if (source == null) return Optional.empty();
+        var hit = new GroundPoint(source.getWorld().getUID(), position, source.getLocation().getYaw());
+        return PaperGround.active(source, hit) ? Optional.of(hit) : Optional.empty();
     }
 
     @Override public Optional<GroundPoint> pickGround(UUID caster, double range) {
@@ -328,8 +345,10 @@ final class PaperCombatWorld implements CombatWorld {
             return null;
         }
         switch (effect.id()) {
-            case "lightning_arc" -> effects.lightning(source, point.above());
-            case "tickstage:guard_ring" -> effects.groundRing(source.getWorld(), pos);
+            case Action.Fx.LIGHTNING -> effects.lightning(source, point.above());
+            case Action.Fx.CHIME -> source.getWorld().playSound(new Location(source.getWorld(), pos.x(), pos.y(), pos.z()),
+                    org.bukkit.Sound.BLOCK_AMETHYST_BLOCK_CHIME, 1f, 1.6f);
+            case Action.Fx.RING -> effects.groundRing(source.getWorld(), pos);
             default -> throw new IllegalArgumentException("未绑定的定点特效 " + effect.id());
         }
         return null;
@@ -362,8 +381,12 @@ final class PaperCombatWorld implements CombatWorld {
 
     @Override
     public void fx(String id, UUID from, UUID target) {
-        if (id.equals("lightning_arc")) effects.lightning(from, target);
-        else if (id.equals("tickstage:guard_ring")) effects.guardRing(target);
+        if (id.equals(Action.Fx.LIGHTNING)) effects.lightning(from, target);
+        else if (id.equals(Action.Fx.CHIME)) {
+            if (living(target) instanceof Player player)
+                player.playSound(player.getLocation(), org.bukkit.Sound.BLOCK_AMETHYST_BLOCK_CHIME, 1f, 1.6f);
+        }
+        else if (id.equals(Action.Fx.RING)) effects.guardRing(target);
         else {
             var shape = ParticleShape.find(id);
             if (shape == null) throw new IllegalArgumentException("未绑定的特效 " + id);

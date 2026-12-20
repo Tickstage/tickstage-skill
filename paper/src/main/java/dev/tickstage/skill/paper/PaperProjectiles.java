@@ -62,14 +62,20 @@ final class PaperProjectiles implements ProjectileWorld {
 
     @Override
     public Optional<Collision> trace(UUID owner, Vec3 from, Vec3 to, double radius, Set<UUID> excluded) {
+        return tracePlayers(owner, from, to, radius, excluded, null);
+    }
+
+    @Override public Optional<Collision> tracePlayers(UUID owner, Vec3 from, Vec3 to, double radius,
+                                                       Set<UUID> excluded, java.util.function.Predicate<UUID> permit) {
         var caster = combat.living(owner);
-        if (caster == null) return Optional.of(Collision.block(0));
+        if (caster == null || permit != null && !(caster instanceof org.bukkit.entity.Enemy))
+            return Optional.of(Collision.block(0));
         Vec3 delta = to.subtract(from);
         int parts = Math.max(1, (int) Math.ceil(delta.length() / SEGMENT_LENGTH));
         Vec3 start = from;
         for (int i = 1; i <= parts; i++) {
             Vec3 end = i == parts ? to : from.add(delta.multiply((double) i / parts));
-            Collision hit = segment(caster, start, end, radius, excluded);
+            Collision hit = segment(caster, start, end, radius, excluded, permit);
             if (hit != null) return Optional.of(new Collision((i - 1 + hit.fraction()) / parts, hit.target()));
             start = end;
         }
@@ -93,13 +99,14 @@ final class PaperProjectiles implements ProjectileWorld {
         return Double.POSITIVE_INFINITY;
     }
 
-    private Collision segment(LivingEntity caster, Vec3 from, Vec3 to, double radius, Set<UUID> excluded) {
+    private Collision segment(LivingEntity caster, Vec3 from, Vec3 to, double radius, Set<UUID> excluded,
+                              java.util.function.Predicate<UUID> permit) {
         World world = caster.getWorld();
         var bounds = new BoundingBox(from.x(), from.y(), from.z(), to.x(), to.y(), to.z()).expand(radius + EPSILON);
         double wall = terrain(world, bounds, from, to, radius);
         if (wall == 0) return Collision.block(0);
         Collision best = null;
-        var targets = combat.automatic(caster);
+        var targets = permit == null ? combat.automatic(caster) : PaperTargets.PLAYERS;
         for (var entity : world.getNearbyEntities(bounds, targets)) {
             var enemy = (LivingEntity) entity;
             UUID id = enemy.getUniqueId();
@@ -107,7 +114,7 @@ final class PaperProjectiles implements ProjectileWorld {
             var contact = box(enemy.getBoundingBox()).expand(radius).intersect(from, to);
             if (contact.isEmpty()) continue;
             double t = contact.getAsDouble();
-            if (t + EPSILON >= wall) continue;
+            if (t + EPSILON >= wall || permit != null && !permit.test(id)) continue;
             if (best == null || t < best.fraction() || (t == best.fraction() && id.compareTo(best.target()) < 0))
                 best = Collision.hit(t, id);
         }

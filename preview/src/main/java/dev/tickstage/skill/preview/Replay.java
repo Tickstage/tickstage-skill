@@ -122,7 +122,7 @@ final class Replay {
         var target = switch (skill.target()) {
             case SELF, AIM, POINT -> null;
             case ALLY -> ally;
-            case ENEMY -> enemy;
+            case ENEMY, MOB_PLAYER -> enemy;
         };
         if (skill.pointTarget()) world.face(caster, distance, -world.position(caster).y(), 0);
         else if (skill.aimTarget()) world.face(caster, 1, 0, 0);

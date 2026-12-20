@@ -44,6 +44,17 @@ final class Cooldowns {
         });
     }
 
+    void retire(Set<String> ids) {
+        byCaster.forEach((caster, skills) -> skills.entrySet().removeIf(entry -> {
+            if (!ids.contains(entry.getKey())) return false;
+            var bucket = expiring.get(entry.getValue());
+            bucket.remove(new Key(caster, entry.getKey()));
+            if (bucket.isEmpty()) expiring.remove(entry.getValue());
+            return true;
+        }));
+        byCaster.values().removeIf(Map::isEmpty);
+    }
+
     void clear() {
         byCaster.clear();
         expiring.clear();

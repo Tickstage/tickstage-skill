@@ -24,7 +24,8 @@ class SkillBenchmarkTest {
     @Test void extensionBenchmarksRequireMatchingServicesAndCountRealCallbacksOnly() throws Exception {
         var action = new Action.Extension("demo:mark", Map.of("power", Formula.compileSkill("caster.attack"),
                 "level", Formula.compileSkill("skill.level")), Map.of());
-        var skill = new Skill("demo", "Demo", 8, 0, true, 0, List.of(new Action.Repeat(3, 1, List.of(action))));
+        var skill = new Skill("demo", "Demo", 8, new Skill.Preparation(0, true, null, null), 0,
+                List.of(new Action.Repeat(3, 1, List.of(action))), java.util.Map.of(), Skill.Target.ENEMY, 0, 1);
         var scenario = new SkillBenchmark.Scenario(List.of(skill), Map.of());
         assertThrows(IllegalArgumentException.class, () -> SkillBenchmark.run(scenario, 1, true));
         assertThrows(IllegalArgumentException.class,

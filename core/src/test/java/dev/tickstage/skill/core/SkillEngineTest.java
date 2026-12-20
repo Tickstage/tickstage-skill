@@ -1,5 +1,6 @@
 package dev.tickstage.skill.core;
 
+import dev.tickstage.skill.core.geometry.AreaAnchor;
 import dev.tickstage.skill.core.control.Control;
 import dev.tickstage.skill.core.combat.Modifier;
 import dev.tickstage.skill.core.status.StatusDefinition;
@@ -40,15 +41,16 @@ class SkillEngineTest {
     private final SkillEngine engine = new SkillEngine(world);
 
     private Skill skill(int windup, int cooldown, Action... actions) {
-        return new Skill("spark", "Spark", 5, windup, true, cooldown, List.of(actions));
+        return new Skill("spark", "Spark", 5, new Skill.Preparation(windup, true, null, null), cooldown,
+            List.of(actions), java.util.Map.of(), Skill.Target.ENEMY, 0, 1);
     }
 
     @Test void revokedAccessStopsWindupAndManualOrAutomaticChargeWithoutSpending() {
         var pools = new ResourcePool(Map.of("mana", new ResourceDefinition(20, 20, 0)));
         try (var guarded = new SkillEngine(world, pools)) {
             var allowed = new java.util.concurrent.atomic.AtomicBoolean();
-            var charged = new Skill("bolt", "Bolt", 5, 1, true, 10, List.of(HIT),
-                    Map.of("mana", 10d), false, new Charge(0, 1, 2), 1);
+            var charged = new Skill("bolt", "Bolt", 5, new Skill.Preparation(1, true, new Charge(0, 1, 2), null), 10,
+                List.of(HIT), Map.of("mana", 10d), Skill.Target.ENEMY, 1, 1);
             assertEquals(NOT_AUTHORIZED, guarded.castChecked(A, B, charged, 1, allowed::get));
             assertEquals(NOT_AUTHORIZED, guarded.castChecked(A, B, charged, 1, () -> { throw new IllegalStateException(); }));
             for (int stage = 0; stage < 3; stage++) {
@@ -99,7 +101,8 @@ class SkillEngineTest {
             assertEquals(RESOURCE_UNAVAILABLE, guarded.cast(A, B, reward));
             assertEquals(0, guarded.cooldownRemaining(A, reward.id()));
             account.available = true;
-            var paid = new Skill("paid", "Paid", 5, 1, true, 10, List.of(HIT), Map.of("mana", 5d));
+            var paid = new Skill("paid", "Paid", 5, new Skill.Preparation(1, true, null, null), 10,
+                List.of(HIT), Map.of("mana", 5d), Skill.Target.ENEMY, 0, 1);
             assertEquals(ACCEPTED, guarded.cast(A, B, paid));
             account.available = false;
             guarded.tick();
@@ -188,7 +191,8 @@ class SkillEngineTest {
             assertEquals(3, control.activeMotions());
             assertEquals(3, control.activeStatuses());
             assertEquals(3, activeFx.size());
-            var delayed = new Skill("first:delay", "Pending", 8, 4, false, 0, List.of(HIT));
+            var delayed = new Skill("first:delay", "Pending", 8, new Skill.Preparation(4, false, null, null), 0,
+                List.of(HIT), java.util.Map.of(), Skill.Target.ENEMY, 0, 1);
             assertEquals(ACCEPTED, control.cast(A, B, delayed));
             assertEquals(ACCEPTED, control.cast(C, D, skill(3, 0, HIT)));
             assertEquals(13, control.clearSkills(ids));
@@ -218,13 +222,15 @@ class SkillEngineTest {
     private Skill linkedSkill(String namespace) {
         var status = new StatusDefinition(namespace + ":mark", 40, 1, StatusDefinition.Refresh.RESET,
                 List.of(), 0, null, null);
-        return new Skill(namespace + ":linked", "Linked", 8, 0, true, 6, List.of(
+        return new Skill(namespace + ":linked", "Linked", 8, new Skill.Preparation(0, true, null, null), 6,
+            List.of(
                 new Action.Spawn(new ObjectSpec(namespace + ":group", 40, "idle", Map.of()), 1),
                 new Action.Status(status, 1, false),
                 new Action.Motion(new MotionSpec(MotionSpec.Kind.PULL, 1, 20, MotionSpec.Easing.LINEAR)),
-                new Action.Zone(new ZoneSpec(new AreaShape.Sphere(3), false, 3, false, 40, 10,
-                        List.of(), List.of(), List.of(), List.of(HIT), namespace + ":zone")),
-                new Action.Projectile(new ProjectileSpec(1, 16, 40, 0, 0, 0), List.of(HIT)), FLASH));
+                new Action.Zone(new ZoneSpec(new AreaShape.Sphere(3), AreaAnchor.TARGET, 3, false, 40, 10,
+                List.of(), List.of(), List.of(), List.of(HIT),
+                namespace + ":zone", AreaTarget.ENEMIES, null, null, AreaQuery.Selection.DEFAULT)),
+                new Action.Projectile(new ProjectileSpec(1, 16, 40, 0, 0, 0), List.of(HIT)), FLASH), java.util.Map.of(), Skill.Target.ENEMY, 0, 1);
     }
 
     @Test void packRetirementDuringACallbackFailsBeforeTouchingLiveCasts() {
@@ -236,12 +242,29 @@ class SkillEngineTest {
         assertEquals(0, engine.pendingTasks());
     }
 
+    @Test void castAndOwnerCleanupRespectOtherSourcesAndLatestRefresh() {
+        var mark = new StatusDefinition("mark", 20, 2, StatusDefinition.Refresh.RESET, List.of(), 0, null, null);
+        var apply = new Action.Status(mark, 1, false);
+        assertEquals(ACCEPTED, engine.cast(A, B, skill(0, 0, apply)));
+        var old = engine.lastCast(A);
+        assertEquals(ACCEPTED, engine.cast(A, B, skill(0, 5, apply)));
+        assertEquals(ACCEPTED, engine.cast(C, B, skill(0, 0, apply)));
+        assertFalse(engine.clearCast(old));
+        assertEquals(2, engine.stacks(A, B, "mark"));
+        assertEquals(1, engine.resetEncounter(A));
+        assertEquals(0, engine.cooldownRemaining(A, "spark"));
+        assertEquals(1, engine.stacks(C, B, "mark"));
+        assertTrue(engine.clearCast(engine.lastCast(C)));
+        assertEquals(0, engine.activeStatuses());
+    }
+
     @Test void sameStatusRefreshTransfersCleanupToLatestSourceSkill() {
         var status = new StatusDefinition("shared", 20, 2, StatusDefinition.Refresh.RESET,
                 List.of(), 0, null, null, Set.of(Control.ROOT));
         var apply = new Action.Status(status, 1, false);
         assertEquals(ACCEPTED, engine.cast(A, B, skill(0, 0, apply)));
-        assertEquals(ACCEPTED, engine.cast(A, B, new Skill("other", "Other", 5, 0, true, 0, List.of(apply))));
+        assertEquals(ACCEPTED, engine.cast(A, B, new Skill("other", "Other", 5, new Skill.Preparation(0, true, null, null), 0,
+                List.of(apply), java.util.Map.of(), Skill.Target.ENEMY, 0, 1)));
         assertEquals(0, engine.clearSkills(Set.of("spark")));
         assertEquals(2, engine.stacks(A, B, "shared"));
         assertTrue(engine.controlled(B, Control.ROOT));
@@ -333,7 +356,8 @@ class SkillEngineTest {
     }
 
     @Test void forcedCancelPreservesCooldownAndForgetRemovesItEvenForUninterruptibleSkills() {
-        Skill skill = new Skill("spark", "Spark", 5, 0, false, 2, List.of(HIT, new Action.Delay(5), HIT));
+        Skill skill = new Skill("spark", "Spark", 5, new Skill.Preparation(0, false, null, null), 2,
+                List.of(HIT, new Action.Delay(5), HIT), java.util.Map.of(), Skill.Target.ENEMY, 0, 1);
         engine.cast(A, B, skill);
         engine.cast(C, B, skill);
         assertFalse(engine.interrupt(A));
@@ -446,9 +470,10 @@ class SkillEngineTest {
             }
         };
         var pools = new ResourcePool(Map.of("mana", new ResourceDefinition(20, 20, 0)));
-        var spell = new Skill("bolt", "Bolt", 5, 1, true, 10, List.of(HIT), Map.of("mana", 10d));
-        var charged = new Skill("charge", "Charge", 5, 1, true, 10, List.of(HIT),
-                Map.of("mana", 10d), false, new Charge(0, 1, 2), 3);
+        var spell = new Skill("bolt", "Bolt", 5, new Skill.Preparation(1, true, null, null), 10,
+                List.of(HIT), Map.of("mana", 10d), Skill.Target.ENEMY, 0, 1);
+        var charged = new Skill("charge", "Charge", 5, new Skill.Preparation(1, true, new Charge(0, 1, 2), null), 10,
+                List.of(HIT), Map.of("mana", 10d), Skill.Target.ENEMY, 3, 1);
         try (var guarded = new SkillEngine(profiles, pools)) {
             profiles.loading = A;
             assertEquals(COMBAT_UNAVAILABLE, guarded.cast(A, B, spell));
@@ -496,7 +521,7 @@ class SkillEngineTest {
         };
         profiles.canAim = true;
         var preparation = new Skill.Preparation(0, true, null, null);
-        var sweep = new Action.Area(new AreaShape.Sector(4, 3, 90), true, 4, true, List.of(HIT));
+        var sweep = new Action.Area(new AreaShape.Sector(4, 3, 90), AreaAnchor.CASTER, 4, true, List.of(HIT), AreaTarget.ENEMIES, AreaQuery.Selection.DEFAULT);
         var aimed = new Skill("sweep", "Sweep", 4, preparation, 5, List.of(sweep), Map.of(), Skill.Target.AIM, 1, 1);
         var ground = new Skill("ward", "Ward", 4, preparation, 5,
                 List.of(new Action.Fx("ring", Action.Fx.Anchor.POINT)), Map.of(), Skill.Target.POINT, 1, 1);
@@ -513,7 +538,8 @@ class SkillEngineTest {
         var account = new ResourcePool(java.util.Map.of("mana",
                 new ResourceDefinition(20, 20, 0)));
         var guarded = new SkillEngine(world, account);
-        var spell = new Skill("bolt", "Bolt", 8, 1, true, 12, List.of(HIT), java.util.Map.of("mana", 10d));
+        var spell = new Skill("bolt", "Bolt", 8, new Skill.Preparation(1, true, null, null), 12,
+                List.of(HIT), java.util.Map.of("mana", 10d), Skill.Target.ENEMY, 0, 1);
         assertEquals(ACCEPTED, guarded.cast(A, B, spell));
         world.available = false;
         guarded.tick();
@@ -526,7 +552,8 @@ class SkillEngineTest {
     @Test void sourceOutageOnlyBlocksDependentCastsAndRechecksAtRelease() {
         var account = new ResourcePool(Map.of("mana", new ResourceDefinition(20, 20, 0)));
         var hit = new Action.Damage(Formula.compile("caster.gear"), "magic");
-        var spell = new Skill("bolt", "Bolt", 8, 1, true, 12, List.of(hit), Map.of("mana", 10d));
+        var spell = new Skill("bolt", "Bolt", 8, new Skill.Preparation(1, true, null, null), 12,
+                List.of(hit), Map.of("mana", 10d), Skill.Target.ENEMY, 0, 1);
         try (var guarded = new SkillEngine(world, account)) {
             assertEquals(ACCEPTED, guarded.cast(A, B, spell));
             world.missing = "gear";
@@ -622,7 +649,7 @@ class SkillEngineTest {
     private Skill charging() {
         return new Skill("prepare", "Prepare", 5, new Skill.Preparation(2, true,
                 new Charge(1, 3, 2), new Action.Fx("circle", Action.Fx.Anchor.CASTER)),
-                10, List.of(HIT), Map.of(), false, 0, 1);
+                10, List.of(HIT), Map.of(), Skill.Target.ENEMY, 0, 1);
     }
 
     @Test void onePreparationEffectSpansWindupAndChargeAndStopsBeforeRelease() {
@@ -658,7 +685,7 @@ class SkillEngineTest {
 
     @Test void interruptCallbackCannotResurrectAnExpiredStatusModifier() {
         var preparation = new Skill.Preparation(4, true, null, new Action.Fx("ready", Action.Fx.Anchor.CASTER));
-        var charging = new Skill("charge", "Charge", 8, preparation, 0, List.of(HIT), Map.of(), false, 0, 1);
+        var charging = new Skill("charge", "Charge", 8, preparation, 0, List.of(HIT), Map.of(), Skill.Target.ENEMY, 0, 1);
         assertEquals(ACCEPTED, engine.cast(B, A, charging));
         var stun = new StatusDefinition("stun", 6, 1, StatusDefinition.Refresh.RESET,
                 List.of(new Modifier("attack", -4, 1)), 0, null, null, Set.of(Control.STUN));
@@ -716,9 +743,9 @@ class SkillEngineTest {
     @Test void partyOutageIsRecheckedAtReleaseWithoutBlockingOtherSkills() {
         var pools = new ResourcePool(Map.of("mana",
                 new ResourceDefinition(10, 10, 0)));
-        var area = new Action.Area(new AreaShape.Sphere(4), true,
-                5, true, List.of(FLASH), AreaTarget.PARTY);
-        var aid = new Skill("aid", "Aid", 5, 2, true, 6, List.of(area), Map.of("mana", 3d), true);
+        var area = new Action.Area(new AreaShape.Sphere(4), AreaAnchor.CASTER, 5, true, List.of(FLASH), AreaTarget.PARTY, AreaQuery.Selection.DEFAULT);
+        var aid = new Skill("aid", "Aid", 5, new Skill.Preparation(2, true, null, null), 6,
+                List.of(area), Map.of("mana", 3d), Skill.Target.SELF, 0, 1);
         try (var guarded = new SkillEngine(world, pools)) {
             assertEquals(PARTY_UNAVAILABLE, guarded.cast(A, null, aid));
             world.partyAvailable = true;
@@ -734,7 +761,7 @@ class SkillEngineTest {
     }
 
     @Test void anAreaOnlyHostCanFireAnAimedSweepWithoutAPhysicsBackend() {
-        var sweep = new Action.Area(new AreaShape.Sector(4, 3, 90), true, 4, true, List.of(HIT));
+        var sweep = new Action.Area(new AreaShape.Sector(4, 3, 90), AreaAnchor.CASTER, 4, true, List.of(HIT), AreaTarget.ENEMIES, AreaQuery.Selection.DEFAULT);
         var skill = new Skill("sweep", "Sweep", 4, new Skill.Preparation(1, true, null, null),
                 5, List.of(sweep, sweep), Map.of(), Skill.Target.AIM, 1, 1);
         assertEquals(INVALID_TARGET, engine.cast(A, null, skill));
@@ -764,13 +791,7 @@ class SkillEngineTest {
         boolean partyAvailable;
         @Override public AreaQuery areas() {
             return new AreaQuery() {
-                public List<UUID> enemies(UUID caster, UUID center, UUID aim,
-                        AreaShape shape, int limit, boolean sight) {
-                    return List.of();
-                }
-                public List<UUID> aimed(UUID caster, Aim aim, AreaShape shape, int limit, boolean sight, AreaTarget target) {
-                    return List.of(B);
-                }
+                public List<UUID> select(Search s) { return s.aim() == null ? List.of() : List.of(B); }
                 public boolean allied(UUID caster, UUID target) { return partyAvailable; }
             };
         }

@@ -1,0 +1,36 @@
+{
+  "id": "eclipse:comet",
+  "name": "坠星",
+  "target": {
+    "type": "point",
+    "range": 22
+  },
+  "cast": {
+    "duration": "32t",
+    "interruptible": false
+  },
+  "cooldown": "100t",
+  "recovery": {
+    "duration": "9t"
+  },
+  "release": [
+    {
+      "area": {
+        "at": "point",
+        "target": "mob_players",
+        "shape": "cylinder",
+        "radius": 2.6,
+        "height": 5,
+        "limit": 12,
+        "effects": [
+          {
+            "damage": {
+              "amount": "7 * (1 + 0.5 * target.stacks(eclipse:erosion))",
+              "type": "magic"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

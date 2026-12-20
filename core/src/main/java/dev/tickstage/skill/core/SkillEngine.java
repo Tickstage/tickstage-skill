@@ -13,6 +13,7 @@ import dev.tickstage.skill.core.resource.ResourcePool;
 import dev.tickstage.skill.core.resource.ResourcePort;
 import dev.tickstage.skill.core.zone.ZoneEngine;
 import dev.tickstage.skill.core.geometry.AreaTarget;
+import dev.tickstage.skill.core.geometry.AreaQuery;
 import dev.tickstage.skill.core.geometry.GroundPoint;
 import dev.tickstage.skill.core.motion.MotionEngine;
 import dev.tickstage.skill.core.motion.MotionSpec;
@@ -140,8 +141,8 @@ public final class SkillEngine implements AutoCloseable {
         this.world = Objects.requireNonNull(world);
         attributes = new Attributes(world::attribute);
         motions = new MotionEngine(world.motionWorld());
-        effects = new EffectExecutor(world, dispatch, attributes, resources, statuses, motions, this::rooted, this::currentTick);
-        zones = new ZoneEngine(world, zoneEffects(Power.BASE, AreaTarget.ENEMIES, null));
+        zones = new ZoneEngine(world, zoneEffects(null, Power.BASE, AreaTarget.ENEMIES, null));
+        effects = new EffectExecutor(world, dispatch, attributes, resources, statuses, motions, this::rooted, this::currentTick, zones);
         space = world.projectileWorld();
         flights = space == null ? null : new ProjectileEngine(space, this::projectileContact);
     }
@@ -263,13 +264,29 @@ public final class SkillEngine implements AutoCloseable {
         return begin(caster, null, point, skill, level, permit, recipientPermit);
     }
 
+    private Cast trigger;
+
+    public CastResult trigger(UUID caster, UUID target, GroundPoint point, Skill skill, int level,
+                              BooleanSupplier permit, Predicate<UUID> recipients) {
+        if (skill.pointTarget() != (point != null) || skill.windupTicks() != 0 || skill.charge() != null
+                || skill.recoveryTicks() != 0 || skill.release().stream().anyMatch(a -> a instanceof Action.Delay
+                || a instanceof Action.Repeat)) return CastResult.INVALID_TARGET;
+        return begin(caster, target, point, skill, level, Objects.requireNonNull(permit),
+                Objects.requireNonNull(recipients), true);
+    }
+
     private CastResult begin(UUID caster, UUID target, GroundPoint point, Skill skill, int level,
                              BooleanSupplier permit, Predicate<UUID> recipientPermit) {
+        return begin(caster, target, point, skill, level, permit, recipientPermit, false);
+    }
+
+    private CastResult begin(UUID caster, UUID target, GroundPoint point, Skill skill, int level,
+                             BooleanSupplier permit, Predicate<UUID> recipientPermit, boolean instant) {
         if (dispatch.closed()) return CastResult.CLOSED;
         Objects.requireNonNull(skill);
         if (level < 1 || level > skill.maxLevel())
             throw new IllegalArgumentException("Expected level in 1.." + skill.maxLevel());
-        if (dispatch.busy() || active.containsKey(caster)) return CastResult.BUSY;
+        if (dispatch.busy() || !instant && active.containsKey(caster)) return CastResult.BUSY;
         if (caster == null) return CastResult.INVALID_CASTER;
         if (cannotCast(caster)) return CastResult.CONTROLLED;
         if (skill.selfTarget()) {
@@ -280,8 +297,8 @@ public final class SkillEngine implements AutoCloseable {
             if (target != null) return CastResult.INVALID_TARGET;
         } else if (target == null || skill.allyTarget() && caster.equals(target)) return CastResult.INVALID_TARGET;
         if (cooldownRemaining(caster, skill.id()) > 0) return CastResult.COOLDOWN;
-        if (recoveryRemaining(caster) > 0) return CastResult.RECOVERING;
-        var claim = reservations.acquire(skill, active.size(), activeProjectiles(), activeZones());
+        if (!instant && recoveryRemaining(caster) > 0) return CastResult.RECOVERING;
+        var claim = reservations.acquire(skill, instant ? 0 : active.size(), activeProjectiles(), activeZones());
         if (claim == null) return CastResult.CAPACITY;
         if (claim.needsFlights() && flights == null) {
             claim.release();
@@ -289,9 +306,14 @@ public final class SkillEngine implements AutoCloseable {
         }
         Cast cast = new Cast(caster, target, skill, claim, level, permit, recipientPermit);
         cast.point = point;
-        active.put(caster, cast);
-        latest.putLast(caster, cast.handle);
-        if (latest.size() > 4096) latest.pollFirstEntry();
+        if (permit != null || skill.targetsPlayersFromMob())
+            effects.guard(cast.handle.id(), caster, permit, recipientPermit, skill.targetsPlayersFromMob());
+        if (instant) trigger = cast;
+        else {
+            active.put(caster, cast);
+            latest.putLast(caster, cast.handle);
+            if (latest.size() > 4096) latest.pollFirstEntry();
+        }
         dispatch.enter();
         try {
             return advance(cast, true);
@@ -338,6 +360,12 @@ public final class SkillEngine implements AutoCloseable {
         dispatch.enter();
         try {
             effects.pruneFx();
+            effects.pruneGuards((owner, id) -> {
+                Cast cast = active.get(owner);
+                return (cast == null || cast.handle.id() != id) && objects.countCast(owner, id) == 0
+                        && zones.countCast(owner, id) == 0 && (flights == null || flights.countCast(owner, id) == 0)
+                        && statuses.countCast(owner, id) == 0;
+            });
             objectWork = 0;
             cooldowns.expire(++now);
             try {
@@ -374,7 +402,8 @@ public final class SkillEngine implements AutoCloseable {
         long id = handle.id();
         return new CastStatus(handle, handle.phase, handle.result, objects.countCast(actor, id),
                 zones.countCast(actor, id), flights == null ? 0 : flights.countCast(actor, id),
-                effects.activeFx(actor, id), handle.releasedAt, handle.endedAt);
+                effects.activeFx(actor, id), handle.releasedAt, handle.endedAt,
+                statuses.countCast(actor, id) + motions.countCast(actor, id));
     }
 
     public boolean clearCast(CastHandle handle) {
@@ -386,9 +415,23 @@ public final class SkillEngine implements AutoCloseable {
             Cast cast = active.get(actor);
             boolean stopped = cast != null && cast.handle == handle && cancel(actor);
             int removed = objects.clearCast(actor, id) + zones.clearCast(actor, id)
-                    + (flights == null ? 0 : flights.clearCast(actor, id)) + effects.stopFx(actor, id);
+                    + (flights == null ? 0 : flights.clearCast(actor, id)) + effects.stopFx(actor, id)
+                    + statuses.clearSource(actor, id) + motions.clearSource(actor, id);
             return stopped || removed > 0;
         } finally { dispatch.leave(); }
+    }
+
+    public int retireSkills(Set<String> ids) {
+        int removed = clearSkills(ids);
+        cooldowns.retire(ids);
+        var namespaces = new HashSet<String>();
+        for (String id : ids) {
+            int colon = id.indexOf(':');
+            namespaces.add(colon < 0 ? "" : id.substring(0, colon));
+        }
+        owners.values().forEach(values -> values.keySet().removeAll(namespaces));
+        owners.values().removeIf(Map::isEmpty);
+        return removed;
     }
 
     public int clearSkills(Set<String> ids) {
@@ -406,13 +449,22 @@ public final class SkillEngine implements AutoCloseable {
         } finally { dispatch.leave(); }
     }
 
+    public int resetEncounter(UUID owner) {
+        Objects.requireNonNull(owner);
+        if (dispatch.closed() || dispatch.busy()) return 0;
+        cooldowns.forget(owner);
+        owners.remove(owner);
+        return clearOwned(owner);
+    }
+
     public int clearOwned(UUID owner) {
         Objects.requireNonNull(owner);
         if (dispatch.closed() || dispatch.busy()) return 0;
         dispatch.enter();
         try {
             int stopped = cancel(owner) ? 1 : 0;
-            return stopped + objects.clearOwned(owner) + zones.clearOwned(owner)
+            return stopped + statuses.clearSource(owner, 0) + motions.clearSource(owner, 0)
+                    + objects.clearOwned(owner) + zones.clearOwned(owner)
                     + (flights == null ? 0 : flights.clearOwned(owner)) + effects.stopFx(owner, 0);
         } finally { dispatch.leave(); }
     }
@@ -477,8 +529,10 @@ public final class SkillEngine implements AutoCloseable {
         dispatch.close();
         observers.clear();
         transitions.clear();
+        if (trigger != null) finish(trigger);
         for (Cast cast : List.copyOf(active.values())) finish(cast);
         schedule.clear();
+        effects.pruneGuards((owner, id) -> true);
         cooldowns.clear();
         motions.close();
         objects.close();
@@ -497,7 +551,8 @@ public final class SkillEngine implements AutoCloseable {
     }
 
     private void finish(Cast cast) {
-        if (active.remove(cast.caster, cast)) {
+        if (cast == trigger || active.remove(cast.caster, cast)) {
+            if (cast == trigger) trigger = null;
             warnings.remove(cast);
             cast.handle.endedAt = now;
             cast.claim.release();
@@ -554,10 +609,13 @@ public final class SkillEngine implements AutoCloseable {
                         if (!motions.canDash(cast.caster, cast.aim.direction())) return CastResult.INVALID_TARGET;
                     }
                 } else if (!cast.alive(cast.target)) return CastResult.INVALID_TARGET;
+                if (cast.skill.target() == Skill.Target.MOB_PLAYER && (!cast.permitsRecipient(cast.target)
+                        || !world.canTargetPlayer(cast.caster, cast.target, cast.skill.range()))) return CastResult.INVALID_TARGET;
                 if (cast.skill.allyTarget()) {
                     if (!world.areas().allied(cast.caster, cast.caster)) return CastResult.PARTY_UNAVAILABLE;
                     if (!cast.canAssist()) return CastResult.INVALID_TARGET;
-                } else if (cast.skill.target() == Skill.Target.ENEMY && !world.canTarget(cast.caster, cast.caster, cast.target, cast.skill.range()))
+                } else if (cast.skill.target() == Skill.Target.ENEMY && (!cast.permitsRecipient(cast.target)
+                        || !world.canTarget(cast.caster, cast.caster, cast.target, cast.skill.range())))
                     return CastResult.INVALID_TARGET;
                 if (!cast.running()) return CastResult.INVALID_TARGET;
                 try {
@@ -639,13 +697,14 @@ public final class SkillEngine implements AutoCloseable {
                     if (!cast.running()) return CastResult.INVALID_CASTER;
                 }
                 if (initial) {
-                    cast.admitted = true;
+                    cast.admitted = cast != trigger;
                     publish(cast);
                     if (!cast.running()) return CastResult.ACCEPTED;
                 }
                 if (windup) {
                     cast.scheduleAfter(cast.skill.windupTicks());
-                    if (cast.skill.targetsPlayersFromMob()) {
+                    if (cast.skill.release().size() == 1 && cast.skill.release().getFirst() instanceof Action.Area area
+                            && area.target() == AreaTarget.MOB_PLAYERS && (cast.aim != null || cast.point != null)) {
                         warnings.add(cast);
                         cast.warn();
                     }
@@ -665,7 +724,7 @@ public final class SkillEngine implements AutoCloseable {
                 cast.handle.phase = CastStatus.Phase.RELEASED;
                 cast.handle.releasedAt = now;
                 releases++;
-                cooldowns.start(cast.caster, RECOVERY, now, cast.skill.recoveryTicks());
+                if (cast != trigger) cooldowns.start(cast.caster, RECOVERY, now, cast.skill.recoveryTicks());
                 cooldowns.start(cast.caster, cast.skill.id(), now, cast.skill.cooldownTicks());
                 publish(cast);
                 if (!cast.running()) return CastResult.ACCEPTED;
@@ -759,7 +818,7 @@ public final class SkillEngine implements AutoCloseable {
 
         Cast(UUID caster, UUID target, Skill skill, Reservations.Claim claim, int level, BooleanSupplier permit,
              Predicate<UUID> recipientPermit) {
-            handle = new CastHandle(identity, caster, skill.id(), now);
+            handle = new CastHandle(identity, caster, skill.id(), now, skill.windupTicks());
             this.permit = permit;
             this.recipientPermit = recipientPermit;
             if (skill.plan().variables) {
@@ -805,7 +864,7 @@ public final class SkillEngine implements AutoCloseable {
         @Override public boolean permitsHealing() { return !skill.allyTarget() || canAssist(); }
 
         @Override public boolean running() {
-            return active.get(caster) == this;
+            return trigger == this || active.get(caster) == this;
         }
 
         boolean alive(UUID actor) {
@@ -820,7 +879,7 @@ public final class SkillEngine implements AutoCloseable {
 
         @Override public boolean permitsRecipient(UUID victim) {
             try {
-                return running() && recipientPermit.test(victim) && running();
+                return running() && (!skill.targetsPlayersFromMob() || authorized()) && recipientPermit.test(victim) && running();
             } catch (RuntimeException | LinkageError failure) {
                 return false;
             }
@@ -829,8 +888,8 @@ public final class SkillEngine implements AutoCloseable {
         boolean authorized() {
             try {
                 return (permit == null || permit.getAsBoolean()) && running();
-            } catch (RuntimeException failure) {
-                report(caster, skill.id(), failure);
+            } catch (RuntimeException | LinkageError failure) {
+                if (failure instanceof RuntimeException error) report(caster, skill.id(), error);
                 return false;
             }
         }
@@ -853,8 +912,10 @@ public final class SkillEngine implements AutoCloseable {
             }
         }
 
+        boolean warned;
+
         boolean captureAim() {
-            if (skill.targetsPlayersFromMob() && aim != null) return running();
+            if (aim != null && (skill.targetsPlayersFromMob() || warned)) return running();
             aim = world.aim(caster).orElse(null);
             return aim != null && running() && (!skill.targetsPlayersFromMob()
                     || Math.hypot(aim.direction().x(), aim.direction().z()) > 1e-8);
@@ -866,6 +927,7 @@ public final class SkillEngine implements AutoCloseable {
 
         void execute() {
             while (index < skill.release().size() && alive(caster) && (skill.needsNoEntity() || alive(target))) {
+                if (skill.targetsPlayersFromMob() && !authorized()) { failed = true; return; }
                 if (point != null && (!world.pointActive(caster, point) || !running())) return;
                 if (skill.allyTarget() && !canAssist()) return;
                 switch (skill.release().get(index)) {
@@ -884,23 +946,8 @@ public final class SkillEngine implements AutoCloseable {
                         claim.createZone();
                         var spec = zone.spec();
                         if (point != null)
-                            zones.createAt(caster, point, skill.id(), spec, zoneEffects(power.snapshot(), spec.target(), point), handle.id());
-                        else zones.create(caster, target, skill.id(), spec, zoneEffects(power.snapshot(), spec.target(), null), handle.id());
-                    }
-                    case Action.Area area -> {
-                        UUID center = point != null || area.atCaster() ? caster : target;
-                        var query = world.areas();
-                        List<UUID> targets;
-                        if (point != null) targets = query.atPoint(caster, point, area.shape(), area.limit(), area.sight(), area.target());
-                        else if (aim != null) targets = query.aimed(caster, aim, area.shape(), area.limit(), area.sight(), area.target());
-                        else targets = area.target().select(query, caster, center, target, area.shape(), area.limit(), area.sight());
-                        for (var victim : targets) {
-                            if (!alive(caster)) return;
-                            if (!alive(victim)) continue;
-                            if (area.target() == AreaTarget.MOB_PLAYERS && !permitsRecipient(victim)) continue;
-                            effects.batch(caster, center, victim, skill.id(), this, power, area.target(), point)
-                                    .run(area.effects());
-                        }
+                            zones.createAt(caster, point, skill.id(), spec, zoneEffects(caster, power.snapshot(), spec.target(), point), handle.id());
+                        else zones.create(caster, target, skill.id(), spec, zoneEffects(caster, power.snapshot(), spec.target(), null), handle.id());
                     }
                     case Action.Repeat repeat -> {
                         if (!effects(repeat.effects(), caster, target)) return;
@@ -958,27 +1005,74 @@ public final class SkillEngine implements AutoCloseable {
         }
 
         boolean effect(Action action, UUID from, UUID current) {
-            if (action instanceof Action.Projectile shot) {
+            boolean directed = skill.target() == Skill.Target.MOB_PLAYER;
+            if (skill.targetsPlayersFromMob() && !authorized()) return false;
+            if (directed && (!permitsRecipient(current) || !world.canTargetPlayer(caster, current, skill.range()))) return false;
+            if (action instanceof Action.Area area) select(caster, target, aim, point, area, skill.id(), this, power);
+            else if (action instanceof Action.Telegraph warning) {
+                warned = true;
+                world.telegraph(caster, point, aim, warning.shape());
+            } else if (action instanceof Action.Projectile shot) {
                 claim.launch();
-                launch(caster, current, skill.id(), shot, power.snapshot(), aim);
+                launch(caster, current, skill.id(), shot, power.snapshot(), aim, directed || shot.mobPlayers(), claim);
             } else if (aim != null && action instanceof Action.Motion move) {
-                if (rooted(caster) || !motions.startDash(caster, aim.direction(), move.spec(), skill.id())) return false;
+                if (rooted(caster) || !motions.startDash(caster, aim.direction(), move.spec(), skill.id(), handle.id())) return false;
             } else {
                 effects.batch(caster, from, current, skill.id(), this, power,
-                        skill.allyTarget() ? AreaTarget.ALLIES : null, point).apply(action);
+                        directed ? AreaTarget.MOB_PLAYERS : skill.allyTarget() ? AreaTarget.ALLIES : null, point).apply(action);
             }
             return alive(caster) && (skill.needsNoEntity() || alive(current));
         }
     }
 
-    private ZoneEngine.Listener zoneEffects(Power power, AreaTarget selection, GroundPoint point) {
-        return (zoneId, caster, target, center, skillId, actions) -> {
-            if (zones.current(zoneId))
-                effects.batch(caster, center, target, skillId, null, power, selection, point).run(actions);
+    private void select(UUID caster, UUID target, Aim aim, GroundPoint point, Action.Area area, String skillId,
+                        EffectExecutor.Source source, Power power) {
+        UUID center = point != null || area.atCaster() ? caster : target;
+        var query = new AreaQuery.Search(caster, center, target, aim, point, area.shape(), area.limit(), area.sight(),
+                area.target(), area.selection().sort(), actor -> source.running() && (caster.equals(actor) || source.permitsRecipient(actor))
+                        && effects.matches(power, caster, actor, area.selection().where()));
+        for (var victim : world.areas().select(query)) {
+            if (!source.running() || !world.active(caster) || !dispatch.current(caster)) return;
+            if (!world.active(victim) || !dispatch.current(victim)) continue;
+            if (area.target() == AreaTarget.MOB_PLAYERS && !source.permitsRecipient(victim)) continue;
+            effects.batch(caster, center, victim, skillId, source, power, area.target(), point).run(area.effects());
+        }
+    }
+
+    private ZoneEngine.Listener zoneEffects(UUID owner, Power power, AreaTarget selection, GroundPoint point) {
+        return new ZoneEngine.Listener() {
+            @Override public boolean matches(UUID caster, UUID target, Condition where) {
+                return effects.matches(power, caster, target, where);
+            }
+
+            @Override public boolean authorized() {
+                return selection != AreaTarget.MOB_PLAYERS || effects.authorized(power.castId());
+            }
+
+            @Override public boolean permits(UUID target) {
+                return selection == AreaTarget.MOB_PLAYERS ? effects.permitsRecipient(power.castId(), target)
+                        : effects.allowed(power.castId(), owner, target);
+            }
+
+            @Override public void effects(long zoneId, UUID caster, UUID target, UUID center, String skillId, List<Action> actions) {
+                member(zoneId, caster, target, center, skillId, actions, 0);
+            }
+
+            @Override public void member(long zoneId, UUID caster, UUID target, UUID center, String skillId, List<Action> actions, int count) {
+                if (!zones.current(zoneId)) return;
+                var source = new EffectExecutor.Source() {
+                    public boolean running() { return zones.current(zoneId); }
+                    public boolean permitsHealing() { return true; }
+                    public boolean permitsRecipient(UUID victim) { return permits(victim); }
+                };
+                var snapshot = count == 0 || power.variables() == null ? power
+                        : new Power(power.level(), power.scale(), power.variables().resolving(count), power.castId());
+                effects.batch(caster, center, target, skillId, source, snapshot, selection, point).run(actions);
+            }
         };
     }
 
-    private void launch(UUID owner, UUID primary, String skillId, Action.Projectile shot, Power power, Aim aim) {
+    private void launch(UUID owner, UUID primary, String skillId, Action.Projectile shot, Power power, Aim aim, boolean players, Reservations.Claim castClaim) {
         if (flights == null) throw new IllegalStateException("Missing projectile world");
         Vec3 origin, direction;
         if (aim != null) {
@@ -992,9 +1086,51 @@ public final class SkillEngine implements AutoCloseable {
             direction = end.get().subtract(origin);
             if (direction.length() == 0) return;
         }
-        flights.launch(owner, primary, origin, direction, shot.spec(), (source, victim) ->
-                effects.batch(source, source, victim, skillId, null,
-                        source.equals(owner) ? power : new Power(power.level(), power.scale(), power.variables()),
-                        null, null).run(shot.onHit()), power.castId(), skillId);
+        int count = shot.reservedZones();
+        var allocation = count == 0 ? null : castClaim.reserveImpact(count);
+        try {
+            flights.launch(owner, primary, origin, direction, shot.spec(),
+                    (source, victim, position, current) -> impact(owner, source, victim, position, current,
+                            skillId, shot, power, players, allocation), power.castId(), skillId,
+                    players ? () -> effects.authorized(power.castId()) : null,
+                    players ? victim -> effects.permitsRecipient(power.castId(), victim) : null,
+                    allocation == null ? null : allocation::release);
+        } catch (RuntimeException failure) {
+            if (allocation != null) allocation.release();
+            throw failure;
+        }
+    }
+
+    private void impact(UUID owner, UUID source, UUID victim, Vec3 position, BooleanSupplier current,
+                        String skillId, Action.Projectile shot, Power original, boolean players, Reservations.Claim allocation) {
+        boolean reflected = !source.equals(owner);
+        Power power = reflected ? new Power(original.level(), original.scale(), original.variables()) : original;
+        var selection = players && !reflected ? AreaTarget.MOB_PLAYERS : null;
+        var contact = new EffectExecutor.Source() {
+            public boolean running() {
+                return current.getAsBoolean() && (selection == null || effects.authorized(power.castId()));
+            }
+            public boolean permitsHealing() { return true; }
+            public boolean permitsRecipient(UUID target) {
+                return selection == null ? effects.allowed(power.castId(), source, target)
+                        : effects.permitsRecipient(power.castId(), target);
+            }
+        };
+        GroundPoint point = null;
+        var immediate = effects.batch(source, source, victim, skillId, contact, power, selection, null);
+        for (var action : shot.onHit()) {
+            if (!contact.running() || !world.active(source) || !dispatch.current(source)) return;
+            if (action instanceof Action.Area || action instanceof Action.Zone) {
+                if (reflected || !contact.permitsRecipient(victim) || !contact.running()) continue;
+                if (point == null) point = world.impactPoint(source, position).orElse(null);
+                if (point == null || !world.pointActive(source, point) || !contact.running()) continue;
+                if (action instanceof Action.Area area) select(source, victim, null, point, area, skillId, contact, power);
+                else {
+                    var spec = ((Action.Zone) action).spec();
+                    allocation.createZone();
+                    zones.createAt(source, point, skillId, spec, zoneEffects(source, power, spec.target(), point), power.castId());
+                }
+            } else if (dispatch.current(victim) && world.active(victim)) immediate.apply(action);
+        }
     }
 }

@@ -52,7 +52,7 @@ class ObjectReactionTest {
             var position = engine.objects(source,"test:orbs").getFirst().position();
             assertEquals(.75, position.y(), 1e-7);
             assertEquals(1.5, position.x(), 1e-7);
-            if (level == 3) sim.projectileWorld().addObstacle(new Aabb(new Vec3(4,-5,-5),new Vec3(5,5,5)));
+            if (level == 3) sim.projectileWorld().addObstacle(new Aabb(new Vec3(4,.01,-5),new Vec3(5,5,5)));
             assertEquals(CastResult.ACCEPTED, engine.cast(source,enemy,parser.compile("command",CMD)));
             sim.advance(40);
             assertEquals(level == 2 ? 7 : 5, engine.balance(source,"mana"));

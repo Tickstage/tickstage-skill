@@ -1,5 +1,8 @@
 package dev.tickstage.skill.compiler;
 
+import dev.tickstage.skill.core.geometry.AreaTarget;
+import dev.tickstage.skill.core.geometry.AreaQuery;
+import dev.tickstage.skill.core.geometry.AreaAnchor;
 import dev.tickstage.skill.core.Action;
 import dev.tickstage.skill.core.geometry.AreaShape;
 import dev.tickstage.skill.core.zone.ZoneSpec;
@@ -20,14 +23,15 @@ class ZoneCompilerTest {
 
     @Test void defaultsAndIndependentHandlers() {
         var spec = zone("radius: 4, duration: 6s, interval: 1s, onPulse: [{fx: pulse}]");
-        assertEquals(new ZoneSpec(new AreaShape.Sphere(4), true, 16, true, 120, 20,
-                List.of(), List.of(new Action.Fx("pulse")), List.of(), List.of()), spec);
+        assertEquals(new ZoneSpec(new AreaShape.Sphere(4), AreaAnchor.CASTER, 16, true, 120, 20,
+                List.of(), List.of(new Action.Fx("pulse")), List.of(), List.of(),
+                null, AreaTarget.ENEMIES, null, null, AreaQuery.Selection.DEFAULT), spec);
         var cylinder = zone("shape: cylinder, height: 2, radius: 4, at: target, limit: 1, sight: false, "
                 + "duration: 60m, interval: 60m, onEnter: [{fx: enter}], onExit: [{fx: exit}], "
                 + "onPulse: [{fx: pulse}], onExpire: [{fx: expire}]");
-        assertEquals(new ZoneSpec(new AreaShape.Cylinder(4, 2), false, 1, false, 72000, 72000,
-                List.of(new Action.Fx("enter")), List.of(new Action.Fx("pulse")),
-                List.of(new Action.Fx("exit")), List.of(new Action.Fx("expire"))), cylinder);
+        assertEquals(new ZoneSpec(new AreaShape.Cylinder(4, 2), AreaAnchor.TARGET, 1, false, 72000, 72000,
+                List.of(new Action.Fx("enter")), List.of(new Action.Fx("pulse")), List.of(new Action.Fx("exit")), List.of(new Action.Fx("expire")),
+                null, AreaTarget.ENEMIES, null, null, AreaQuery.Selection.DEFAULT), cylinder);
         var box = zone("shape: box, width: 1, height: 2, depth: 3, duration: 1t, interval: 1t, "
                 + "at: caster, limit: 64, onExpire: [{if: 'caster.attack > 0', then: [{heal: 1}]}]");
         assertEquals(new AreaShape.Box(1, 2, 3), box.shape());
@@ -38,7 +42,7 @@ class ZoneCompilerTest {
         String fields = "radius: 3, duration: 2s, interval: 1s, onPulse: [{damage: 2}]";
         assertNull(zone(fields).fx());
         var boundary = zone(fields + ", fx: tickstage:boundary");
-        assertEquals(new Action.Fx(ZoneSpec.BOUNDARY, Action.Fx.Anchor.CASTER), boundary.fx());
+        assertEquals(new Action.Fx(Action.Fx.BOUNDARY, Action.Fx.Anchor.CASTER), boundary.fx());
         Action.Fx.Asset studio = () -> "halo";
         var linked = new SkillCompiler(Map.of(), id -> {
             assertEquals("halo", id);

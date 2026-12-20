@@ -35,8 +35,40 @@ final class PackCatalog {
     private final Map<String, PackManifest> packs;
     private final Map<String, Unit> units;
     private final SkillCatalog catalog;
+    private final Set<String> apiOnly;
     private final Map<String, ResourceDefinition> resources;
     private final Map<String, ObjectStyle> styles;
+
+    private PackCatalog(SkillCatalog.Loader loader) {
+        this.loader = loader;
+        catalog = SkillCatalog.EMPTY;
+        apiOnly = loader.apiOnly();
+        resources = Map.of();
+        styles = Map.of();
+        packs = Map.of();
+        units = Map.of();
+        loose = new Unit(catalog, resources, styles, Set.of());
+    }
+
+    static PackCatalog startup(SkillCatalog.Loader base, java.util.function.Consumer<String> failure) {
+        try {
+            Files.createDirectories(base.folder().resolveSibling("packs"));
+            return loadRoot(base);
+        } catch (IOException | RuntimeException error) {
+            failure.accept("技能加载失败，已停用全部技能。修复后执行 /tskill reload。 " + error.getMessage());
+            return new PackCatalog(base);
+        }
+    }
+
+    boolean ready() { return catalog != SkillCatalog.EMPTY; }
+
+    static PackCatalog loadRoot(SkillCatalog.Loader base) throws IOException {
+        var file = base.folder().resolveSibling("resources.yml");
+        var definitions = Files.notExists(file) ? Map.<String, ResourceDefinition>of()
+                : new ResourceCompiler().compile(file.toString(), DefinitionFiles.read(file));
+        return load(new SkillCatalog.Loader(base.folder(), definitions, base.items(),
+                base.mapped(), base.library(), base.apiOnly(), base.history()));
+    }
 
     private PackCatalog(SkillCatalog.Loader loader, Unit loose, Map<String, PackManifest> manifests,
                         Map<String, Unit> ordered) {
@@ -58,10 +90,17 @@ final class PackCatalog {
         styles = Map.copyOf(combined.styles);
         catalog = new SkillCatalog(Collections.unmodifiableMap(combined.skills), new InputBindings(combined.bindings),
                 Map.copyOf(combined.effects), Map.copyOf(combined.combos), List.copyOf(combined.passives.values()));
-        ApiOnly.validate(loader.apiOnly(), catalog.skills(), catalog.combos().values(),
+        var exclusive = new HashSet<>(loader.apiOnly());
+        packs.forEach((id, pack) -> {
+            if (pack.apiOnly()) exclusive.addAll(skillIds(id));
+        });
+        apiOnly = Set.copyOf(exclusive);
+        ApiOnly.validate(apiOnly, catalog.skills(), catalog.combos().values(),
                 catalog.passives(), catalog.bindings().values(), loader.history());
     }
 
+    Set<String> apiOnly() { return apiOnly; }
+    SkillCatalog.Loader loader() { return loader; }
     SkillCatalog catalog() { return catalog; }
     Map<String, ResourceDefinition> resources() { return resources; }
     Map<String, PackManifest> packs() { return packs; }
@@ -99,6 +138,7 @@ final class PackCatalog {
     }
 
     PackCatalog reload(String id) throws IOException {
+        if (!ready()) throw new IllegalStateException("请先执行 /tskill reload");
         var manifests = new TreeMap<>(packs);
         var directory = loader.folder().resolveSibling("packs").resolve(PackManifest.checkId(id));
         manifests.put(id, PackManifest.read(directory));

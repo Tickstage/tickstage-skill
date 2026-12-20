@@ -1,0 +1,36 @@
+{
+  "id": "eclipse:afterglow",
+  "name": "余烬追猎",
+  "target": {
+    "type": "point",
+    "range": 22
+  },
+  "cast": {
+    "duration": "32t",
+    "interruptible": false
+  },
+  "cooldown": "90t",
+  "recovery": {
+    "duration": "9t"
+  },
+  "release": [
+    {
+      "area": {
+        "at": "point",
+        "target": "mob_players",
+        "shape": "cylinder",
+        "radius": 4,
+        "height": 5,
+        "limit": 12,
+        "effects": [
+          {
+            "damage": {
+              "amount": "10 * (1 + 0.5 * target.stacks(eclipse:erosion))",
+              "type": "magic"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -11,13 +11,6 @@ public enum AreaTarget {
 
     public boolean hostile() { return this == ENEMIES || this == MOB_PLAYERS; }
 
-    public List<UUID> select(AreaQuery query, UUID caster, UUID center, UUID aim, AreaShape shape,
-                             int limit, boolean sight) {
-        if (this == MOB_PLAYERS) return List.of();
-        return this == ENEMIES ? query.enemies(caster, center, aim, shape, limit, sight)
-                : query.allies(caster, center, aim, shape, limit, sight, this == PARTY);
-    }
-
     public boolean permits(AreaQuery query, UUID caster, UUID recipient) {
         return switch (this) {
             case ENEMIES, MOB_PLAYERS -> !caster.equals(recipient);

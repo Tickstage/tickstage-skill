@@ -1,7 +1,8 @@
 package dev.tickstage.skill.embedded.fx.runtime;
 
-public record PlayOptions(Boolean followYaw, boolean untilStopped, Integer timeoutTicks, boolean stopOnCasterDeath, String tag) {
-    public static final PlayOptions DEFAULT = new PlayOptions(null, false, null, true, null);
+public record PlayOptions(boolean untilStopped, Integer timeoutTicks, boolean stopOnCasterDeath, String tag) {
+    public static final PlayOptions DEFAULT = new PlayOptions(false, null, true, null);
+    public static final PlayOptions HOLD = new PlayOptions(true, null, true, null);
 
     public PlayOptions {
         if (timeoutTicks != null && (timeoutTicks < 1 || timeoutTicks > 72_000)) {
@@ -9,9 +10,5 @@ public record PlayOptions(Boolean followYaw, boolean untilStopped, Integer timeo
         }
     }
 
-    public PlayOptions withFollowYaw(Boolean v) { return new PlayOptions(v, untilStopped, timeoutTicks, stopOnCasterDeath, tag); }
-    public PlayOptions withUntilStopped(boolean v) { return new PlayOptions(followYaw, v, timeoutTicks, stopOnCasterDeath, tag); }
-    public PlayOptions withTimeoutTicks(Integer v) { return new PlayOptions(followYaw, untilStopped, v, stopOnCasterDeath, tag); }
-    public PlayOptions withStopOnCasterDeath(boolean v) { return new PlayOptions(followYaw, untilStopped, timeoutTicks, v, tag); }
-    public PlayOptions withTag(String v) { return new PlayOptions(followYaw, untilStopped, timeoutTicks, stopOnCasterDeath, v); }
+    public PlayOptions withTag(String v) { return new PlayOptions(untilStopped, timeoutTicks, stopOnCasterDeath, v); }
 }

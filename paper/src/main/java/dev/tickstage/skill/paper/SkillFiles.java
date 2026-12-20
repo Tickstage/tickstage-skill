@@ -33,10 +33,11 @@ final class SkillFiles {
 
     static Map<String, Skill> load(Path directory, Path statuses, Map<String, ResourceDefinition> resources,
                                    Set<String> mapped, Map<String, Playback> effects) throws IOException {
+        for (var id : effects.keySet()) if (Action.Fx.reserved(id))
+            throw new IllegalArgumentException("内置特效已使用 " + id);
         var validation = new SkillValidation(resources,
                 key -> mapped.contains(key) || PaperCombatWorld.supports(key),
-                type -> type.equals("magic") || type.equals("physical"), id -> id.equals("lightning_arc")
-                        || id.equals("tickstage:guard_ring") || dev.tickstage.skill.compiler.BuiltinFx.shape(id) || effects.containsKey(id));
+                type -> type.equals("magic") || type.equals("physical"), id -> Action.Fx.instant(id) || effects.containsKey(id));
         var base = new SkillCompiler(loadStatuses(statuses, validation), id -> {
             var data = effects.get(id);
             return data == null ? null : new StudioAsset(data);

@@ -1,0 +1,34 @@
+{
+  "id": "eclipse:undertow",
+  "name": "逆潮天幕",
+  "target": "aim",
+  "cast": {
+    "duration": "42t",
+    "interruptible": false
+  },
+  "cooldown": "138t",
+  "recovery": {
+    "duration": "9t"
+  },
+  "release": [
+    {
+      "area": {
+        "at": "caster",
+        "target": "mob_players",
+        "shape": "sector",
+        "radius": 12,
+        "height": 7,
+        "angle": 245,
+        "limit": 12,
+        "effects": [
+          {
+            "damage": {
+              "amount": "14 * (1 + 0.5 * target.stacks(eclipse:erosion))",
+              "type": "magic"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,5 +1,7 @@
 package dev.tickstage.skill.paper;
 
+import dev.tickstage.skill.core.geometry.AreaTarget;
+import dev.tickstage.skill.core.geometry.AreaQuery;
 import dev.tickstage.skill.core.geometry.AreaShape;
 import org.bukkit.GameMode;
 import org.bukkit.Server;
@@ -100,7 +102,7 @@ class PaperPartyTest {
     }
 
     private List<UUID> allies(boolean self) {
-        return areas.allies(caster.id, caster.id, caster.id, shape, 8, false, self);
+        return areas.select(search(caster.id, caster.id, caster.id, shape, 8, false, self ? AreaTarget.PARTY : AreaTarget.ALLIES));
     }
 
     @Test void unavailablePartyNeverFallsBackToScoreboardOrGrantsSelfBenefits() {
@@ -112,7 +114,7 @@ class PaperPartyTest {
         var query = new PaperCombatWorld(server, null, null, null, null, null, false, offline).areas();
         assertFalse(query.allied(caster.id, target.id));
         assertFalse(query.allied(caster.id, caster.id));
-        assertTrue(query.allies(caster.id, caster.id, caster.id, shape, 5, false, true).isEmpty());
+        assertTrue(query.select(search(caster.id, caster.id, caster.id, shape, 5, false, AreaTarget.PARTY)).isEmpty());
         assertEquals(0, teamReads);
     }
 
@@ -121,7 +123,7 @@ class PaperPartyTest {
         assertTrue(areas.allied(caster.id, caster.id));
         assertTrue(allies(false).isEmpty());
         assertEquals(List.of(caster.id), allies(true));
-        assertTrue(areas.allies(caster.id, target.id, target.id, new AreaShape.Sphere(1), 8, false, true).isEmpty());
+        assertTrue(areas.select(search(caster.id, target.id, target.id, new AreaShape.Sphere(1), 8, false, AreaTarget.PARTY)).isEmpty());
     }
 
     @Test void mainScoreboardIsReadOncePerSelectionAndRecheckedAtDelivery() {
@@ -137,11 +139,11 @@ class PaperPartyTest {
         assertTrue(areas.allied(caster.id, distant.id));
         assertFalse(areas.allied(caster.id, mob.id));
         assertFalse(areas.allied(mob.id, caster.id));
-        assertTrue(areas.allies(mob.id, mob.id, mob.id, shape, 8, false, true).isEmpty());
+        assertTrue(areas.select(search(mob.id, mob.id, mob.id, shape, 8, false, AreaTarget.PARTY)).isEmpty());
         team(target, stranger);
         assertFalse(areas.allied(caster.id, target.id));
         assertEquals(List.of(caster.id), allies(true));
-        assertEquals(List.of(mob.id), areas.enemies(caster.id, caster.id, caster.id, shape, 8, false));
+        assertEquals(List.of(mob.id), areas.select(search(caster.id, caster.id, caster.id, shape, 8, false, AreaTarget.ENEMIES)));
     }
 
     @Test void eligibilityIsSymmetricForOnlineLivingSurvivalAndAdventurePlayers() {
@@ -165,7 +167,7 @@ class PaperPartyTest {
         }
         target.dimension = proxy(World.class, (p, method, args) -> fail("unexpected world access"));
         assertExcluded();
-        assertTrue(areas.allies(caster.id, target.id, target.id, shape, 8, false, true).isEmpty());
+        assertTrue(areas.select(search(caster.id, target.id, target.id, shape, 8, false, AreaTarget.PARTY)).isEmpty());
         caster.mode = GameMode.CREATIVE;
         assertFalse(areas.allied(caster.id, caster.id));
     }
@@ -180,11 +182,15 @@ class PaperPartyTest {
         var tie = new Actor(Player.class, -2);
         team(caster, target, farther, tie);
         assertEquals(List.of(caster.id, target.id, tie.id, farther.id), allies(true));
-        assertEquals(List.of(target.id), areas.allies(caster.id, caster.id, caster.id, shape, 1, false, false));
-        assertEquals(List.of(tie.id), areas.allies(caster.id, caster.id, caster.id, shape, 1, true, false));
+        assertEquals(List.of(target.id), areas.select(search(caster.id, caster.id, caster.id, shape, 1, false, AreaTarget.ALLIES)));
+        assertEquals(List.of(tie.id), areas.select(search(caster.id, caster.id, caster.id, shape, 1, true, AreaTarget.ALLIES)));
         assertEquals(2, traces);
-        assertEquals(List.of(caster.id, tie.id), areas.allies(caster.id, caster.id, caster.id, shape, 2, true, true));
-        assertEquals(List.of(target.id), areas.allies(caster.id, caster.id, target.id,
-                new AreaShape.Sector(5, 2, 90), 8, false, false));
+        assertEquals(List.of(caster.id, tie.id), areas.select(search(caster.id, caster.id, caster.id, shape, 2, true, AreaTarget.PARTY)));
+        assertEquals(List.of(target.id), areas.select(search(caster.id, caster.id, target.id, new AreaShape.Sector(5, 2, 90), 8, false, AreaTarget.ALLIES)));
+    }
+
+    private static AreaQuery.Search search(UUID caster, UUID center, UUID aim, AreaShape shape,
+                                           int limit, boolean sight, AreaTarget target) {
+        return new AreaQuery.Search(caster, center, aim, null, null, shape, limit, sight, target, AreaQuery.Sort.NEAREST, id -> true);
     }
 }

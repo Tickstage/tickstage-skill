@@ -13,8 +13,14 @@ public final class CastHandle {
     CastResult result = CastResult.ACCEPTED;
     long releasedAt = -1, endedAt = -1;
     private final long startedAt;
+    private final int windupTicks;
+    public int windupTicks() { return windupTicks; }
 
     CastHandle(Object engine, UUID owner, String skillId, long now) {
+        this(engine, owner, skillId, now, 0);
+    }
+    CastHandle(Object engine, UUID owner, String skillId, long now, int windupTicks) {
+        this.windupTicks = windupTicks;
         this.engine = engine;
         this.owner = owner;
         this.skillId = skillId;

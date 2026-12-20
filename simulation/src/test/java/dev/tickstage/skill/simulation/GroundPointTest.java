@@ -23,9 +23,10 @@ class GroundPointTest {
     private final Action.Fx sign = new Action.Fx("circle", Action.Fx.Anchor.POINT);
     private final Action hit = new Action.Damage(Formula.compile("4"), "magic");
     private final AreaShape shape = new AreaShape.Cylinder(2, 4);
-    private final Action.Area area = new Action.Area(shape, AreaAnchor.POINT, 8, true, List.of(hit), AreaTarget.ENEMIES);
+    private final Action.Area area = new Action.Area(shape, AreaAnchor.POINT, 8, true, List.of(hit), AreaTarget.ENEMIES, AreaQuery.Selection.DEFAULT);
     private final Action.Zone zone = new Action.Zone(new ZoneSpec(shape, AreaAnchor.POINT, 8, true, 10, 2,
-            List.of(), List.of(hit), List.of(), List.of(hit), "field", AreaTarget.ENEMIES));
+                List.of(), List.of(hit), List.of(), List.of(hit),
+                "field", AreaTarget.ENEMIES, null, null, AreaQuery.Selection.DEFAULT));
 
     @BeforeEach void floor() {
         sim.projectileWorld().addObstacle(new Aabb(new Vec3(-30, -1, -30), new Vec3(30, 0, 30)));
@@ -84,8 +85,8 @@ class GroundPointTest {
         sim.face(actor, 0, 1, 0);
         var spell = skill(0, sign, area);
         assertEquals(INVALID_TARGET, engine.castAt(actor, null, spell, 1));
-        assertEquals(INVALID_TARGET, engine.castAt(actor, point, new Skill("other", "other", 10,
-                0, true, 0, List.of(hit)), 1));
+        assertEquals(INVALID_TARGET, engine.castAt(actor, point, new Skill("other", "other", 10, new Skill.Preparation(0, true, null, null), 0,
+                List.of(hit), java.util.Map.of(), Skill.Target.ENEMY, 0, 1), 1));
         for (var invalid : List.of(new GroundPoint(UUID.randomUUID(), point.position(), 0),
                 new GroundPoint(world, new Vec3(6, .1, 0), 0),
                 new GroundPoint(world, new Vec3(6, -1, 0), 0),
@@ -148,7 +149,7 @@ class GroundPointTest {
         var charged = new Skill("charged", "charged", 10,
                 new Skill.Preparation(0, true, new Charge(1, 4, 2), sign), 10,
                 List.of(new Action.Area(shape, AreaAnchor.POINT, 8, true, List.of(
-                        new Action.Damage(Formula.compileSkill("skill.level"), "magic")), AreaTarget.ENEMIES)),
+                        new Action.Damage(Formula.compileSkill("skill.level"), "magic")), AreaTarget.ENEMIES, AreaQuery.Selection.DEFAULT)),
                 Map.of("mana", 10d), Skill.Target.POINT, 0, 3);
         assertEquals(ACCEPTED, engine.castAt(actor, point, charged, 3));
         sim.advance(1);
@@ -221,14 +222,13 @@ class GroundPointTest {
 
     @Test void targetedPartyHealingAndExtensionOriginsUseTheGroundVolume() {
         var ally = sim.spawn("blue", 100, 60, 6, 1, 0);
-        var heal = new Action.Area(shape, AreaAnchor.POINT, 8, true,
-                List.of(new Action.Heal(Formula.compile("5"), false)), AreaTarget.PARTY);
+        var heal = new Action.Area(shape, AreaAnchor.POINT, 8, true, List.of(new Action.Heal(Formula.compile("5"), false)), AreaTarget.PARTY, AreaQuery.Selection.DEFAULT);
         var mark = new Action.Extension("demo:mark", Map.of(), Map.of());
         var calls = new ArrayList<ExtensionCall>();
         sim.register(mark.signature(), calls::add);
         var field = new Action.Zone(new ZoneSpec(shape, AreaAnchor.POINT, 8, true, 3, 1,
-                List.of(), List.of(mark, new Action.Fx("hit", Action.Fx.Anchor.ORIGIN)), List.of(),
-                List.of(), "pulse", AreaTarget.ENEMIES));
+                List.of(), List.of(mark, new Action.Fx("hit", Action.Fx.Anchor.ORIGIN)), List.of(), List.of(),
+                "pulse", AreaTarget.ENEMIES, null, null, AreaQuery.Selection.DEFAULT));
         assertEquals(ACCEPTED, engine.cast(actor, null, skill(0, heal, field)));
         sim.advance(4);
         assertEquals(65, sim.health(ally));

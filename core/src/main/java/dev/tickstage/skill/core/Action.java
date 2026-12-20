@@ -5,6 +5,7 @@ import dev.tickstage.skill.core.projectile.ProjectileSpec;
 import dev.tickstage.skill.core.geometry.AreaShape;
 import dev.tickstage.skill.core.geometry.AreaAnchor;
 import dev.tickstage.skill.core.geometry.AreaTarget;
+import dev.tickstage.skill.core.geometry.AreaQuery.Selection;
 import dev.tickstage.skill.core.zone.ZoneSpec;
 import dev.tickstage.skill.core.motion.MotionSpec;
 import java.util.List;
@@ -63,6 +64,13 @@ public sealed interface Action {
     }
 
     record Fx(String id, Anchor at, Asset asset) implements Action {
+        public static final String LIGHTNING = "lightning_arc", RING = "tickstage:guard_ring", CHIME = "tickstage:chime";
+        public static final String BOUNDARY = "tickstage:boundary";
+        private static final java.util.Set<String> INSTANT = java.util.Set.of(LIGHTNING, RING, CHIME,
+                "tickstage:vortex", "tickstage:solar", "tickstage:aegis", "tickstage:bloom", "tickstage:thunder", "tickstage:wind");
+        public static boolean instant(String id) { return INSTANT.contains(id); }
+        public static boolean reserved(String id) { return BOUNDARY.equals(id) || instant(id); }
+
         public interface Asset { String id(); }
         public enum Anchor { CASTER, TARGET, ORIGIN, POINT }
         public Fx(String id, Anchor at) { this(id, at, null); }
@@ -85,14 +93,35 @@ public sealed interface Action {
         public RemoveStatus { Skill.checkId(id); }
     }
 
-    record Projectile(ProjectileSpec spec, List<Action> onHit, double yaw, double pitch) implements Action {
+    record Telegraph(AreaShape shape, AreaAnchor anchor) implements Action {
+        public Telegraph {
+            if (!(anchor == AreaAnchor.CASTER && shape instanceof AreaShape.Sector
+                    || anchor == AreaAnchor.POINT && shape instanceof AreaShape.Cylinder))
+                throw new IllegalArgumentException("Expected caster sector or point cylinder telegraph");
+        }
+    }
+
+    record Projectile(ProjectileSpec spec, List<Action> onHit, double yaw, double pitch, boolean mobPlayers) implements Action {
+        public Projectile(ProjectileSpec spec, List<Action> onHit, double yaw, double pitch) {
+            this(spec, onHit, yaw, pitch, false);
+        }
         public Projectile(ProjectileSpec spec, List<Action> onHit) { this(spec, onHit, 0, 0); }
+
+        int reservedZones() {
+            return (int) onHit.stream().filter(Zone.class::isInstance).count() * (1 + spec.pierce());
+        }
 
         public Projectile {
             Objects.requireNonNull(spec);
             if (!(yaw >= -180 && yaw <= 180 && pitch >= -90 && pitch <= 90))
                 throw new IllegalArgumentException("Expected projectile yaw in [-180,180] and pitch in [-90,90]");
-            onHit = immediate(onHit, false);
+            onHit = List.copyOf(onHit);
+            if (onHit.isEmpty() || onHit.size() > 16) throw new IllegalArgumentException("Expected 1..16 impact effects");
+            for (var action : onHit) {
+                if (action instanceof Area area && area.anchor() == AreaAnchor.POINT
+                        || action instanceof Zone zone && zone.spec().anchor() == AreaAnchor.POINT) continue;
+                immediate(List.of(action), false);
+            }
         }
     }
 
@@ -112,18 +141,11 @@ public sealed interface Action {
     }
 
     record Area(AreaShape shape, AreaAnchor anchor, int limit, boolean sight, List<Action> effects,
-                AreaTarget target) implements Action {
-        public Area(AreaShape shape, boolean atCaster, int limit, boolean sight, List<Action> effects) {
-            this(shape, atCaster, limit, sight, effects, AreaTarget.ENEMIES);
-        }
-
-        public Area(AreaShape shape, boolean atCaster, int limit, boolean sight, List<Action> effects, AreaTarget target) {
-            this(shape, atCaster ? AreaAnchor.CASTER : AreaAnchor.TARGET, limit, sight, effects, target);
-        }
-
+                AreaTarget target, Selection selection) implements Action {
         public boolean atCaster() { return anchor == AreaAnchor.CASTER; }
 
         public Area {
+            Objects.requireNonNull(selection);
             Objects.requireNonNull(shape);
             Objects.requireNonNull(anchor);
             if (anchor == AreaAnchor.POINT && !(shape instanceof AreaShape.Sphere
@@ -178,7 +200,8 @@ public sealed interface Action {
         for (Action effect : copy) {
             if (effect instanceof Fx fx && fx.at == Fx.Anchor.POINT)
                 throw new IllegalArgumentException("Point FX must be a top-level action");
-            if (launches && effect instanceof Projectile) continue;
+            if (launches && (effect instanceof Projectile || effect instanceof Telegraph
+                    || effect instanceof Area area && area.target() == AreaTarget.MOB_PLAYERS)) continue;
             if (branch && effect instanceof Write write
                     && write.key().scope() == dev.tickstage.skill.core.variable.Variables.Scope.OBJECT) continue;
             if (effect instanceof Motion motion && motion.spec().kind() != MotionSpec.Kind.DASH) continue;

@@ -128,4 +128,72 @@ class PackCatalogTest {
         Files.createSymbolicLink(dir.resolve("displays.yml"), outside.resolve("not-present"));
         assertThrows(IllegalArgumentException.class, () -> snapshot.reload("a"));
     }
+
+    @Test void invalidColdStartIsEmptyUntilFullReloadRestoresPermissionsAndResources() throws IOException {
+        var path = pack("phase", "api-only: true");
+        var bad = skill(path, "phase:storm", "release: [{typo: 1}]");
+        skill(root, "secret", "release: [{damage: 1}]");
+        var messages = new java.util.ArrayList<String>();
+        var empty = PackCatalog.startup(loader("secret"), messages::add);
+        assertFalse(empty.ready());
+        assertTrue(empty.catalog().skills().isEmpty());
+        assertTrue(empty.catalog().passives().isEmpty());
+        assertTrue(empty.catalog().bindings().values().isEmpty());
+        assertTrue(empty.resources().isEmpty());
+        assertEquals(Set.of("secret"), empty.apiOnly());
+        assertTrue(messages.getFirst().contains("/tskill reload"));
+        assertThrows(IllegalStateException.class, () -> empty.reload("phase"));
+        Files.writeString(bad, "id: phase:storm\nrelease: [{damage: 2}]");
+        Files.writeString(root.resolve("resources.yml"), "mana: {max: 10, initial: 5, regenPerSecond: 1}");
+        var live = PackCatalog.loadRoot(empty.loader());
+        assertTrue(live.ready());
+        assertEquals(Set.of("secret", "phase:storm"), live.apiOnly());
+        assertEquals(2, live.catalog().skills().size());
+        assertEquals(Set.of("mana"), live.resources().keySet());
+        Files.writeString(root.resolve("resources.yml"), "mana: {max: -1}");
+        assertFalse(PackCatalog.startup(loader("secret"), messages::add).ready());
+        assertThrows(IllegalArgumentException.class, () -> PackCatalog.loadRoot(live.loader()));
+    }
+
+    @Test void revisionsAndApiOnlyFollowOnlySuccessfulPublications() throws IOException {
+        var a = pack("a", "api-only: true");
+        var b = pack("b", "");
+        var file = skill(a, "a:one", "release: [{damage: 1}]");
+        skill(b, "b:two", "release: [{damage: 2}]");
+        var before = PackCatalog.load(loader());
+        assertEquals(Set.of("a:one"), before.apiOnly());
+        var live = new java.util.concurrent.atomic.AtomicReference<>(before);
+        var world = (dev.tickstage.skill.core.CombatWorld) java.lang.reflect.Proxy.newProxyInstance(
+                getClass().getClassLoader(), new Class<?>[]{dev.tickstage.skill.core.CombatWorld.class},
+                (proxy, method, args) -> method.isDefault()
+                        ? java.lang.reflect.InvocationHandler.invokeDefault(proxy, method, args) : fail(method.toString()));
+        try (var engine = new dev.tickstage.skill.core.SkillEngine(world)) {
+            var api = new PaperSkillService(engine, () -> live.get().catalog().skills(), () -> true);
+            long old = api.revision("a:one"), sibling = api.revision("b:two");
+            assertTrue(old > 0 && sibling > 0);
+            Files.writeString(file, "bad: true");
+            assertThrows(IllegalArgumentException.class, () -> before.reload("a"));
+            assertEquals(old, api.revision("a:one"));
+            skill(a, "a:one", "release: [{damage: 1}]");
+            live.set(before.reload("a"));
+            api.published(before.affectedSkillIds("a"));
+            assertTrue(api.revision("a:one") > old);
+            assertEquals(sibling, api.revision("b:two"));
+            var stage = skill(b, "b:two", "target: self\nrelease: [{heal: 1}]");
+            var keep = api.revision("a:one");
+            var ordinary = live.get();
+            live.set(ordinary.reload("b"));
+            api.published(ordinary.affectedSkillIds("b"));
+            assertTrue(api.revision("b:two") > sibling);
+            assertEquals("self", api.targetType("b:two"));
+            assertEquals(keep, api.revision("a:one"));
+            sibling = api.revision("b:two");
+            Files.delete(stage);
+            live.set(live.get().unload("a"));
+            api.published(before.affectedSkillIds("a"));
+            assertEquals(0, api.revision("a:one"));
+            assertTrue(live.get().apiOnly().isEmpty());
+            assertEquals(sibling, api.revision("b:two"));
+        }
+    }
 }

@@ -17,7 +17,8 @@ final class PlayerSkillLevels {
     private final Logger logger;
     private final String providerId;
     private final LongSupplier nanos;
-    private final Set<String> apiOnly;
+    private Set<String> apiOnly;
+    void updateApiOnly(Set<String> ids) { apiOnly = Set.copyOf(ids); }
     private boolean closed, reading, reentered, warned;
     private long lastWarning;
 

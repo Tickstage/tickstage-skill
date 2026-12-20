@@ -1,0 +1,34 @@
+{
+  "id": "eclipse:scythe",
+  "name": "弦月回斩",
+  "target": "aim",
+  "cast": {
+    "duration": "29t",
+    "interruptible": false
+  },
+  "cooldown": "78t",
+  "recovery": {
+    "duration": "9t"
+  },
+  "release": [
+    {
+      "area": {
+        "at": "caster",
+        "target": "mob_players",
+        "shape": "sector",
+        "radius": 7,
+        "height": 6,
+        "angle": 150,
+        "limit": 12,
+        "effects": [
+          {
+            "damage": {
+              "amount": "11 * (1 + 0.5 * target.stacks(eclipse:erosion))",
+              "type": "magic"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

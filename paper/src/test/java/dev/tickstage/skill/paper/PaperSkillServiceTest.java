@@ -68,7 +68,7 @@ class PaperSkillServiceTest {
         }
         @Override public void fx(String id, UUID from, UUID to) {}
         @Override public dev.tickstage.skill.core.geometry.AreaQuery areas() {
-            return (source, center, aim, shape, limit, sight) -> List.of(target);
+            return search -> List.of(target);
         }
     };
     private final SkillEngine engine = new SkillEngine(world,
@@ -81,8 +81,8 @@ class PaperSkillServiceTest {
     @Test void guardedCastsRejectExceptionsReentryAndRevokedAuthorizationBeforePayment() {
         var metrics = new CastMetrics(engine, 8);
         var guarded = new PaperSkillService(engine, () -> catalog, () -> primary, metrics);
-        catalog.put("bolt", new Skill("bolt", "Bolt", 8, 1, false, 4,
-                List.of(new Action.Damage(Formula.compile("1"), "physical")), Map.of("mana", 4d)));
+        catalog.put("bolt", new Skill("bolt", "Bolt", 8, new Skill.Preparation(1, false, null, null), 4,
+                List.of(new Action.Damage(Formula.compile("1"), "physical")), Map.of("mana", 4d), Skill.Target.ENEMY, 0, 1));
         catalog.put("circle", new Skill("circle", "Circle", 8, new Skill.Preparation(1, false, null, null),
                 4, List.of(new Action.Fx("lightning_arc", Action.Fx.Anchor.POINT)), Map.of("mana", 4d),
                 Skill.Target.POINT, 0, 1));
@@ -112,9 +112,8 @@ class PaperSkillServiceTest {
     }
 
     @Test void manualAndAutomaticChargeReleaseRecheckTheCaller() {
-        catalog.put("charge", new Skill("charge", "Charge", 8, 0, false, 4,
-                List.of(new Action.Damage(Formula.compile("1"), "physical")),
-                Map.of("mana", 4d), false, new Charge(0, 2, 2), 0));
+        catalog.put("charge", new Skill("charge", "Charge", 8, new Skill.Preparation(0, false, new Charge(0, 2, 2), null), 4,
+                List.of(new Action.Damage(Formula.compile("1"), "physical")), Map.of("mana", 4d), Skill.Target.ENEMY, 0, 1));
         for (boolean manual : List.of(true, false)) {
             var allowed = new AtomicBoolean(true);
             assertEquals(ACCEPTED, api.cast(caster, target, "charge", 1, allowed::get));
@@ -130,8 +129,8 @@ class PaperSkillServiceTest {
 
     @Test void forcedCancelStopsUninterruptibleCastsAndScheduledStepsWithoutRefund() {
         var hit = new Action.Damage(Formula.compile("1"), "physical");
-        catalog.put("burst", new Skill("burst", "Burst", 8, 1, false, 5,
-                List.of(hit, new Action.Delay(1), hit), Map.of("mana", 4d)));
+        catalog.put("burst", new Skill("burst", "Burst", 8, new Skill.Preparation(1, false, null, null), 5,
+                List.of(hit, new Action.Delay(1), hit), Map.of("mana", 4d), Skill.Target.ENEMY, 0, 1));
         assertEquals(ACCEPTED, api.cast(caster, target, "burst"));
         assertEquals("burst", engine.activeSkillId(caster));
         assertFalse(api.interrupt(caster));
@@ -237,7 +236,7 @@ class PaperSkillServiceTest {
         var measured = new PaperSkillService(engine, () -> catalog, () -> primary, metrics);
         assertEquals(UNKNOWN_SKILL, measured.cast(caster, target, "flash"));
         assertEquals(0, metrics.attempts());
-        catalog.put("flash", new Skill("flash", "Flash", 8, 0, true, 0, List.of(new Action.Fx("light"))));
+        catalog.put("flash", SkillFixture.enemy("flash", "Flash", 8, List.of(new Action.Fx("light"))));
         assertEquals(ACCEPTED, measured.cast(caster, target, "flash"));
         assertEquals(NOT_CHARGING, measured.release(caster));
         assertThrows(IllegalArgumentException.class, () -> measured.cast(caster, target, "flash", 2));
@@ -251,9 +250,9 @@ class PaperSkillServiceTest {
 
     @Test void delegatesPolicyPaymentDamageCooldownAndSourceScopedStacks() {
         var mark = new StatusDefinition("mark", 4, 3, StatusDefinition.Refresh.RESET, List.of(), 0, null, null);
-        catalog.put("strike", new Skill("strike", "Strike", 8, 0, true, 3, List.of(
-                new Action.Damage(Formula.compile("5"), "physical"), new Action.Status(mark, 2, false)),
-                Map.of("mana", 6d)));
+        catalog.put("strike", new Skill("strike", "Strike", 8, new Skill.Preparation(0, true, null, null), 3,
+                List.of(
+                new Action.Damage(Formula.compile("5"), "physical"), new Action.Status(mark, 2, false)), Map.of("mana", 6d), Skill.Target.ENEMY, 0, 1));
         assertEquals(INVALID_CASTER, api.cast(UUID.randomUUID(), target, "strike"));
         assertEquals(INVALID_TARGET, api.cast(caster, caster, "strike"));
         assertEquals(INVALID_TARGET, api.cast(caster, "strike"));
@@ -272,8 +271,8 @@ class PaperSkillServiceTest {
 
     @Test void levelBoundsAreCheckedBeforePaymentAndUseTheLatestCatalog() {
         var release = List.<Action>of(new Action.Damage(Formula.compileSkill("skill.level"), "physical"));
-        catalog.put("strike", new Skill("strike", "Strike", 8, 0, true, 0, release,
-                Map.of("mana", 2d), false, null, 0, 1000));
+        catalog.put("strike", new Skill("strike", "Strike", 8, new Skill.Preparation(0, true, null, null), 0,
+                release, Map.of("mana", 2d), Skill.Target.ENEMY, 0, 1000));
         assertEquals(1000, api.maxLevel("strike"));
         for (int invalid : new int[]{-1, 0, 1001, Integer.MAX_VALUE})
             assertThrows(IllegalArgumentException.class, () -> api.cast(caster, target, "strike", invalid));
@@ -287,7 +286,7 @@ class PaperSkillServiceTest {
         assertEquals(1, lastAmount);
         assertEquals(2, submissions);
 
-        catalog.put("strike", new Skill("strike", "Strike", 8, 0, true, 0, release));
+        catalog.put("strike", SkillFixture.enemy("strike", "Strike", 8, release));
         assertEquals(1, api.maxLevel("strike"));
         assertThrows(IllegalArgumentException.class, () -> api.cast(caster, target, "strike", 2));
         assertEquals(ACCEPTED, api.cast(caster, target, "strike", 1));
@@ -304,8 +303,8 @@ class PaperSkillServiceTest {
     }
 
     @Test void selfTargetResolutionWindupAndInterruptionStayInEngine() {
-        catalog.put("aura", new Skill("aura", "Aura", 8, 5, true, 3,
-                List.of(new Action.Fx("light")), Map.of(), true));
+        catalog.put("aura", new Skill("aura", "Aura", 8, new Skill.Preparation(5, true, null, null), 3,
+                List.of(new Action.Fx("light")), Map.of(), Skill.Target.SELF, 0, 1));
         assertEquals(INVALID_TARGET, api.cast(caster, target, "aura"));
         assertEquals(ACCEPTED, api.cast(caster, "aura"));
         assertEquals(BUSY, api.cast(caster, "aura"));
@@ -315,7 +314,7 @@ class PaperSkillServiceTest {
     }
 
     @Test void resolvesLatestCatalogAndReturnsDetachedReadOnlySnapshots() {
-        var skill = new Skill("flash", "Flash", 8, 0, true, 0, List.of(new Action.Fx("light")));
+        var skill = SkillFixture.enemy("flash", "Flash", 8, List.of(new Action.Fx("light")));
         assertEquals(UNKNOWN_SKILL, api.cast(caster, target, "flash"));
         assertThrows(IllegalArgumentException.class, () -> api.cooldownRemaining(caster, "flash"));
         assertThrows(IllegalArgumentException.class, () -> api.balance(caster, "invalid"));
@@ -338,7 +337,7 @@ class PaperSkillServiceTest {
         primary = true;
         service.close();
         service.close();
-        catalog.put("flash", new Skill("flash", "Flash", 8, 0, true, 0, List.of(new Action.Fx("light"))));
+        catalog.put("flash", SkillFixture.enemy("flash", "Flash", 8, List.of(new Action.Fx("light"))));
         assertEquals(CLOSED, api.cast(caster, target, "flash"));
         assertQueriesBlocked();
         var replacement = new PaperSkillService(engine, () -> catalog, () -> primary);
@@ -383,8 +382,8 @@ class PaperSkillServiceTest {
     }
 
     @Test void lifecycleCallbacksIsolateFailuresAndCannotReenterOrMutateCasts() {
-        catalog.put("bolt", new Skill("bolt", "Bolt", 8, 1, true, 0,
-                List.of(new Action.Damage(Formula.compile("1"), "physical")), Map.of()));
+        catalog.put("bolt", new Skill("bolt", "Bolt", 8, new Skill.Preparation(1, true, null, null), 0,
+                List.of(new Action.Damage(Formula.compile("1"), "physical")), Map.of(), Skill.Target.ENEMY, 0, 1));
         var seen = new ArrayList<Phase>();
         var once = new TickstageSkillApi.Subscription[1];
         once[0] = api.subscribeCasts(e -> {
@@ -583,8 +582,10 @@ class PaperSkillServiceTest {
 
     @Test void interruptOnlyStopsTheMatchingInterruptiblePreparation() {
         var acts = List.<Action>of(new Action.Delay(3), new Action.Damage(Formula.compile("1"), "physical"));
-        catalog.put("wave", new Skill("wave", "Wave", 8, 1, true, 0, acts));
-        catalog.put("fixed", new Skill("fixed", "Fixed", 8, 1, false, 0, acts));
+        catalog.put("wave", new Skill("wave", "Wave", 8, new Skill.Preparation(1, true, null, null), 0,
+                acts, java.util.Map.of(), Skill.Target.ENEMY, 0, 1));
+        catalog.put("fixed", new Skill("fixed", "Fixed", 8, new Skill.Preparation(1, false, null, null), 0,
+                acts, java.util.Map.of(), Skill.Target.ENEMY, 0, 1));
         var old = api.castTracked(caster, target, "wave", 1).handle();
         assertEquals(1, engine.clearSkills(Set.of("wave")));
         var active = api.castTracked(caster, target, "wave", 1).handle();

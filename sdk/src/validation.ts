@@ -14,17 +14,20 @@ export function mapping(value: unknown, keys?: readonly string[]): asserts value
   }
 }
 
+export const volumes: readonly string[] = Object.freeze(["sphere", "cylinder", "box"]);
+export const areaTargets = Object.freeze(["enemies", "allies", "party", "mob_players"] as const);
+export const areaSorts = Object.freeze(["nearest", "farthest", "lowestHealth"] as const);
+
 const oneShot = new Set([
-  "lightning_arc", "tickstage:guard_ring", "tickstage:vortex", "tickstage:aegis",
+  "lightning_arc", "tickstage:chime", "tickstage:guard_ring", "tickstage:vortex", "tickstage:aegis",
   "tickstage:solar", "tickstage:wind", "tickstage:thunder", "tickstage:bloom",
 ]);
 
-export function checkFxId(id: string, scope: "action" | "zone" | "studio") {
+export function checkFxId(id: string, scope: "action" | "zone") {
   identifier(id);
   const boundary = id === "tickstage:boundary";
   if (scope === "action" && boundary) throw new RangeError("tickstage:boundary is only allowed in zone.fx");
   if (scope === "zone" && oneShot.has(id)) throw new RangeError("Expected tickstage:boundary or a Studio effect for zone.fx");
-  if (scope === "studio" && (boundary || oneShot.has(id))) throw new RangeError("Expected an exported Studio effect");
 }
 
 export function identifier(value: string) {

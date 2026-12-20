@@ -207,7 +207,7 @@ public final class SkillBenchmark {
                         var target = switch (skill.target()) {
                             case SELF, AIM, POINT -> null;
                             case ALLY -> casters[i ^ 1];
-                            case ENEMY -> targets[(i / 10) * 50 + (i % 10) * 2];
+                            case ENEMY, MOB_PLAYER -> targets[(i / 10) * 50 + (i % 10) * 2];
                         };
                         attempts++;
                         if (engine.cast(casters[i], target, skill) == CastResult.ACCEPTED) accepted++;

@@ -34,6 +34,49 @@ final class EffectExecutor {
         default boolean permitsRecipient(UUID victim) { return false; }
     }
 
+    private record Guard(UUID owner, BooleanSupplier ownerPermit, Predicate<UUID> permit, boolean mobPlayers) {
+        boolean authorized() {
+            try {
+                return ownerPermit == null || ownerPermit.getAsBoolean();
+            } catch (RuntimeException | LinkageError failure) {
+                return false;
+            }
+        }
+
+        boolean permits(UUID victim) {
+            try {
+                return authorized() && permit.test(victim);
+            } catch (RuntimeException | LinkageError failure) {
+                return false;
+            }
+        }
+    }
+    private final Map<Long, Guard> guards = new java.util.HashMap<>();
+
+    void guard(long id, UUID owner, BooleanSupplier ownerPermit, Predicate<UUID> permit, boolean mobPlayers) {
+        guards.put(id, new Guard(owner, mobPlayers ? ownerPermit : null, permit, mobPlayers));
+    }
+
+    void pruneGuards(java.util.function.BiPredicate<UUID, Long> drained) {
+        guards.entrySet().removeIf(e -> drained.test(e.getValue().owner, e.getKey()));
+    }
+
+    boolean authorized(long id) {
+        var guard = guards.get(id);
+        return guard != null && guard.authorized();
+    }
+
+    boolean permitsRecipient(long id, UUID target) {
+        Guard guard = guards.get(id);
+        return guard != null && guard.mobPlayers && allowed(id, guard.owner, target);
+    }
+
+    boolean allowed(long id, UUID caster, UUID target) {
+        Guard guard = guards.get(id);
+        if (guard == null || caster.equals(target)) return true;
+        return guard.owner.equals(caster) && guard.permits(target);
+    }
+
     private record PlaybackKey(UUID owner, long castId, String skill) {}
     private final java.util.Map<UUID,PlaybackKey> playback = new java.util.HashMap<>();
 
@@ -82,7 +125,8 @@ final class EffectExecutor {
     private final Formula.Context values;
 
     EffectExecutor(CombatWorld world, CombatDispatch dispatch, Attributes attributes, ResourcePort resources,
-                   StatusEngine statuses, MotionEngine motions, Predicate<UUID> rooted, LongSupplier clock) {
+                   StatusEngine statuses, MotionEngine motions, Predicate<UUID> rooted, LongSupplier clock,
+                   dev.tickstage.skill.core.zone.ZoneEngine zones) {
         this.world = world;
         this.dispatch = dispatch;
         this.resources = resources;
@@ -94,27 +138,38 @@ final class EffectExecutor {
         values = new Formula.Context() {
             public double get(UUID actor, String key) { return attributes.get(actor, key); }
             public double resource(UUID actor, String id) { return resources.amount(actor, id, clock.getAsLong()); }
+            public boolean inZone(UUID source, UUID target, String id) { return zones.contains(source, target, id); }
             public int stacks(UUID source, UUID target, String id) { return statuses.stacks(source, target, id); }
         };
     }
 
     boolean objectImpact(UUID owner, UUID target, String skill, double amount, long castId, long objectId, BooleanSupplier current) {
-        if (!current.getAsBoolean()) return false;
-        var result = damage.apply(new DamageRequest(owner, target, skill, amount, "physical", castId, objectId), current);
+        if (!current.getAsBoolean() || !allowed(castId, owner, target)) return false;
+        var result = damage.apply(new DamageRequest(owner, target, skill, amount, "physical", castId, objectId),
+                () -> current.getAsBoolean() && allowed(castId, owner, target) && current.getAsBoolean());
         return result.outcome() == DamageResult.Outcome.APPLIED && result.healthLost() > 0;
     }
 
     void statusDamage(StatusInstance status, Action.Damage hit, boolean periodic) {
         UUID caster = status.source(), target = status.target();
         String id = status.definition().id();
-        if (!world.active(caster) || !world.active(target)) {
+        if (!world.active(caster) || !world.active(target) || !allowed(status.castId(), caster, target)) {
             statuses.remove(caster, target, id);
             return;
         }
         double amount = hit.amount().evaluateWith(values, caster, target);
         if (periodic) amount *= status.stacks();
+        Guard guard = guards.get(status.castId());
         if (amount > 0 && statuses.current(status))
-            damage.apply(new DamageRequest(caster, target, id, amount, hit.type(), status.castId(), 0), () -> statuses.current(status));
+            damage.apply(new DamageRequest(caster, target, id, amount, hit.type(), status.castId(), 0,
+                    guard != null && guard.mobPlayers && !caster.equals(target)),
+                    () -> statuses.current(status) && allowed(status.castId(), caster, target) && statuses.current(status));
+    }
+
+    boolean matches(Power power, UUID caster, UUID target, Condition where) {
+        if (where == null) return true;
+        var context = power.variables == null ? values : power.variables.bind(values);
+        return where.test(context, caster, target, power.level);
     }
 
     Batch batch(UUID caster, UUID origin, UUID target, String id, Source source,
@@ -149,8 +204,8 @@ final class EffectExecutor {
         }
 
         @Override public boolean getAsBoolean() {
-            if (selection != AreaTarget.MOB_PLAYERS) return current();
-            return current() && source != null && source.permitsRecipient(target) && current();
+            if (selection != AreaTarget.MOB_PLAYERS) return current() && allowed(power.castId, caster, target) && current();
+            return current() && (source == null ? permitsRecipient(power.castId, target) : source.permitsRecipient(target)) && current();
         }
 
         private boolean permitted() {
@@ -196,6 +251,8 @@ final class EffectExecutor {
 
         void apply(Action action) {
             if (!permitted() || !current()) return;
+            if ((selection != AreaTarget.MOB_PLAYERS || !(action instanceof Action.Damage))
+                    && (!allowed(power.castId, caster, target) || !current())) return;
             switch (action) {
                 case Action.Write write -> {
                     double n = write.value().number(values, caster, target, power.level);
@@ -213,7 +270,13 @@ final class EffectExecutor {
                 }
                 case Action.Motion move -> {
                     UUID mover = move.spec().kind() == MotionSpec.Kind.DASH ? caster : target;
-                    if (!rooted.test(mover)) motions.start(caster, target, move.spec(), id);
+                    if (rooted.test(mover)) return;
+                    if (selection == AreaTarget.MOB_PLAYERS) {
+                        var guard = guards.get(power.castId);
+                        if (guard != null && guard.mobPlayers && guard.owner.equals(caster)
+                                && guard.permits(target) && current())
+                            motions.start(caster, target, move.spec(), id, power.castId, guard::permits);
+                    } else motions.start(caster, target, move.spec(), id, power.castId);
                 }
                 case Action.Resource resource -> resources.add(resource.self() ? caster : target,
                         resource.id(), resource.delta(), clock.getAsLong());

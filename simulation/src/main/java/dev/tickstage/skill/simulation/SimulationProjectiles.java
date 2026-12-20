@@ -49,6 +49,17 @@ public final class SimulationProjectiles implements ProjectileWorld {
 
     boolean hasObstacles() { return !obstacles.isEmpty(); }
 
+    boolean clearMotion(UUID mover, Vec3 from, Vec3 to) {
+        if (obstacles.isEmpty()) return true;
+        var half = simulation.projectileBounds(mover, from).max().subtract(from);
+        if (half.length() == 0) return clearLine(from, to);
+        var extent = half.multiply(1 - 1e-9);
+        for (var box : obstacles) {
+            if (new Aabb(box.min().subtract(extent), box.max().add(extent)).intersect(from, to).isPresent()) return false;
+        }
+        return true;
+    }
+
     boolean clearLine(Vec3 from, Vec3 to) {
         if (from.equals(to)) return true;
         for (Aabb obstacle : obstacles) {
@@ -82,12 +93,21 @@ public final class SimulationProjectiles implements ProjectileWorld {
 
     @Override
     public Optional<Collision> trace(UUID owner, Vec3 from, Vec3 to, double radius, Set<UUID> excluded) {
+        return tracePlayers(owner, from, to, radius, excluded, null);
+    }
+
+    @Override public Optional<Collision> tracePlayers(UUID owner, Vec3 from, Vec3 to, double radius, Set<UUID> excluded,
+                                                      java.util.function.Predicate<UUID> permit) {
+        if (permit != null && simulation.role(owner) != SkillSimulation.Role.UNSPECIFIED
+                && simulation.role(owner) != SkillSimulation.Role.MONSTER) return Optional.empty();
         if (!Double.isFinite(radius) || radius < 0) throw new IllegalArgumentException("Invalid radius");
         class FirstContact {
             Collision best;
 
             void offer(UUID id, Vec3 point) {
                 if (excluded.contains(id)) return;
+                if (permit != null && ((simulation.role(id) != SkillSimulation.Role.UNSPECIFIED
+                        && simulation.role(id) != SkillSimulation.Role.PLAYER) || !permit.test(id))) return;
                 var contact = simulation.projectileBounds(id, point).expand(radius).intersect(from, to);
                 if (contact.isEmpty()) return;
                 double fraction = contact.getAsDouble();

@@ -1,5 +1,6 @@
 package dev.tickstage.skill.paper;
 
+import dev.tickstage.skill.core.geometry.AreaQuery;
 import dev.tickstage.skill.core.DamageRequest;
 import dev.tickstage.skill.core.DamageResult;
 import dev.tickstage.skill.core.geometry.AreaShape;
@@ -100,7 +101,7 @@ class PaperTargetsTest {
     }
 
     private List<UUID> area(PaperCombatWorld combat, Actor caster) {
-        return combat.areas().enemies(caster.id, caster.id, caster.id, new AreaShape.Sphere(5), 8, false);
+        return combat.areas().select(new AreaQuery.Search(caster.id, caster.id, caster.id, null, null, new AreaShape.Sphere(5), 8, false, AreaTarget.ENEMIES, AreaQuery.Sort.NEAREST, id -> true));
     }
 
     private UUID trace(PaperCombatWorld combat, Actor caster, Set<UUID> excluded) {
@@ -215,18 +216,18 @@ class PaperTargetsTest {
         var aim = new Aim(new Vec3(0, 1, 0), new Vec3(0, 0, 1));
         var shape = new AreaShape.Sector(7, 8, 90);
         var query = disabled.areas();
-        assertEquals(List.of(ally.id), query.aimed(monster.id, aim, shape, 8, true, AreaTarget.ENEMIES));
-        assertEquals(List.of(player.id, next.id), query.aimed(monster.id, aim, shape, 8, true, AreaTarget.MOB_PLAYERS));
+        assertEquals(List.of(ally.id), query.select(aimed(monster.id, aim, shape, AreaTarget.ENEMIES)));
+        assertEquals(List.of(player.id, next.id), query.select(aimed(monster.id, aim, shape, AreaTarget.MOB_PLAYERS)));
         player.admin = true;
-        assertTrue(query.aimed(player.id, aim, shape, 8, true, AreaTarget.MOB_PLAYERS).isEmpty());
+        assertTrue(query.select(aimed(player.id, aim, shape, AreaTarget.MOB_PLAYERS)).isEmpty());
         player.mode = GameMode.CREATIVE;
         next.invulnerable = true;
-        assertTrue(query.aimed(monster.id, aim, shape, 8, true, AreaTarget.MOB_PLAYERS).isEmpty());
+        assertTrue(query.select(aimed(monster.id, aim, shape, AreaTarget.MOB_PLAYERS)).isEmpty());
         player.mode = GameMode.ADVENTURE;
-        assertEquals(List.of(player.id), query.aimed(monster.id, aim, shape, 8, true, AreaTarget.MOB_PLAYERS));
+        assertEquals(List.of(player.id), query.select(aimed(monster.id, aim, shape, AreaTarget.MOB_PLAYERS)));
         pvp = false;
-        assertEquals(List.of(player.id), query.aimed(monster.id, aim, shape, 8, true, AreaTarget.MOB_PLAYERS));
-        assertTrue(query.aimed(player.id, aim, shape, 8, true, AreaTarget.MOB_PLAYERS).isEmpty());
+        assertEquals(List.of(player.id), query.select(aimed(monster.id, aim, shape, AreaTarget.MOB_PLAYERS)));
+        assertTrue(query.select(aimed(player.id, aim, shape, AreaTarget.MOB_PLAYERS)).isEmpty());
     }
 
     @Test void warningFollowsBothEdgesAndArcForEveryFacing() {
@@ -269,5 +270,9 @@ class PaperTargetsTest {
         assertEquals(DamageResult.unknown(), host.damage(new DamageRequest(monster.id, player.id, "strike", 6, "raw")));
         player.invulnerable = true;
         assertEquals(DamageResult.unknown(), host.damage(new DamageRequest(monster.id, player.id, "strike", 6, "raw", 1, 0, true)));
+    }
+
+    private static AreaQuery.Search aimed(UUID owner, Aim aim, AreaShape shape, AreaTarget target) {
+        return new AreaQuery.Search(owner, owner, owner, aim, null, shape, 8, true, target, AreaQuery.Sort.NEAREST, id -> true);
     }
 }

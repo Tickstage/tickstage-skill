@@ -1,4 +1,4 @@
-import { comboStep, defineCombo, objectGroup } from "../src/index.ts";
+import { at, comboStep, defineCombo, fx, objectGroup, timeline } from "../src/index.ts";
 
 const blades = objectGroup({
   id: "prism:blades", count: 5, lifetime: "8s",
@@ -7,15 +7,15 @@ const blades = objectGroup({
 });
 const summon = blades.summon({
   id: "summon", name: "霜晶剑阵 · 起势", cast: { duration: "4t" },
-  studio: [{ tick: 0, effect: "frost_lantern", anchor: "caster" }],
+  after: [timeline(at("0t", fx("frost_lantern", "caster")))],
 });
 const strike = blades.command("strike", {
   id: "strike", name: "霜晶剑阵 · 追击",
-  studio: [{ tick: 2, effect: "rune_crystal", anchor: "target" }],
+  after: [timeline(at("2t", fx("rune_crystal", "target")))],
 });
 const gather = blades.command("gather", {
   id: "gather", name: "霜晶剑阵 · 收势",
-  studio: [{ tick: 0, effect: "frost_lantern", anchor: "caster" }],
+  after: [timeline(at("0t", fx("frost_lantern", "caster")))],
 });
 export const prismSteps = [summon, strike, gather];
 export const prismCombo = defineCombo({

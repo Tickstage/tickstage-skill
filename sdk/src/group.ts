@@ -1,5 +1,4 @@
 import { command, spawn, checkWrite, type FlightState } from "./objects.ts";
-import { studioTrack, type StudioCue } from "./studio.ts";
 import { identifier, mapping } from "./validation.ts";
 import type { Action, Duration, ObjectMotion, ObjectSpawn, Skill, VariableWrite } from "./types.ts";
 
@@ -18,7 +17,6 @@ export interface ObjectGroupSpec<V extends Verbs> {
 
 export type GroupSkill = Omit<Skill, "release" | "target"> & {
   before?: readonly ({ set: VariableWrite } | { add: VariableWrite })[];
-  studio?: readonly StudioCue[];
   after?: readonly Exclude<Action, { spawn: unknown } | { command: unknown }>[];
 };
 
@@ -45,7 +43,7 @@ export function objectGroup<const V extends Verbs>(spec: ObjectGroupSpec<V>) {
   })));
 
   function build(options: GroupSkill, action: Action, seek: boolean): Skill {
-    const { id, before = [], after = [], studio, ...fields } = options;
+    const { id, before = [], after = [], ...fields } = options;
     identifier(id);
     if (id.includes(":")) throw new RangeError("Expected an unqualified group skill id");
     const key = namespace + ":" + id;
@@ -61,7 +59,7 @@ export function objectGroup<const V extends Verbs>(spec: ObjectGroupSpec<V>) {
     }
     return {
       ...fields, id: key, target: seek ? { type: "enemy", range: motion.range } : "self",
-      release: [...before, action, ...(studio === undefined ? [] : [studioTrack(studio)]), ...after],
+      release: [...before, action, ...after],
     };
   }
   return {

@@ -36,10 +36,13 @@ class PassiveListenerTest {
     private final UUID actor = UUID.randomUUID(), other = UUID.randomUUID();
     private final Set<String> permissions = new HashSet<>(Set.of("tickstage.skill.use",
             "tickstage.skill.passive.counter", "tickstage.skill.passive.strike"));
+    private final Set<String> denied = new HashSet<>();
     private final List<UUID> targets = new ArrayList<>();
     private boolean primary = true, alive = true, online = true, canTarget = true, dealing;
     private final Player player = proxy(Player.class, (p, method, args) -> switch (method.getName()) {
-        case "hasPermission" -> permissions.contains(args[0]);
+        case "getName" -> "Tester";
+        case "isPermissionSet" -> permissions.contains(args[0]) || denied.contains(args[0]);
+        case "hasPermission" -> permissions.contains(args[0]) && !denied.contains(args[0]);
         case "getUniqueId" -> actor;
         case "isOnline", "isValid" -> online;
         case "isDead" -> false;
@@ -76,8 +79,9 @@ class PassiveListenerTest {
     private final List<Passive> rules = List.of(new Passive("strike", PassiveTrigger.MELEE_HIT, "attack"),
             new Passive("counter", PassiveTrigger.DAMAGED, "buff"));
     private final Map<String, Skill> skills = Map.of(
-            "attack", new Skill("attack", "Attack", 8, 0, true, 0, List.of(new Action.Fx("attack"))),
-            "buff", new Skill("buff", "Buff", 8, 0, true, 0, List.of(new Action.Fx("buff")), Map.of(), true));
+            "attack", SkillFixture.enemy("attack", "Attack", 8, List.of(new Action.Fx("attack"))),
+            "buff", new Skill("buff", "Buff", 8, new Skill.Preparation(0, true, null, null), 0,
+                List.of(new Action.Fx("buff")), Map.of(), Skill.Target.SELF, 0, 1));
 
     @BeforeEach void load() { listener.reload(rules, skills); }
     @AfterEach void close() { listener.close(); engine.close(); }
@@ -114,8 +118,8 @@ class PassiveListenerTest {
     }
 
     @Test void losingLevelOrPassivePermissionDuringWindupDoesNotSpendCooldown() {
-        var strike = new Skill("attack", "Attack", 8, 1, true, 20,
-                List.of(new Action.Fx("attack")), Map.of(), false, null, 0, 2);
+        var strike = new Skill("attack", "Attack", 8, new Skill.Preparation(1, true, null, null), 20,
+                List.of(new Action.Fx("attack")), Map.of(), Skill.Target.ENEMY, 0, 2);
         listener.reload(List.of(rules.getFirst()), Map.of("attack", strike));
         level = 2;
         melee();
@@ -206,6 +210,41 @@ class PassiveListenerTest {
         listener.tick();
         assertTrue(targets.isEmpty());
         assertEquals(0, listener.dropped());
+    }
+
+    @Test void allPassivesRequiresUseAndExplicitDenialWinsAtEveryBoundary() {
+        String exact = "tickstage.skill.passive.strike";
+        permissions.remove(exact);
+        permissions.add("tickstage.skill.passives");
+        assertTrue(listener.diagnose(player).stream().anyMatch(line -> line.contains(exact) && line.contains("已授权")));
+        melee();
+        denied.add(exact);
+        listener.tick();
+        assertTrue(targets.isEmpty());
+        assertTrue(listener.diagnose(player).stream().anyMatch(line -> line.contains(exact + "=false") && line.contains("未授权")));
+        denied.clear();
+        permissions.remove("tickstage.skill.use");
+        melee();
+        permissions.add("tickstage.skill.use");
+        listener.tick();
+        assertTrue(targets.isEmpty());
+        var strike = new Skill("attack", "Attack", 8, new Skill.Preparation(1, true, null, null), 20,
+                List.of(new Action.Fx("attack")), java.util.Map.of(), Skill.Target.ENEMY, 0, 1);
+        listener.reload(List.of(rules.getFirst()), Map.of("attack", strike));
+        melee();
+        listener.tick();
+        assertTrue(engine.preparing(actor, "attack"));
+        denied.add(exact);
+        engine.tick();
+        assertTrue(targets.isEmpty());
+        assertEquals(0, engine.cooldownRemaining(actor, "attack"));
+        denied.clear();
+        melee();
+        listener.tick();
+        engine.tick();
+        assertEquals(List.of(other), targets);
+        level = 0;
+        assertTrue(listener.diagnose(player).getLast().contains("未授予技能"));
     }
 
     @Test void checksBothPermissionsAtCaptureAndDispatch() {

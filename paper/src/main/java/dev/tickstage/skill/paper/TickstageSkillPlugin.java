@@ -3,7 +3,6 @@ package dev.tickstage.skill.paper;
 import dev.tickstage.skill.compiler.BindingCompiler.Binding;
 import dev.tickstage.skill.compiler.DefinitionFiles;
 import dev.tickstage.skill.compiler.AttributeSources;
-import dev.tickstage.skill.compiler.ResourceCompiler;
 import dev.tickstage.skill.core.CastResult;
 import dev.tickstage.skill.core.CombatLimits;
 import dev.tickstage.skill.core.Skill;
@@ -44,7 +43,7 @@ import java.util.function.LongPredicate;
 
 public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
     static final String ADMIN = "tickstage.skill.admin";
-    private static final List<String> DEBUG = List.of("performance", "damage", "attributes", "actions", "effects");
+    private static final List<String> DEBUG = List.of("performance", "damage", "attributes", "actions", "effects", "passives", "reload");
     private static final String USE = "tickstage.skill.use";
     private SkillCatalog catalog = SkillCatalog.EMPTY;
     private SkillCatalog.Loader loader;
@@ -86,9 +85,6 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         var file = root.resolve("config.yml");
         AttributeSources.Combat settings;
         try {
-            var definitions = root.resolve("resources.yml");
-            resources = java.nio.file.Files.notExists(definitions) ? Map.of()
-                    : new ResourceCompiler().compile("resources.yml", DefinitionFiles.read(definitions));
             settings = AttributeSources.combat(file.toString(), DefinitionFiles.read(file));
         } catch (IOException failure) {
             throw new IllegalStateException("无法读取技能配置", failure);
@@ -102,17 +98,13 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         playback = new EmbeddedFx(this, getConfig().getInt("limits.fx-instances", 128),
                 getConfig().getInt("limits.fx-per-anchor", 8), getConfig().getInt("limits.fx-displays", 512));
         var apiOnly = PlayerSkillLevels.apiOnly(getConfig().get("api-only-skills", List.of()));
-        loader = new SkillCatalog.Loader(root.resolve("skills"), resources, InputBindings.items(), mapped, library, apiOnly);
-        try {
-            java.nio.file.Files.createDirectories(root.resolve("packs"));
-            packs = PackCatalog.load(loader);
-            catalog = packs.catalog();
-            resources = packs.resources();
-            catalog.warnAboutCombos(getLogger()::warning);
-            getLogger().info("已加载技能 " + catalog.skills().keySet());
-        } catch (IOException | RuntimeException error) {
-            getLogger().severe("技能加载失败，修复后可执行 /tskill reload。 " + error.getMessage());
-        }
+        packs = PackCatalog.startup(new SkillCatalog.Loader(root.resolve("skills"), Map.of(), InputBindings.items(),
+                mapped, library, apiOnly), getLogger()::severe);
+        loader = packs.loader();
+        catalog = packs.catalog();
+        resources = packs.resources();
+        catalog.warnAboutCombos(getLogger()::warning);
+        if (packs.ready()) getLogger().info("已加载技能 " + catalog.skills().keySet());
         var limits = new CombatLimits(getConfig().getInt("limits.casts", CombatLimits.DEFAULT.casts()),
                 getConfig().getInt("limits.projectiles", CombatLimits.DEFAULT.projectiles()),
                 getConfig().getInt("limits.zones", CombatLimits.DEFAULT.zones()),
@@ -169,7 +161,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         feedback = new SkillFeedback(getServer(), engine, labels(),
                 getConfig().getBoolean("feedback.action-bar", true));
         levels = new PlayerSkillLevels(getServer().getServicesManager(), getLogger(),
-                getConfig().getString("level-provider", ""), System::nanoTime, apiOnly);
+                getConfig().getString("level-provider", ""), System::nanoTime, packs.apiOnly());
         if (levels.selector() != null) getServer().getPluginManager().registerEvents(levels.selector(), this);
         passives = new PassiveListener(getServer(), casts, PaperCombatWorld::skillDamageActive, levels::level,
                 feedback::passive);
@@ -279,6 +271,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         if (args.length == 0 || args[0].equalsIgnoreCase("help")) {
+            sender.sendMessage("TickstageSkill " + getPluginMeta().getVersion());
             sender.sendMessage("/tskill list · cast <技能> · combo <连招> · release · interrupt · resources");
             if (sender.hasPermission(ADMIN)) sender.sendMessage("/tskill packs · reload [包名] · unload <包名> · castas <实体> <技能> [目标] · debug");
             return true;
@@ -289,10 +282,14 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
                 sender.sendMessage("/tskill debug " + String.join(" | ", DEBUG));
                 return true;
             }
+            if (args[1].equalsIgnoreCase("reload")) {
+                reloadScope(sender);
+                return true;
+            }
             args = java.util.Arrays.copyOfRange(args, 1, args.length);
         }
         String action = args[0].toLowerCase(Locale.ROOT);
-        boolean adminCommand = action.equals("packs") || action.equals("unload") || action.equals("damage") || action.equals("castas") || action.equals("reload") || action.equals("performance")
+        boolean adminCommand = action.equals("passives") || action.equals("packs") || action.equals("unload") || action.equals("damage") || action.equals("castas") || action.equals("reload") || action.equals("performance")
                 || action.equals("actions") || action.equals("attributes");
         if (!sender.hasPermission(adminCommand ? ADMIN : USE)) {
             sender.sendMessage("没有执行该命令的权限");
@@ -301,8 +298,15 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         switch (action) {
             case "list" -> sender.sendMessage("已加载技能 " + catalog.visibleSkills(levels,
                     sender instanceof Player player ? player.getUniqueId() : null, ""));
+            case "passives" -> {
+                Player player = args.length == 2 ? getServer().getPlayerExact(args[1])
+                        : args.length == 1 && sender instanceof Player self ? self : null;
+                if (player == null) sender.sendMessage("/tskill debug passives <在线玩家>");
+                else passives.diagnose(player).forEach(sender::sendMessage);
+            }
             case "packs" -> {
-                if (packs == null || packs.packs().isEmpty()) sender.sendMessage("没有已加载的独立技能包");
+                if (!packs.ready()) sender.sendMessage("技能目录未就绪，修复后执行 /tskill reload");
+                else if (packs.packs().isEmpty()) sender.sendMessage("没有已加载的独立技能包");
                 else packs.packs().forEach((id, manifest) -> sender.sendMessage(id + " · "
                         + packs.skillIds(id).size() + " 个技能 · 依赖 " + manifest.depends()));
             }
@@ -497,13 +501,14 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
             case AIM, POINT -> null;
             case SELF -> caster;
             case ALLY -> combat.aimAlly(caster, skill.range());
+            case MOB_PLAYER -> PaperCombatWorld.aim(caster, skill.range(), true);
             case ENEMY -> PaperCombatWorld.aim(caster, skill.range(), enemyCastersTargetPlayers);
         };
         if (skill.allyTarget() && target == null) {
             sender.sendMessage("请瞄准或指定范围内的另一名队友");
             return false;
         }
-        if ((!skill.needsNoEntity() && target == null) || (target instanceof Player && skill.target() == Skill.Target.ENEMY && !sender.hasPermission(ADMIN))) {
+        if ((!skill.needsNoEntity() && target == null) || (target instanceof Player && (skill.target() == Skill.Target.ENEMY || skill.target() == Skill.Target.MOB_PLAYER) && !sender.hasPermission(ADMIN))) {
             sender.sendMessage(enemyCastersTargetPlayers && caster instanceof org.bukkit.entity.Enemy
                     ? "没有可选的玩家目标" : "没有可选目标，请瞄准怪物");
             return false;
@@ -622,6 +627,13 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         return Map.copyOf(merged);
     }
 
+    private static void reloadScope(CommandSender sender) {
+        sender.sendMessage("reload <包名> 只重读指定包，受影响的技能实例会清理，依赖包会重新校验。");
+        sender.sendMessage("reload 全量重读技能、资源、绑定、被动、连招、特效、包内外观、api-only-skills 和 resource-pack.sha1。");
+        sender.sendMessage("战斗与属性映射、外部服务、目标策略、上限、全局外观和反馈设置需重启。");
+        sender.sendMessage("技能 ID、目标类型、等级、射程或特效 ID 变化后，请同步检查 Mobs 配置和其他调用方。");
+    }
+
     private void reloadSkills(CommandSender sender, String id, boolean unload) {
         if (reload != null) {
             sender.sendMessage("技能正在重载");
@@ -629,18 +641,28 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         }
         var current = packs;
         var base = loader;
-        if (id != null && current == null) {
+        if (id != null && !current.ready()) {
             sender.sendMessage("启动时目录未加载，请修复配置后先执行 /tskill reload");
             return;
         }
-        var read = new FutureTask<PackCatalog>(() -> {
-            if (id == null) {
-                var file = base.folder().resolveSibling("resources.yml");
-                Map<String, ResourceDefinition> definitions = java.nio.file.Files.notExists(file) ? Map.of()
-                        : new ResourceCompiler().compile(file.toString(), DefinitionFiles.read(file));
-                return PackCatalog.load(new SkillCatalog.Loader(base.folder(), definitions, base.items(),
-                        base.mapped(), base.library(), base.apiOnly(), base.history()));
+        var candidate = base;
+        if (id == null) {
+            var config = new org.bukkit.configuration.file.YamlConfiguration();
+            try {
+                config.load(getDataFolder().toPath().resolve("config.yml").toFile());
+                var library = PlaybackLibrary.capture(getServer().getMinecraftVersion(),
+                        config.getString("resource-pack.sha1", "").trim());
+                var apiOnly = PlayerSkillLevels.apiOnly(config.get("api-only-skills", List.of()));
+                candidate = new SkillCatalog.Loader(base.folder(), base.resources(), base.items(),
+                        base.mapped(), library, apiOnly, base.history());
+            } catch (IOException | org.bukkit.configuration.InvalidConfigurationException | IllegalArgumentException failure) {
+                sender.sendMessage("技能配置未更新：" + failure.getMessage());
+                return;
             }
+        }
+        var validated = candidate;
+        var read = new FutureTask<PackCatalog>(() -> {
+            if (id == null) return PackCatalog.loadRoot(validated);
             return unload ? current.unload(id) : current.reload(id);
         });
         reload = new PendingReload(sender, id, unload, read);
@@ -650,24 +672,29 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
     private void publish(PendingReload request) {
         var next = request.task().resultNow();
         var id = request.id();
-        var retired = id == null ? catalog.skills().keySet()
-                : packs.packs().containsKey(id) ? packs.affectedSkillIds(id) : Set.<String>of();
+        var retired = packs.affectedSkillIds(id);
         var retiredCombos = new java.util.HashSet<String>();
         catalog.combos().forEach((key, combo) -> {
             if (combo.steps().stream().anyMatch(step -> retired.contains(step.skillId()))) retiredCombos.add(key);
         });
-        int removed = retired.isEmpty() ? 0 : engine.clearSkills(retired);
+        int removed = retired.isEmpty() ? 0 : engine.retireSkills(retired);
+        removed += fxService.retireReplaced(next.catalog().effects());
         resources = next.resources();
         if (accounts instanceof ResourcePool pool) pool.reconfigure(resources);
         else if (accounts instanceof ExternalResources external) external.reconfigure(resources);
         packs = next;
+        loader = next.loader();
+        levels.updateApiOnly(packs.apiOnly());
+        if (displays != null) displays.packConfigured(loader.library().packConfigured());
         catalog = next.catalog();
+        service.published(retired);
         if (displays != null) displays.replaceStyles(styles());
         feedback.refresh(labels(), retired);
         passives.reload(catalog.passives(), catalog.skills(), retired);
         combos.clearCombos(retiredCombos);
         buffered.retire(retired, retiredCombos);
         catalog.warnAboutCombos(getLogger()::warning);
+        request.sender().sendMessage("已更新受影响技能版本，请核对 Mobs 等调用方。重载与重启范围见 /tskill debug reload");
         request.sender().sendMessage((request.unload() ? "已卸载 " : "已重载 ") + (id == null ? "全部技能" : id)
                 + " · 当前 " + catalog.skills().size() + " 个技能 · 清理 " + removed + " 个实例");
     }
@@ -709,6 +736,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         boolean admin = sender.hasPermission(ADMIN);
         if (!sender.hasPermission(USE)) return List.of();
         if (admin && args.length >= 2 && args[0].equalsIgnoreCase("debug")) {
+            if (args.length > 2 && args[1].equalsIgnoreCase("reload")) return List.of();
             if (args.length == 2) return DEBUG.stream().filter(id -> id.startsWith(args[1])).toList();
             return onTabComplete(sender, command, alias, java.util.Arrays.copyOfRange(args, 1, args.length));
         }
@@ -718,6 +746,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
                             : List.of("help", "list", "combo", "cast", "release", "interrupt", "resources");
             case 2 -> switch (args[0].toLowerCase(Locale.ROOT)) {
                 case "reload", "unload" -> admin && packs != null ? packs.packs().keySet() : Set.<String>of();
+                case "passives" -> admin ? getServer().getOnlinePlayers().stream().map(Player::getName).toList() : List.<String>of();
                 case "damage" -> admin ? List.of("watch", "clear") : List.<String>of();
                 case "actions" -> admin ? List.of("export") : List.<String>of();
                 case "combo" -> catalog.visibleCombos(levels, actor, args[1]);

@@ -1,5 +1,6 @@
 package dev.tickstage.skill.simulation;
 
+import dev.tickstage.skill.core.geometry.AreaQuery;
 import dev.tickstage.skill.core.Action;
 import dev.tickstage.skill.core.Charge;
 import dev.tickstage.skill.core.DamageRequest;
@@ -37,7 +38,7 @@ class SimulationCuesTest {
     private static Action.Zone zone(String key, AreaAnchor anchor, Action.Fx effect) {
         return new Action.Zone(new ZoneSpec(new AreaShape.Sphere(5), anchor, 4, true, 4, 2,
                 List.of(), List.of(), List.of(), List.of(new Action.Heal(Formula.compile("1"), true)),
-                key, AreaTarget.ENEMIES, effect));
+                key, AreaTarget.ENEMIES, effect, null, AreaQuery.Selection.DEFAULT));
     }
 
     @Test void entityAnchorsTurnWithTheirOwnerWhileGroundAnchorsKeepOriginalYaw() {
@@ -57,7 +58,8 @@ class SimulationCuesTest {
 
     @Test void chainRetainsLegacyHopOriginWhileCuesIdentifyTheCasterAndPositionAtImpact() {
         var second = sim.spawn("red", 20, 3, 2, 0);
-        var skill = new Skill("bolt", "Bolt", 8, 0, true, 0, List.of(new Action.Chain(2, 4, 1, List.of(visual))));
+        var skill = new Skill("bolt", "Bolt", 8, new Skill.Preparation(0, true, null, null), 0,
+                List.of(new Action.Chain(2, 4, 1, List.of(visual))), java.util.Map.of(), Skill.Target.ENEMY, 0, 1);
         assertEquals(ACCEPTED, sim.engine().cast(caster, target, skill));
         var first = sim.cues();
         assertThrows(UnsupportedOperationException.class, first::clear);
@@ -71,10 +73,10 @@ class SimulationCuesTest {
     }
 
     @Test void sameEffectOnTwoZonesAndAChargeStopsOnlyByHandle() {
-        var fields = new Skill("fields", "Fields", 8, 0, true, 0,
-                List.of(zone("one", AreaAnchor.TARGET, visual), zone("two", AreaAnchor.TARGET, visual)));
+        var fields = new Skill("fields", "Fields", 8, new Skill.Preparation(0, true, null, null), 0,
+                List.of(zone("one", AreaAnchor.TARGET, visual), zone("two", AreaAnchor.TARGET, visual)), java.util.Map.of(), Skill.Target.ENEMY, 0, 1);
         var charge = new Skill("charge", "Charge", 8, new Skill.Preparation(1, true, new Charge(1, 6, 2), visual),
-                0, List.of(visual), Map.of(), false, 0, 1);
+                0, List.of(visual), Map.of(), Skill.Target.ENEMY, 0, 1);
         assertEquals(ACCEPTED, sim.engine().cast(caster, target, fields));
         assertEquals(ACCEPTED, sim.engine().cast(caster, target, charge));
         var origin = sim.position(target);
@@ -99,7 +101,7 @@ class SimulationCuesTest {
         sim.projectileWorld().addObstacle(new Aabb(new Vec3(-10, -1, -10), new Vec3(10, 0, 10)));
         sim.face(caster, 2, -2, 0);
         var point = new Action.Fx("sign", Action.Fx.Anchor.POINT);
-        var outline = new Action.Fx(ZoneSpec.BOUNDARY, Action.Fx.Anchor.POINT);
+        var outline = new Action.Fx(Action.Fx.BOUNDARY, Action.Fx.Anchor.POINT);
         var field = new Skill("field", "Field", 8, new Skill.Preparation(2, true, null, point), 0,
                 List.of(point, zone("field", AreaAnchor.POINT, point), zone("rim", AreaAnchor.POINT, outline)),
                 Map.of(), Skill.Target.POINT, 0, 1);
@@ -120,7 +122,7 @@ class SimulationCuesTest {
 
     @Test void disappearingAnchorStopsOtherActorsPreparationOnceBeforeTheirNextValidation() {
         var skill = new Skill("slow", "Slow", 8, new Skill.Preparation(5, true, null, visual), 0,
-                List.of(visual), Map.of(), false, 0, 1);
+                List.of(visual), Map.of(), Skill.Target.ENEMY, 0, 1);
         assertEquals(ACCEPTED, sim.engine().cast(caster, target, skill));
         sim.advance(1);
         sim.move(target, 4, 2, 0);
@@ -135,7 +137,7 @@ class SimulationCuesTest {
 
     @Test void interruptRemovalAndShutdownStopOnlyTheRemainingHandles() {
         var skill = new Skill("slow", "Slow", 8, new Skill.Preparation(5, true, null, visual), 0,
-                List.of(visual), Map.of(), false, 0, 1);
+                List.of(visual), Map.of(), Skill.Target.ENEMY, 0, 1);
         var other = sim.spawn("blue", 20, 1, 2, 0);
         assertEquals(ACCEPTED, sim.engine().cast(caster, target, skill));
         assertEquals(ACCEPTED, sim.engine().cast(other, target, skill));
@@ -155,8 +157,8 @@ class SimulationCuesTest {
 
     @Test void seededBuiltinModeStillChargesResourcesAndAppliesMitigation() {
         sim.setAttribute(target, "magic_defense", 100);
-        var skill = new Skill("bolt", "Bolt", 8, 0, true, 0,
-                List.of(new Action.Damage(Formula.compile("10"), "magic")), Map.of("mana", 7d));
+        var skill = new Skill("bolt", "Bolt", 8, new Skill.Preparation(0, true, null, null), 0,
+                List.of(new Action.Damage(Formula.compile("10"), "magic")), Map.of("mana", 7d), Skill.Target.ENEMY, 0, 1);
         assertEquals(ACCEPTED, sim.engine().cast(caster, target, skill));
         assertEquals(13, sim.engine().balance(caster, "mana"));
         assertEquals(15, sim.health(target));

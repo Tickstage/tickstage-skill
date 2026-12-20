@@ -5,45 +5,27 @@ import dev.tickstage.skill.core.Skill;
 import dev.tickstage.skill.core.geometry.AreaShape;
 import dev.tickstage.skill.core.geometry.AreaAnchor;
 import dev.tickstage.skill.core.geometry.AreaTarget;
+import dev.tickstage.skill.core.geometry.AreaQuery.Selection;
 
 import java.util.List;
 
 public record ZoneSpec(AreaShape shape, AreaAnchor anchor, int limit, boolean sight,
                        int durationTicks, int intervalTicks, List<Action> onEnter, List<Action> onPulse,
-                       List<Action> onExit, List<Action> onExpire, String key, AreaTarget target, Action.Fx fx) {
-    public static final String BOUNDARY = "tickstage:boundary";
+                       List<Action> onExit, List<Action> onExpire, String key, AreaTarget target, Action.Fx fx, Resolution onResolve,
+                       Selection selection) {
 
-    public ZoneSpec(AreaShape shape, AreaAnchor anchor, int limit, boolean sight,
-                    int durationTicks, int intervalTicks, List<Action> onEnter, List<Action> onPulse,
-                    List<Action> onExit, List<Action> onExpire, String key, AreaTarget target) {
-        this(shape, anchor, limit, sight, durationTicks, intervalTicks, onEnter, onPulse, onExit, onExpire,
-                key, target, null);
-    }
-
-    public ZoneSpec(AreaShape shape, boolean atCaster, int limit, boolean sight,
-                    int durationTicks, int intervalTicks, List<Action> onEnter, List<Action> onPulse,
-                    List<Action> onExit, List<Action> onExpire, String key) {
-        this(shape, atCaster, limit, sight, durationTicks, intervalTicks, onEnter, onPulse, onExit, onExpire,
-                key, AreaTarget.ENEMIES);
-    }
-
-    public ZoneSpec(AreaShape shape, boolean atCaster, int limit, boolean sight,
-                    int durationTicks, int intervalTicks, List<Action> onEnter, List<Action> onPulse,
-                    List<Action> onExit, List<Action> onExpire) {
-        this(shape, atCaster, limit, sight, durationTicks, intervalTicks, onEnter, onPulse, onExit, onExpire, null);
-    }
-
-    public ZoneSpec(AreaShape shape, boolean atCaster, int limit, boolean sight,
-                    int durationTicks, int intervalTicks, List<Action> onEnter, List<Action> onPulse,
-                    List<Action> onExit, List<Action> onExpire, String key, AreaTarget target) {
-        this(shape, atCaster ? AreaAnchor.CASTER : AreaAnchor.TARGET, limit, sight, durationTicks, intervalTicks,
-                onEnter, onPulse, onExit, onExpire, key, target);
+    public record Resolution(int min, List<Action> members, Action.Area otherwise) {
+        public Resolution {
+            if (min < 1 || min > 64) throw new IllegalArgumentException("Expected 1..64 members");
+            members = Action.immediate(members, false);
+        }
     }
 
     public boolean atCaster() { return anchor == AreaAnchor.CASTER; }
 
     public ZoneSpec {
         java.util.Objects.requireNonNull(anchor);
+        java.util.Objects.requireNonNull(selection);
         if (fx != null) {
             var expected = switch (anchor) {
                 case CASTER -> Action.Fx.Anchor.CASTER;
@@ -51,7 +33,7 @@ public record ZoneSpec(AreaShape shape, AreaAnchor anchor, int limit, boolean si
                 case POINT -> Action.Fx.Anchor.POINT;
             };
             if (fx.at() != expected) throw new IllegalArgumentException("Zone FX must use its zone anchor");
-            if (fx.id().equals("lightning_arc") || fx.id().equals("tickstage:guard_ring"))
+            if (Action.Fx.instant(fx.id()))
                 throw new IllegalArgumentException("Use tickstage:boundary or a Studio effect for zone FX");
         }
         if (key != null) Skill.checkId(key);
@@ -68,7 +50,16 @@ public record ZoneSpec(AreaShape shape, AreaAnchor anchor, int limit, boolean si
         target.validate(onPulse);
         target.validate(onExit);
         target.validate(onExpire);
-        if (onEnter.isEmpty() && onPulse.isEmpty() && onExit.isEmpty() && onExpire.isEmpty())
+        if (onResolve != null) {
+            if (onResolve.min() > limit) throw new IllegalArgumentException("Resolution minimum exceeds zone limit");
+            target.validate(onResolve.members());
+            var fallback = onResolve.otherwise();
+            if (fallback != null && (fallback.target() != target || fallback.anchor() != anchor
+                    || !(fallback.shape() instanceof AreaShape.Sphere || fallback.shape() instanceof AreaShape.Cylinder
+                    || fallback.shape() instanceof AreaShape.Box)))
+                throw new IllegalArgumentException("Resolution otherwise must use zone anchor and target with a non-directional shape");
+        }
+        if (onResolve == null && onEnter.isEmpty() && onPulse.isEmpty() && onExit.isEmpty() && onExpire.isEmpty())
             throw new IllegalArgumentException("Expected at least one zone effect");
     }
 

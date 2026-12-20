@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { execFile } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -159,7 +160,8 @@ export interface SkillPreview {
   warnings: string[];
 }
 
-const defaultJar = fileURLToPath(new URL("../../preview/target/skill-preview.jar", import.meta.url));
+const bundled = new URL("../skill-preview.jar", import.meta.url);
+const defaultJar = fileURLToPath(existsSync(bundled) ? bundled : new URL("../../preview/target/skill-preview.jar", import.meta.url));
 const execute = promisify(execFile);
 
 function argumentsFor(options: PreviewOptions): string[] {

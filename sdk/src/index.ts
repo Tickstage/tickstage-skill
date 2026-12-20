@@ -4,17 +4,18 @@ import { defineBindings, defineCombo } from "./combo.ts";
 import { definePassives, defineResources, defineStatus } from "./definitions.ts";
 import { checkExtension } from "./extension.ts";
 import { checkDefinition, checkReference, checkScope, localDefinition, type Scope } from "./fragment.ts";
-import { checkFxId, checkPackReferences, identifier } from "./validation.ts";
+import { areaSorts, areaTargets, checkFxId, checkPackReferences, identifier, volumes } from "./validation.ts";
 import type { Condition, Formula } from "./condition.ts";
 import type {
-  Action, Area, AreaTarget, Chain, Combo, Cue, DamageOptions, Duration, Fragment, Fx, FxAnchor, Immediate, InputBinding, Motion, Passive,
-  Projectile, RepeatEffect, ResourceChange, Resources, Skill, SkillPack, NamedSkillPack, StatusDefinition, StatusRef, Target, TimelineEffect, Zone,
+  Action, Area, Chain, Combo, Cue, DamageOptions, Duration, Fragment, Fx, FxAnchor, Immediate, InputBinding, Motion, Passive,
+  Projectile, RepeatEffect, ResourceChange, Resources, Skill, SkillPack, NamedSkillPack, StatusDefinition, StatusRef, Target, Telegraph, TimelineEffect, Zone,
 } from "./types.ts";
 
-export { and, balance, compare, not, or, param, stacks, type Comparison, type Condition, type Formula } from "./condition.ts";
+export const VERSION = "1.0.0-beta.1";
+
+export { and, balance, compare, inZone, not, or, param, stacks, type Comparison, type Condition, type Formula } from "./condition.ts";
 export { createExtensionFactory, extension } from "./extension.ts";
 export { add, command, set, spawn, objectAdd, objectSet, objectWhen, type FlightState } from "./objects.ts";
-export { studioTrack, type StudioCue } from "./studio.ts";
 export { objectGroup, type GroupSkill, type ObjectGroupSpec } from "./group.ts";
 export { motionPath, type MotionSegment } from "./motion-path.ts";
 export { mechanismCatalog, type Mechanism, type Parameter } from "./catalog.ts";
@@ -39,8 +40,8 @@ function checkedSkill(skill: Skill, shared?: ReadonlyMap<string, Fragment>): Ski
   if (target !== undefined && target !== "self" && target !== "aim" && target !== "point") {
     if (typeof target !== "object" || target === null || Array.isArray(target) ||
         Object.keys(target).some(key => key !== "type" && key !== "range") ||
-        (target.type !== undefined && target.type !== "enemy" && target.type !== "ally" && target.type !== "point")) {
-      throw new TypeError("Expected skill target self, aim, point or a mapping with type enemy, ally or point and optional range");
+        (target.type !== undefined && target.type !== "enemy" && target.type !== "mob_player" && target.type !== "ally" && target.type !== "point")) {
+      throw new TypeError("Expected skill target self, aim, point or a mapping with type enemy, mob_player, ally or point and optional range");
     }
     if (target.range !== undefined && (!Number.isFinite(target.range) || target.range <= 0 || target.range > 64)) {
       throw new RangeError("Expected skill target range in (0, 64]");
@@ -133,7 +134,13 @@ export function pull(spec: Motion) {
   return { pull: motion(spec) };
 }
 
-function checkProjectile({ yaw, pitch }: Projectile) {
+function checkProjectile({ yaw, pitch, target, onHit }: Projectile) {
+  if (!onHit.length || onHit.length > 16) throw new RangeError("Expected 1..16 impact effects");
+  for (const action of onHit) {
+    const spatial = "area" in action ? action.area : "zone" in action ? action.zone : undefined;
+    if (spatial && spatial.at !== "point") throw new RangeError("Expected at: point on impact");
+  }
+  if (target !== undefined && target !== "mob_players") throw new RangeError("Expected mob_players projectile");
   if (yaw !== undefined && (!Number.isFinite(yaw) || Math.abs(yaw) > 180)) {
     throw new RangeError("Expected projectile yaw in [-180, 180]");
   }
@@ -171,13 +178,20 @@ function checkActions(actions: readonly Action[], scope: Scope, release = false)
       nested(action.projectile.onHit);
     } else if ("repeat" in action) nested(action.repeat.effects);
     else if ("timeline" in action) for (const cue of action.timeline) nested(cue.effects);
+    else if ("telegraph" in action) telegraph(action.telegraph);
     else if ("area" in action) {
-      checkPointShape(action.area);
+      checkSelection(action.area);
+      if (action.area.where !== undefined) checkScope(action.area.where, scope.params);
       nested(action.area.effects);
     } else if ("chain" in action) nested(action.chain.effects);
     else if ("zone" in action) {
       checkZone(action.zone);
-      const { onEnter, onPulse, onExit, onExpire } = action.zone;
+      if (action.zone.where !== undefined) checkScope(action.zone.where, scope.params);
+      const { onEnter, onPulse, onExit, onExpire, onResolve } = action.zone;
+      if (onResolve) {
+        nested(onResolve.members);
+        if (onResolve.otherwise) nested([{ area: onResolve.otherwise }]);
+      }
       for (const group of [onEnter, onPulse, onExit, onExpire]) if (group) nested(group);
     } else if ("if" in action) {
       checkScope(action.if, scope.params);
@@ -198,39 +212,49 @@ export function projectile(spec: Projectile) {
   return { projectile: spec };
 }
 
-function checkPointShape({ at, shape }: Area | Zone) {
-  if (at === "point" && shape !== undefined && shape !== "sphere" && shape !== "cylinder" && shape !== "box") {
+function checkSelection({ at, shape, where, sort, target }: Area | Zone) {
+  if (target !== undefined && !areaTargets.includes(target)) throw new RangeError("Invalid area target");
+  if (sort !== undefined && !areaSorts.includes(sort)) throw new RangeError("Invalid sort");
+  if (where !== undefined && (typeof where !== "string" || !where.trim() || where.length > 512)) throw new RangeError("Invalid where");
+  if (at === "point" && shape !== undefined && !volumes.includes(shape)) {
     throw new RangeError("Expected sphere, cylinder or box at a point");
   }
 }
 
-function checkAreaTarget(target?: AreaTarget) {
-  if (target !== undefined && target !== "enemies" && target !== "allies" && target !== "party") {
-    throw new RangeError("Expected area target enemies, allies or party");
-  }
+export function telegraph(spec: Telegraph) {
+  if (!(spec.at === "caster" && spec.shape === "sector" && spec.angle > 0 && spec.angle <= 360
+      || spec.at === "point" && spec.shape === "cylinder") || !(spec.radius > 0 && spec.radius <= 64
+      && spec.height > 0 && spec.height <= 64)) throw new RangeError("Expected caster sector or point cylinder telegraph");
+  return { telegraph: spec };
 }
 
-export function area(spec: Area) {
-  if (spec.target !== "mob_players") checkAreaTarget(spec.target);
-  checkPointShape(spec);
+export function area<T extends Area>(spec: T) {
+  checkSelection(spec);
   return { area: spec };
 }
 
 function checkZone(spec: Zone) {
-  checkAreaTarget(spec.target);
-  checkPointShape(spec);
+  if (spec.target === "mob_players" && spec.at === "target") throw new RangeError("mob_players zone requires caster or point");
+  checkSelection(spec);
   if (spec.key !== undefined) identifier(spec.key);
   if (Object.hasOwn(spec, "fx")) {
     if (typeof spec.fx !== "string") throw new TypeError("Expected zone.fx to be an effect identifier");
     checkFxId(spec.fx, "zone");
   }
-  const groups = [spec.onEnter, spec.onPulse, spec.onExit, spec.onExpire];
+  if (spec.onResolve) {
+    const { min, members, otherwise } = spec.onResolve;
+    if (!Number.isInteger(min) || min < 1 || min > (spec.limit ?? 16) || !members?.length) throw new RangeError("Invalid zone.onResolve");
+    if (otherwise && ((otherwise.target ?? "enemies") !== (spec.target ?? "enemies")
+        || (otherwise.at ?? "target") !== (spec.at ?? "caster") || !volumes.includes(otherwise.shape ?? "sphere")
+        || !otherwise.effects?.length || otherwise.effects.length > 16)) throw new RangeError("Invalid zone.onResolve.otherwise");
+  }
+  const groups = [spec.onEnter, spec.onPulse, spec.onExit, spec.onExpire, spec.onResolve?.members];
   if (!groups.some(Boolean) || groups.some(group => group && (group.length === 0 || group.length > 16))) {
     throw new RangeError("Expected at least one zone event with 1..16 effects per event");
   }
 }
 
-export function zone(spec: Zone) {
+export function zone<T extends Zone>(spec: T) {
   checkZone(spec);
   return { zone: spec };
 }
@@ -334,7 +358,7 @@ export function compilePacks(packs: readonly NamedSkillPack[]): Readonly<Record<
   for (const pack of orderPacks(packs)) {
     const { id, namespaces, depends, displays } = pack;
     const root = "packs/" + id + "/";
-    files[root + "pack.yml"] = encode({ id, namespaces, depends });
+    files[root + "pack.yml"] = encode({ id, namespaces, depends, "api-only": pack.apiOnly });
     if (displays !== undefined) files[root + "displays.yml"] = encode(displays);
     for (const [path, body] of Object.entries(packFiles(pack))) files[root + path] = body;
   }

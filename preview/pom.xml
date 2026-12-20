@@ -3,7 +3,7 @@
   <parent>
     <groupId>dev.tickstage.skill</groupId>
     <artifactId>tickstage-skill</artifactId>
-    <version>0.1.0-SNAPSHOT</version>
+    <version>1.0.0-beta.1</version>
   </parent>
   <artifactId>skill-preview</artifactId>
   <dependencies>
@@ -56,6 +56,7 @@
                      modificationtime="${project.build.outputTimestamp}">
                   <manifest>
                     <attribute name="Main-Class" value="dev.tickstage.skill.preview.Preview"/>
+                    <attribute name="Implementation-Version" value="${project.version}"/>
                     <attribute name="Multi-Release" value="true"/>
                   </manifest>
                   <fileset dir="${project.build.outputDirectory}" includes="dev/**"/>

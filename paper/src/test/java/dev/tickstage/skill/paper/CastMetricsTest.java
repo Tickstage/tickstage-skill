@@ -22,8 +22,8 @@ import static org.junit.jupiter.api.Assertions.*;
 class CastMetricsTest {
     private int releases;
     private final UUID actor = UUID.randomUUID();
-    private final Skill skill = new Skill("arc", "Arc", 8, 0, true, 3, List.of(new Action.Fx("spark")),
-            Map.of(), true, new Charge(1, 2, 1), 0);
+    private final Skill skill = new Skill("arc", "Arc", 8, new Skill.Preparation(0, true, new Charge(1, 2, 1), null), 3,
+                List.of(new Action.Fx("spark")), Map.of(), Skill.Target.SELF, 0, 1);
     private final CombatWorld world = new CombatWorld() {
         @Override public boolean active(UUID actor) { return true; }
         @Override public boolean canTarget(UUID caster, UUID from, UUID target, double range) { return fail(); }

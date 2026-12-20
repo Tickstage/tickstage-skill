@@ -49,8 +49,8 @@ class BufferedBindingsTest {
     private final Skill finisher = skill("cut", 0);
 
     private Skill skill(String id, int recovery) {
-        return new Skill(id, id, 10, 0, true, 20, List.of(new Action.Fx(id)), Map.of("mana", 7d),
-                false, null, recovery);
+        return new Skill(id, id, 10, new Skill.Preparation(0, true, null, null), 20,
+            List.of(new Action.Fx(id)), Map.of("mana", 7d), Skill.Target.ENEMY, recovery, 1);
     }
 
     @AfterEach void close() { engine.close(); }

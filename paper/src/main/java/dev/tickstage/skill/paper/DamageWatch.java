@@ -58,7 +58,7 @@ final class DamageWatch implements DamagePipeline.Observer, Listener {
     }
 
     NativeDamageProbe begin(DamageRequest request, LivingEntity victim) {
-        if (!recording(request) && !observing(request)) return null;
+        if (!request.mobPlayers() && !recording(request) && !observing(request)) return null;
         return current = new NativeDamageProbe(current, request, generation, victim);
     }
 
@@ -68,12 +68,14 @@ final class DamageWatch implements DamagePipeline.Observer, Listener {
             scope.observe(event, scope != current);
     }
 
-    void end(NativeDamageProbe scope, LivingEntity victim, DamageResult result) {
-        if (scope == null) return;
+    DamageResult end(NativeDamageProbe scope, LivingEntity victim, DamageResult result) {
+        if (scope == null) return result;
         current = scope.parent;
-        if (result == null || (scope.generation != generation && !observing(scope.request))) return;
+        if (result == null) return null;
+        if (!scope.request.mobPlayers() && scope.generation != generation && !observing(scope.request)) return result;
         pending = scope.finish(victim, result);
-        pendingResult = result;
+        pendingResult = scope.request.mobPlayers() ? pending.observed() : result;
+        return pendingResult;
     }
 
     void delegated(DamageRequest request, DamageResult result) {

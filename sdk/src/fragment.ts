@@ -16,7 +16,7 @@ export interface Scope {
 
 export function checkScope(value: Formula, params?: FragmentParams, object = false) {
   if (typeof value !== "string" || (!value.includes("param.") && !value.includes("var.object."))) return;
-  for (const match of value.matchAll(/(?:caster|target)\.(?:stacks|resource)\s*\([^()]*\)|\bparam\.([\w.]*)|(\bvar\.object\.)/g)) {
+  for (const match of value.matchAll(/(?:caster|target)\.(?:stacks|resource|in_zone)\s*\([^()]*\)|\bparam\.([\w.]*)|(\bvar\.object\.)/g)) {
     if (!object && match[2]) throw new RangeError("Object variables require spawn.onDamage");
     const name = match[1];
     if (name === undefined) continue;

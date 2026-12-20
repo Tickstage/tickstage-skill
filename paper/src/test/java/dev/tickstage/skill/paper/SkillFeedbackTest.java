@@ -41,9 +41,10 @@ class SkillFeedbackTest {
     };
     private final SkillEngine engine = new SkillEngine(world, new ResourcePool(Map.of(
             "mana", new ResourceDefinition(100, 100, 0))));
-    private final Skill charged = new Skill("bolt", "蓄雷枪", 16, 2, true, 80,
-            List.of(new Action.Fx("bolt")), Map.of("mana", 25d), false, new Charge(4, 10, 2), 0);
-    private final Skill instant = new Skill("arc", "闪电", 16, 0, true, 3, List.of(new Action.Fx("arc")));
+    private final Skill charged = new Skill("bolt", "蓄雷枪", 16, new Skill.Preparation(2, true, new Charge(4, 10, 2), null), 80,
+                List.of(new Action.Fx("bolt")), Map.of("mana", 25d), Skill.Target.ENEMY, 0, 1);
+    private final Skill instant = new Skill("arc", "闪电", 16, new Skill.Preparation(0, true, null, null), 3,
+                List.of(new Action.Fx("arc")), java.util.Map.of(), Skill.Target.ENEMY, 0, 1);
     private final SkillFeedback feedback = new SkillFeedback(engine, Map.of("mana", "法力"), true, (id, text) -> {
         messages.add(plain(text));
         return true;
@@ -66,8 +67,8 @@ class SkillFeedbackTest {
         try (var game = new SkillEngine(world, pool)) {
             var hud = new SkillFeedback(game, Map.of("mana", "法力", "focus", "专注"), true,
                     (id, text) -> messages.add(plain(text)));
-            var mixed = new Skill("mixed", "跃迁", 8, 0, true, 0,
-                    List.of(new Action.Fx("rush")), Map.of("mana", 30d, "focus", 2d));
+            var mixed = new Skill("mixed", "跃迁", 8, new Skill.Preparation(0, true, null, null), 0,
+                List.of(new Action.Fx("rush")), Map.of("mana", 30d, "focus", 2d), Skill.Target.ENEMY, 0, 1);
             assertTrue(hud.show(actor, mixed, game.cast(actor, target, mixed)));
             assertEquals("跃迁  就绪  专注 8", messages.getLast());
         }
@@ -113,9 +114,9 @@ class SkillFeedbackTest {
         var pool = new ResourcePool(Map.of(heat, new ResourceDefinition(100, 0, 0, "热量")));
         try (var game = new SkillEngine(world, pool)) {
             var hud = new SkillFeedback(game, Map.of(heat, "热量"), true, (id, text) -> messages.add(plain(text)));
-            var rush = new Skill("rush", "踏火", 8, 0, true, 40, List.of(new Action.Fx("rush")));
-            var kindle = new Skill("kindle", "余烬", 8, 0, true, 0,
-                    List.of(new Action.Resource(heat, 10, true)));
+            var rush = new Skill("rush", "踏火", 8, new Skill.Preparation(0, true, null, null), 40,
+                List.of(new Action.Fx("rush")), java.util.Map.of(), Skill.Target.ENEMY, 0, 1);
+            var kindle = SkillFixture.enemy("kindle", "余烬", 8, List.of(new Action.Resource(heat, 10, true)));
             assertTrue(hud.show(actor, rush, game.cast(actor, target, rush)));
             for (int i = 0; i < 12; i++) game.tick();
             assertEquals(CastResult.ACCEPTED, game.cast(actor, target, kindle));
@@ -126,8 +127,8 @@ class SkillFeedbackTest {
             hud.passive(actor, kindle);
             assertEquals("余烬  热量 20", messages.getLast());
             assertEquals(0, hud.size());
-            var flare = new Skill("flare", "焚天", 8, 0, true, 80, List.of(new Action.Fx("flare")),
-                    Map.of(heat, 30d));
+            var flare = new Skill("flare", "焚天", 8, new Skill.Preparation(0, true, null, null), 80,
+                List.of(new Action.Fx("flare")), Map.of(heat, 30d), Skill.Target.ENEMY, 0, 1);
             assertTrue(hud.show(actor, flare, game.cast(actor, target, flare)));
             assertEquals("焚天  资源不足  热量 20", messages.getLast());
         }
@@ -137,7 +138,8 @@ class SkillFeedbackTest {
         var reward = new Action.Resource("emberblade:heat", 10, true);
         var other = new Action.Resource("focus", 5, false);
         var hit = new Action.Damage(dev.tickstage.skill.core.Formula.compile("1"), "magic", 0, List.of(reward, other));
-        var skill = new Skill("cleave", "回锋", 8, 0, true, 10, List.of(hit));
+        var skill = new Skill("cleave", "回锋", 8, new Skill.Preparation(0, true, null, null), 10,
+                List.of(hit), java.util.Map.of(), Skill.Target.ENEMY, 0, 1);
         assertEquals(Set.of("emberblade:heat"), skill.casterResources());
     }
 
@@ -223,7 +225,8 @@ class SkillFeedbackTest {
     @Test void unavailableManaDoesNotHideTheCooldownPrompt() {
         try (var unavailable = new SkillEngine(world)) {
             var hud = new SkillFeedback(unavailable, Map.of("mana", "法力"), true, (id, text) -> messages.add(plain(text)));
-            var usesMana = new Skill("arc", "闪电", 16, 0, true, 3, List.of(new Action.Fx("arc")), Map.of("mana", 1d));
+            var usesMana = new Skill("arc", "闪电", 16, new Skill.Preparation(0, true, null, null), 3,
+                List.of(new Action.Fx("arc")), Map.of("mana", 1d), Skill.Target.ENEMY, 0, 1);
             assertTrue(hud.show(actor, usesMana, unavailable.cast(actor, target, instant)));
             assertEquals("闪电  冷却 0.2 秒  法力未知", messages.getLast());
         }

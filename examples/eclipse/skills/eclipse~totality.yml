@@ -1,0 +1,34 @@
+{
+  "id": "eclipse:totality",
+  "name": "永夜裁决",
+  "target": "aim",
+  "cast": {
+    "duration": "64t",
+    "interruptible": true
+  },
+  "cooldown": "180t",
+  "recovery": {
+    "duration": "9t"
+  },
+  "release": [
+    {
+      "area": {
+        "at": "caster",
+        "target": "mob_players",
+        "shape": "sector",
+        "radius": 16,
+        "height": 9,
+        "angle": 360,
+        "limit": 12,
+        "effects": [
+          {
+            "damage": {
+              "amount": "24 * (1 + 0.5 * target.stacks(eclipse:erosion))",
+              "type": "magic"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

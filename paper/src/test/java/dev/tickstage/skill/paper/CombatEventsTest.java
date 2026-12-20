@@ -25,10 +25,9 @@ import static org.junit.jupiter.api.Assertions.*;
 class CombatEventsTest {
     private final DamageWatch watch = new DamageWatch();
     private final UUID actor = UUID.randomUUID(), other = UUID.randomUUID();
-    private final Skill hit = new Skill("bolt", "Bolt", 8, 0, true, 0,
-            List.of(new Action.Damage(Formula.compile("4"), "physical")));
-    private final Skill deploy = new Skill("ward", "Ward", 8, 0, true, 0,
-            List.of(new Action.Spawn(new ObjectSpec("sparks", 2, "idle", Map.of()), 1)), Map.of(), true);
+    private final Skill hit = SkillFixture.enemy("bolt", "Bolt", 8, List.of(new Action.Damage(Formula.compile("4"), "physical")));
+    private final Skill deploy = new Skill("ward", "Ward", 8, new Skill.Preparation(0, true, null, null), 0,
+                List.of(new Action.Spawn(new ObjectSpec("sparks", 2, "idle", Map.of()), 1)), Map.of(), Skill.Target.SELF, 0, 1);
     private final SkillEngine engine = new SkillEngine(new CombatWorld() {
         public boolean active(UUID id) { return true; }
         public boolean canTarget(UUID a, UUID b, UUID c, double d) { return true; }

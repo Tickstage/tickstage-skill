@@ -34,6 +34,22 @@ public final class SimulationMotion implements MotionWorld {
 
     @Override
     public Optional<Frame> frame(UUID caster, UUID target, MotionSpec.Kind kind) {
+        if (kind != MotionSpec.Kind.DASH && simulation.active(target)
+                && simulation.role(target) == SkillSimulation.Role.PLAYER) return Optional.empty();
+        return pair(caster, target);
+    }
+
+    @Override
+    public Optional<Frame> mobPlayerFrame(UUID caster, UUID target) {
+        if (!simulation.active(caster) || !simulation.active(target)) return Optional.empty();
+        var source = simulation.role(caster);
+        var victim = simulation.role(target);
+        if ((source != SkillSimulation.Role.MONSTER && source != SkillSimulation.Role.UNSPECIFIED)
+                || (victim != SkillSimulation.Role.PLAYER && victim != SkillSimulation.Role.UNSPECIFIED)) return Optional.empty();
+        return pair(caster, target);
+    }
+
+    private Optional<Frame> pair(UUID caster, UUID target) {
         if (!simulation.enemies(caster, target)) return Optional.empty();
         return Optional.of(new Frame(WORLD, simulation.point(caster), simulation.point(target), clearance));
     }
@@ -43,7 +59,7 @@ public final class SimulationMotion implements MotionWorld {
         if (!WORLD.equals(world) || !simulation.active(mover)) return false;
         var from = simulation.point(mover);
         var to = from.add(delta);
-        if (!simulation.projectileWorld().clearLine(from, to)) return false;
+        if (!simulation.projectileWorld().clearMotion(mover, from, to)) return false;
         simulation.move(mover, to.x(), to.y(), to.z());
         steps++;
         distance += to.subtract(from).length();

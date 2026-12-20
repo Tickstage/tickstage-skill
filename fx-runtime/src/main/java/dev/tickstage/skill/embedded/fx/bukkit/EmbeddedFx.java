@@ -22,7 +22,6 @@ import java.util.function.Supplier;
 import java.util.logging.Logger;
 
 public final class EmbeddedFx implements AutoCloseable {
-    private static final PlayOptions HOLD = PlayOptions.DEFAULT.withUntilStopped(true);
     private final Server server;
     private final InstanceManager manager;
     private final Function<UUID, Anchor> anchors;
@@ -37,7 +36,7 @@ public final class EmbeddedFx implements AutoCloseable {
     private boolean closed;
 
     public EmbeddedFx(Plugin plugin, int maxInstances, int maxPerAnchor, int maxDisplays) {
-        this(plugin.getServer(), new BukkitBackend(new NamespacedKey(plugin, "fx_instance"), 2), plugin.getLogger(),
+        this(plugin.getServer(), new BukkitBackend(new NamespacedKey(plugin, "fx_instance")), plugin.getLogger(),
                 plugin.getServer()::getCurrentTick, id -> {
                     var entity = plugin.getServer().getEntity(id);
                     return entity == null ? null : new EntityAnchor(entity);
@@ -117,7 +116,7 @@ public final class EmbeddedFx implements AutoCloseable {
             Anchor source = point == null ? anchors.apply(anchor) : point.get();
             if (source == null) return skip();
             var bound = new BoundAnchor(anchor.toString(), source, point == null && playback.anchorFixed());
-            instance = manager.play(playback, bound, hold ? HOLD : PlayOptions.DEFAULT);
+            instance = manager.play(playback, bound, hold ? PlayOptions.HOLD : PlayOptions.DEFAULT);
             bound.instanceId = instance.id();
         } catch (InstanceManager.LimitException | RuntimeException failure) {
             return skip();
@@ -138,6 +137,13 @@ public final class EmbeddedFx implements AutoCloseable {
         if (closed || id == null || pendingStop.contains(id)) return false;
         var instance = manager.get(id);
         return instance != null && instance.running() && !pendingDetach.contains(instance.anchor().key());
+    }
+
+    public int retire(java.util.Set<Playback> retired) {
+        int count = 0;
+        for (var instance : manager.running())
+            if (retired.contains(instance.playback()) && stop(instance.id())) count++;
+        return count;
     }
 
     public boolean stop(UUID id) {

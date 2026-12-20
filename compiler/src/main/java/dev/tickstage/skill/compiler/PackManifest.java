@@ -17,7 +17,7 @@ import java.util.TreeMap;
 import java.util.function.Consumer;
 import java.util.regex.Pattern;
 
-public record PackManifest(String id, Set<String> namespaces, Set<String> depends) {
+public record PackManifest(String id, Set<String> namespaces, Set<String> depends, boolean apiOnly) {
     private static final Pattern ID = Pattern.compile("[a-z][a-z0-9_-]{0,31}");
     private static final int LIMIT = 256;
 
@@ -44,10 +44,10 @@ public record PackManifest(String id, Set<String> namespaces, Set<String> depend
     }
 
     public static PackManifest parse(String source, String yaml) {
-        var fields = YamlValue.parse(source, yaml).fields("id", "namespaces", "depends");
+        var fields = YamlValue.parse(source, yaml).fields("id", "namespaces", "depends", "api-only");
         var id = fields.require("id").string();
         return new PackManifest(id, names(fields.get("namespaces"), Set.of(id)),
-                names(fields.get("depends"), Set.of()));
+                names(fields.get("depends"), Set.of()), fields.get("api-only") != null && fields.get("api-only").bool());
     }
 
     private static Set<String> names(YamlValue field, Set<String> fallback) {

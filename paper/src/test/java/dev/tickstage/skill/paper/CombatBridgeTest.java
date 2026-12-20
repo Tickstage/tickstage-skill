@@ -102,8 +102,7 @@ class CombatBridgeTest {
     }
 
     private static Skill spell(String expression, String type) {
-        return new Skill("hit", "Hit", 8, 0, true, 0,
-                List.of(new Action.Damage(Formula.compileSkill(expression), type)));
+        return SkillFixture.enemy("hit", "Hit", 8, List.of(new Action.Damage(Formula.compileSkill(expression), type)));
     }
 
     private void refresh(CombatBridge bridge) {
@@ -205,8 +204,7 @@ class CombatBridgeTest {
                   magic_defense: {service: tank, key: stats.Defense}
                 """);
         var primary = spell("caster.power", "physical");
-        var magic = new Skill("magic", "Magic", 8, 0, true, 0,
-                List.of(new Action.Damage(Formula.compile("1"), "magic")));
+        var magic = SkillFixture.enemy("magic", "Magic", 8, List.of(new Action.Damage(Formula.compile("1"), "magic")));
         var spells = List.of(magic, primary);
         var report = bridge.describe(spells);
         assertTrue(report.stream().anyMatch(line -> line.contains("未注册") && line.contains("tank")));
@@ -289,6 +287,54 @@ class CombatBridgeTest {
         assertEquals(2, paper.size());
         assertTrue(provider.hits.isEmpty());
         assertEquals(1, scans);
+    }
+
+    @Test void delegatedEclipseReceivesEachScaledHitExactlyOnce(@org.junit.jupiter.api.io.TempDir java.nio.file.Path root)
+            throws java.io.IOException {
+        var folder = java.nio.file.Files.createDirectories(root.resolve("packs")).resolve("eclipse");
+        var sample = java.nio.file.Path.of("../examples/eclipse");
+        try (var files = java.nio.file.Files.walk(sample)) {
+            for (var file : files.toList()) java.nio.file.Files.copy(file, folder.resolve(sample.relativize(file)));
+        }
+        var packs = PackCatalog.load(new SkillCatalog.Loader(root.resolve("skills"), java.util.Map.of(),
+                java.util.Set.of(), java.util.Set.of(), null, java.util.Set.of()));
+        assertEquals(9, packs.apiOnly().size());
+        var provider = new Provider("combat");
+        register("Stats", provider);
+        var delegated = pipeline(bridge("delegated"));
+        var world = new RecipientPermitTest() {
+            @Override public DamagePipeline damagePipeline(Attributes unused) { return delegated; }
+            @Override public List<UUID> select(Search search) { return List.of(target); }
+            @Override public boolean pointActive(UUID owner, dev.tickstage.skill.core.geometry.GroundPoint point) { return true; }
+            @Override public boolean canReachGround(UUID owner, dev.tickstage.skill.core.geometry.GroundPoint point, double range) { return true; }
+        };
+        var point = new dev.tickstage.skill.core.geometry.GroundPoint(UUID.randomUUID(),
+                new dev.tickstage.skill.core.projectile.Vec3(0, 0, 0), 0);
+        try (var engine = new dev.tickstage.skill.core.SkillEngine(world)) {
+            var api = new PaperSkillService(engine, () -> packs.catalog().skills(), () -> true);
+            for (int level = 0; level <= 3; level++) {
+                if (level > 0) for (int i = 0; i < 70; i++) {
+                    engine.tick();
+                    engine.tick();
+                    assertEquals("ACCEPTED", api.trigger(caster, caster, "eclipse:miasma_pulse", 1,
+                            () -> true, target::equals).name());
+                }
+                assertEquals(level, api.stacks(caster, target, "eclipse:erosion"));
+                for (var entry : java.util.Map.of("afterglow",10, "brand",10, "comet",7, "lance",11,
+                        "scythe",11, "totality",24, "undertow",14).entrySet()) {
+                    var id = "eclipse:" + entry.getKey();
+                    var cast = api.targetType(id).equals("point")
+                            ? api.castAtTracked(caster, point, id, 1, () -> true, target::equals)
+                            : api.castTracked(caster, null, id, 1, () -> true, target::equals);
+                    assertNotNull(cast.handle(), id);
+                    for (int i = 0; i < cast.handle().windupTicks() + 10; i++) engine.tick();
+                    assertEquals(id, provider.hits.getLast().skillId());
+                    assertEquals(entry.getValue() * (1 + .5 * level), provider.hits.getLast().amount());
+                }
+            }
+            assertEquals(28, provider.hits.size());
+            assertTrue(paper.isEmpty());
+        }
     }
 
     @Test void delegatedPassesBaseHitAndAllOutcomesWithoutFallbackOrRetry() {

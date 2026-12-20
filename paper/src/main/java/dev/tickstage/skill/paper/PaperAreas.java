@@ -1,11 +1,8 @@
 package dev.tickstage.skill.paper;
 
 import dev.tickstage.skill.core.geometry.AreaQuery;
-import dev.tickstage.skill.core.geometry.GroundPoint;
-import dev.tickstage.skill.core.geometry.AreaShape;
 import dev.tickstage.skill.core.geometry.AreaTarget;
 import dev.tickstage.skill.core.projectile.Aabb;
-import dev.tickstage.skill.core.projectile.Aim;
 import dev.tickstage.skill.core.projectile.Vec3;
 import org.bukkit.FluidCollisionMode;
 import org.bukkit.Location;
@@ -33,31 +30,6 @@ final class PaperAreas implements AreaQuery {
     }
 
     @Override
-    public List<UUID> enemies(UUID caster, UUID center, UUID aim, AreaShape shape, int limit, boolean sight) {
-        return select(caster, center, aim, shape, limit, sight, AreaTarget.ENEMIES);
-    }
-
-    @Override
-    public List<UUID> allies(UUID caster, UUID center, UUID aim, AreaShape shape, int limit, boolean sight,
-                             boolean includeSelf) {
-        return select(caster, center, aim, shape, limit, sight, includeSelf ? AreaTarget.PARTY : AreaTarget.ALLIES);
-    }
-
-    @Override
-    public List<UUID> aimed(UUID caster, Aim aim, AreaShape shape, int limit, boolean sight, AreaTarget target) {
-        var source = combat.living(caster);
-        if (source == null) return List.of();
-        return select(source, aim.origin(), aim.direction(), shape, limit, sight, target);
-    }
-
-    @Override
-    public List<UUID> atPoint(UUID caster, GroundPoint point, AreaShape shape, int limit, boolean sight, AreaTarget target) {
-        var source = combat.living(caster);
-        if (!PaperGround.active(source, point)) return List.of();
-        return select(source, point.position(), new Vec3(0, 0, 1), shape, limit, sight, target, point.above());
-    }
-
-    @Override
     public boolean allied(UUID caster, UUID target) {
         var source = combat.living(caster);
         if (!PaperParty.eligible(source) || !party.available()) return false;
@@ -65,31 +37,35 @@ final class PaperAreas implements AreaQuery {
         return PaperParty.allows(source, combat.living(target), party.members((Player) source), true);
     }
 
-    private List<UUID> select(UUID caster, UUID center, UUID aim, AreaShape shape, int limit, boolean sight,
-                              AreaTarget recipients) {
-        var source = combat.living(caster);
-        var anchor = center.equals(caster) ? source : combat.living(center);
-        var target = aim.equals(caster) ? source : aim.equals(center) ? anchor : combat.living(aim);
-        if (source == null || anchor == null || target == null) return List.of();
-        World world = source.getWorld();
-        if (world != anchor.getWorld() || world != target.getWorld()) return List.of();
-        return select(source, point(anchor), point(target).subtract(point(source)), shape, limit, sight, recipients);
-    }
-
-    private List<UUID> select(LivingEntity source, Vec3 origin, Vec3 direction, AreaShape shape, int limit,
-                              boolean sight, AreaTarget recipients) {
-        return select(source, origin, direction, shape, limit, sight, recipients, origin);
-    }
-
-    private List<UUID> select(LivingEntity source, Vec3 origin, Vec3 direction, AreaShape shape, int limit,
-                              boolean sight, AreaTarget recipients, Vec3 sightOrigin) {
+    @Override
+    public List<UUID> select(Search s) {
+        var source = combat.living(s.caster());
+        if (source == null || s.point() != null && !PaperGround.active(source, s.point())) return List.of();
+        Vec3 origin, direction;
+        if (s.point() != null) {
+            origin = s.point().position();
+            direction = new Vec3(0, 0, 1);
+        } else if (s.aim() != null) {
+            origin = s.aim().origin();
+            direction = s.aim().direction();
+        } else {
+            var anchor = s.center().equals(s.caster()) ? source : combat.living(s.center());
+            var primary = s.primary().equals(s.caster()) ? source : s.primary().equals(s.center()) ? anchor : combat.living(s.primary());
+            if (anchor == null || primary == null || source.getWorld() != anchor.getWorld() || source.getWorld() != primary.getWorld())
+                return List.of();
+            origin = point(anchor);
+            direction = point(primary).subtract(point(source));
+        }
+        var sightOrigin = s.point() == null ? origin : s.point().above();
+        var recipients = s.target();
+        var shape = s.shape();
         boolean players = recipients == AreaTarget.MOB_PLAYERS;
         if (players && !(source instanceof org.bukkit.entity.Enemy)) return List.of();
         boolean friendly = !recipients.hostile();
         if (friendly && (!PaperParty.eligible(source) || !party.available())) return List.of();
         World world = source.getWorld();
-        var nearest = new Nearest(origin, direction, shape, limit,
-                sight ? (from, to) -> clearLine(world, sightOrigin, to) : null);
+        var nearest = new Nearest(origin, direction, shape, s.limit(),
+                s.sight() ? (from, to) -> clearLine(world, sightOrigin, to) : null, s.sort());
         Aabb box = shape.bounds(origin, direction);
         if (box.min().equals(box.max())) return List.of();
         Vec3 low = box.min(), high = box.max();
@@ -100,7 +76,16 @@ final class PaperAreas implements AreaQuery {
             var candidate = (LivingEntity) entity;
             boolean allowed = friendly ? PaperParty.allows(source, candidate, members, recipients == AreaTarget.PARTY)
                     : filter.allowed(source, candidate);
-            if (allowed) nearest.offer(candidate.getUniqueId(), point(candidate));
+            if (!allowed) continue;
+            var pos = point(candidate);
+            if (!shape.contains(origin, direction, pos) || !s.filter().test(candidate.getUniqueId())) continue;
+            double health = 0;
+            if (s.sort() == Sort.LOWEST_HEALTH) {
+                var max = candidate.getAttribute(org.bukkit.attribute.Attribute.MAX_HEALTH);
+                if (max == null || max.getValue() <= 0) continue;
+                health = candidate.getHealth() / max.getValue();
+            }
+            nearest.offer(candidate.getUniqueId(), pos, health);
         }
         return nearest.result();
     }

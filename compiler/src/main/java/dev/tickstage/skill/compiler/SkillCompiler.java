@@ -14,6 +14,7 @@ import dev.tickstage.skill.core.Skill;
 import dev.tickstage.skill.core.geometry.AreaAnchor;
 import dev.tickstage.skill.core.geometry.AreaShape;
 import dev.tickstage.skill.core.geometry.AreaTarget;
+import dev.tickstage.skill.core.geometry.AreaQuery;
 import dev.tickstage.skill.core.motion.MotionSpec;
 import dev.tickstage.skill.core.projectile.ProjectileSpec;
 import dev.tickstage.skill.core.status.StatusDefinition;
@@ -99,9 +100,10 @@ public final class SkillCompiler {
                 if (type != null) {
                     target = switch (type.string()) {
                         case "enemy" -> Skill.Target.ENEMY;
+                        case "mob_player" -> Skill.Target.MOB_PLAYER;
                         case "ally" -> Skill.Target.ALLY;
                         case "point" -> Skill.Target.POINT;
-                        default -> throw type.error("expected enemy, ally or point");
+                        default -> throw type.error("expected enemy, mob_player, ally or point");
                     };
                 }
                 if (fields.get("range") != null) range = distance(fields.get("range"));
@@ -162,7 +164,7 @@ public final class SkillCompiler {
     }
 
     private enum Scope {
-        RELEASE, TIMELINE, REPEAT, IMMEDIATE, OBJECT_DAMAGE;
+        RELEASE, TIMELINE, REPEAT, IMMEDIATE, IMPACT, OBJECT_DAMAGE;
 
         void validateAction(YamlValue key) {
             if (!allows(key.string())) throw key.error("unknown field");
@@ -181,9 +183,11 @@ public final class SkillCompiler {
             return switch (key) {
                 case "use", "call", "if", "then", "else", "damage", "heal", "fx", "status", "removeStatus",
                         "resource", "extension", "knockback", "pull" -> true;
-                case "projectile" -> this != IMMEDIATE;
-                case "area", "dash" -> this == RELEASE || this == TIMELINE;
-                case "spawn", "command", "set", "add", "delay", "repeat", "chain", "zone", "endZone", "timeline" -> this == RELEASE;
+                case "projectile", "telegraph" -> this != IMMEDIATE && this != IMPACT;
+                case "area" -> this != IMMEDIATE;
+                case "zone" -> this == RELEASE || this == IMPACT;
+                case "dash" -> this == RELEASE || this == TIMELINE;
+                case "spawn", "command", "set", "add", "delay", "repeat", "chain", "endZone", "timeline" -> this == RELEASE;
                 default -> false;
             };
         }
@@ -265,6 +269,9 @@ public final class SkillCompiler {
             var call = FragmentTemplate.Call.parse(reference);
             String id = call.id();
             var fragment = loader.resolve(call, params);
+            if (scope == Scope.REPEAT && fragment.actions().stream().anyMatch(a -> a instanceof Action.Area area
+                    && area.target() != AreaTarget.MOB_PLAYERS))
+                throw reference.error("shared fragment " + id + " requires mob_players area for repeat");
             for (var key : fragment.topLevelKeys()) {
                 if (!scope.allows(key)) throw reference.error("shared fragment " + id + " cannot use " + key + " here");
             }
@@ -359,8 +366,25 @@ public final class SkillCompiler {
                         scope.validateFx(effect, body);
                         yield effect;
                     }
-                    case "area" -> area(body);
-                    case "zone" -> zone(body);
+                    case "telegraph" -> {
+                        var f = body.fields("at", "shape", "radius", "height", "angle");
+                        var anchor = areaAnchor(f.require("at"), AreaAnchor.CASTER);
+                        yield new Action.Telegraph(areaShape(f, anchor == AreaAnchor.POINT), anchor);
+                    }
+                    case "area" -> {
+                        var area = area(body);
+                        if (scope == Scope.IMPACT && area.anchor() != AreaAnchor.POINT)
+                            throw body.error("projectile impact area requires at: point");
+                        if (scope == Scope.REPEAT && area.target() != AreaTarget.MOB_PLAYERS)
+                            throw body.error("repeat area requires mob_players");
+                        yield area;
+                    }
+                    case "zone" -> {
+                        var zone = zone(body);
+                        if (scope == Scope.IMPACT && zone.spec().anchor() != AreaAnchor.POINT)
+                            throw body.error("projectile impact zone requires at: point");
+                        yield zone;
+                    }
                     case "endZone" -> endZone(body);
                     case "projectile" -> projectile(body);
                     case "delay" -> new Action.Delay(ticks(body, 1));
@@ -382,22 +406,41 @@ public final class SkillCompiler {
             return List.copyOf(actions);
         }
 
+        private AreaQuery.Selection selection(YamlValue sort, YamlValue where) {
+            if (sort == null && where == null) return AreaQuery.Selection.DEFAULT;
+            var order = sort == null ? AreaQuery.Sort.NEAREST : switch (sort.string()) {
+                case "nearest" -> AreaQuery.Sort.NEAREST;
+                case "farthest" -> AreaQuery.Sort.FARTHEST;
+                case "lowestHealth" -> AreaQuery.Sort.LOWEST_HEALTH;
+                default -> throw sort.error("expected nearest, farthest or lowestHealth");
+            };
+            Condition predicate = null;
+            if (where != null) {
+                try {
+                    predicate = Condition.compile(where.string(), params);
+                } catch (IllegalArgumentException error) {
+                    throw where.error(error.getMessage());
+                }
+                checkStatuses(where, predicate.statuses());
+            }
+            return new AreaQuery.Selection(order, predicate);
+        }
+
         private Action.Area area(YamlValue body) {
-            var fields = body.fields("shape", "at", "target", "limit", "sight", "effects",
+            var fields = body.fields("shape", "at", "target", "limit", "sight", "sort", "where", "effects",
                     "radius", "height", "angle", "width", "depth", "length");
             var anchor = areaAnchor(fields.get("at"), AreaAnchor.TARGET);
             var shape = areaShape(fields, anchor == AreaAnchor.POINT);
-            var recipients = fields.get("target");
-            var target = recipients != null && recipients.string().equals("mob_players")
-                    ? AreaTarget.MOB_PLAYERS : areaTarget(recipients);
+            var target = areaTarget(fields.get("target"));
             int limit = fields.get("limit") == null ? 16 : fields.get("limit").integer(1, 64);
             boolean sight = fields.get("sight") == null || fields.get("sight").bool();
-            return new Action.Area(shape, anchor, limit, sight, areaEffects(fields.require("effects"), target), target);
+            return new Action.Area(shape, anchor, limit, sight, areaEffects(fields.require("effects"), target), target,
+                    selection(fields.get("sort"), fields.get("where")));
         }
 
         private Action.Zone zone(YamlValue body) {
-            var fields = body.fields("key", "shape", "at", "target", "limit", "sight", "duration", "interval", "fx",
-                    "radius", "height", "width", "depth", "onEnter", "onPulse", "onExit", "onExpire");
+            var fields = body.fields("key", "shape", "at", "target", "limit", "sight", "sort", "where", "duration", "interval", "fx",
+                    "radius", "height", "width", "depth", "onEnter", "onPulse", "onExit", "onExpire", "onResolve");
             String key = fields.get("key") == null ? null : identifier(fields.get("key"));
             var volume = areaShape(fields, true);
             var anchor = areaAnchor(fields.get("at"), AreaAnchor.CASTER);
@@ -410,10 +453,18 @@ public final class SkillCompiler {
             var pulse = areaEffects(fields.get("onPulse"), target);
             var exit = areaEffects(fields.get("onExit"), target);
             var expire = areaEffects(fields.get("onExpire"), target);
-            if (enter.isEmpty() && pulse.isEmpty() && exit.isEmpty() && expire.isEmpty())
+            ZoneSpec.Resolution resolution = null;
+            if (fields.get("onResolve") != null) {
+                var resolve = fields.get("onResolve").fields("min", "members", "otherwise");
+                resolution = new ZoneSpec.Resolution(resolve.require("min").integer(1, limit),
+                        areaEffects(resolve.require("members"), target),
+                        resolve.get("otherwise") == null ? null : area(resolve.get("otherwise")));
+            }
+            if (resolution == null && enter.isEmpty() && pulse.isEmpty() && exit.isEmpty() && expire.isEmpty())
                 throw body.error("expected at least one of onEnter, onPulse, onExit or onExpire");
             return new Action.Zone(new ZoneSpec(volume, anchor, limit, sight, duration, interval,
-                    enter, pulse, exit, expire, key, target, zoneFx(fields.get("fx"), anchor)));
+                    enter, pulse, exit, expire, key, target, zoneFx(fields.get("fx"), anchor), resolution,
+                    selection(fields.get("sort"), fields.get("where"))));
         }
 
         private static AreaAnchor areaAnchor(YamlValue value, AreaAnchor fallback) {
@@ -430,9 +481,10 @@ public final class SkillCompiler {
             if (value == null) return AreaTarget.ENEMIES;
             return switch (value.string()) {
                 case "enemies" -> AreaTarget.ENEMIES;
+                case "mob_players" -> AreaTarget.MOB_PLAYERS;
                 case "allies" -> AreaTarget.ALLIES;
                 case "party" -> AreaTarget.PARTY;
-                default -> throw value.error("expected enemies, allies or party");
+                default -> throw value.error("expected enemies, mob_players, allies or party");
             };
         }
 
@@ -448,7 +500,7 @@ public final class SkillCompiler {
         }
 
         private Action.Projectile projectile(YamlValue body) {
-            var fields = body.fields("speed", "range", "lifetime", "turnRate", "radius", "pierce", "yaw", "pitch", "onHit");
+            var fields = body.fields("speed", "range", "lifetime", "turnRate", "radius", "pierce", "yaw", "pitch", "onHit", "target");
             var spec = new ProjectileSpec(
                     bounded(fields.require("speed"), 1280, false),
                     distance(fields.require("range")),
@@ -458,7 +510,9 @@ public final class SkillCompiler {
                     fields.get("pierce") == null ? 0 : fields.get("pierce").integer(0, 16));
             double yaw = offset(fields.get("yaw"), 180);
             double pitch = offset(fields.get("pitch"), 90);
-            return new Action.Projectile(spec, actions(fields.require("onHit"), Scope.IMMEDIATE), yaw, pitch);
+            if (fields.get("target") != null && !fields.get("target").string().equals("mob_players"))
+                throw fields.get("target").error("expected mob_players");
+            return new Action.Projectile(spec, actions(fields.require("onHit"), Scope.IMPACT), yaw, pitch, fields.get("target") != null);
         }
 
         private Action.Damage hit(YamlValue body) {
@@ -476,14 +530,14 @@ public final class SkillCompiler {
     private Action.Fx zoneFx(YamlValue value, AreaAnchor anchor) {
         if (value == null) return null;
         String id = identifier(value);
-        if (id.equals("lightning_arc") || id.equals("tickstage:guard_ring") || dev.tickstage.skill.compiler.BuiltinFx.shape(id))
+        if (Action.Fx.instant(id))
             throw value.error("expected tickstage:boundary or a Studio effect");
         var at = switch (anchor) {
             case CASTER -> Action.Fx.Anchor.CASTER;
             case TARGET -> Action.Fx.Anchor.TARGET;
             case POINT -> Action.Fx.Anchor.POINT;
         };
-        return new Action.Fx(id, at, id.equals(ZoneSpec.BOUNDARY) ? null : assets.apply(id));
+        return new Action.Fx(id, at, id.equals(Action.Fx.BOUNDARY) ? null : assets.apply(id));
     }
 
     private Action.Fx fx(YamlValue body, Action.Fx.Anchor fallback) {
@@ -502,7 +556,7 @@ public final class SkillCompiler {
 
     private Action.Fx ordinaryFx(YamlValue value, Action.Fx.Anchor anchor) {
         String id = identifier(value);
-        if (id.equals(ZoneSpec.BOUNDARY)) throw value.error("tickstage:boundary is only allowed in zone.fx");
+        if (id.equals(Action.Fx.BOUNDARY)) throw value.error("tickstage:boundary is only allowed in zone.fx");
         return new Action.Fx(id, anchor, assets.apply(id));
     }
 

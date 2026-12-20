@@ -71,7 +71,7 @@ public final class EffectInstance {
         this.backend = backend;
         this.log = log;
         this.onEnd = onEnd;
-        this.followYaw = options.followYaw() != null ? options.followYaw() : playback.followYaw();
+        this.followYaw = playback.followYaw();
         this.timeout = options.timeoutTicks() != null ? options.timeoutTicks() : playback.timeoutTicks();
         this.lastPose = initial;
         this.world = initial.world();
@@ -87,7 +87,6 @@ public final class EffectInstance {
     public String endDetail() { return endDetail; }
     public int playbackTick() { return tick; }
     public int age() { return age; }
-    public int liveEntityCount() { return live.size(); }
 
     public void tick() {
         if (phase == Phase.ENDED) {

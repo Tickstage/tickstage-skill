@@ -1,5 +1,7 @@
 package dev.tickstage.skill.simulation;
 
+import dev.tickstage.skill.core.geometry.AreaTarget;
+import dev.tickstage.skill.core.geometry.AreaQuery;
 import dev.tickstage.skill.core.DamageRequest;
 import dev.tickstage.skill.core.geometry.AreaShape;
 import dev.tickstage.skill.core.projectile.Aabb;
@@ -89,11 +91,12 @@ class SpatialIndexTest {
                     .filter(id -> shape.contains(from, direction, sim.point(id)))
                     .filter(id -> !sight || sim.projectileWorld().clearLine(from, sim.point(id)))
                     .sorted(order(from)).limit(limit).toList();
-            assertEquals(expected, sim.areas().enemies(caster, caster, aim, shape, limit, sight));
+            assertEquals(expected, sim.areas().select(search(caster, caster, aim, shape, limit, sight, AreaTarget.ENEMIES)));
             double range = random.nextInt(0, 20);
             var excluded = Set.of(actors.get(random.nextInt(300)));
             var nearest = actors.stream().filter(id -> !excluded.contains(id) && sim.enemies(caster, id))
-                    .filter(id -> squared(id, from) <= range * range).min(order(from));
+                    .filter(id -> squared(id, from) <= range * range)
+                    .filter(id -> sim.projectileWorld().clearLine(from, sim.point(id))).min(order(from));
             assertEquals(nearest, sim.nearestEnemy(caster, caster, range, excluded));
             double radius = random.nextInt(0, 5) * .5;
             assertEquals(bruteTrace(from, to, radius, excluded),
@@ -106,7 +109,7 @@ class SpatialIndexTest {
         for (int i = 0; i < 80; i++) spawn(100 + i, 0, 100);
         UUID first = spawn(4, 0, 0), second = spawn(-4, 0, 0);
         assertEquals(Optional.of(first), sim.nearestEnemy(caster, caster, 4, Set.of()));
-        assertEquals(List.of(first, second), sim.areas().enemies(caster, caster, first, new AreaShape.Sphere(4), 2, false));
+        assertEquals(List.of(first, second), sim.areas().select(search(caster, caster, first, new AreaShape.Sphere(4), 2, false, AreaTarget.ENEMIES)));
         var from = sim.point(caster);
         var to = new Vec3(8, 0, 0);
         sim.move(second, 4, 0, 0);
@@ -114,6 +117,8 @@ class SpatialIndexTest {
         sim.projectileWorld().addObstacle(new Aabb(sim.point(first), sim.point(first)));
         assertEquals(Optional.of(Collision.block(.5)), sim.projectileWorld().trace(caster, from, to, 0, Set.of()));
         sim.damage(new DamageRequest(caster, first, "hit", 10, "physical"));
+        assertTrue(sim.nearestEnemy(caster, caster, 4, Set.of()).isEmpty());
+        sim.projectileWorld().clearObstacles();
         assertEquals(Optional.of(second), sim.nearestEnemy(caster, caster, 4, Set.of()));
         sim.remove(second);
         assertTrue(sim.nearestEnemy(caster, caster, 4, Set.of()).isEmpty());
@@ -139,7 +144,7 @@ class SpatialIndexTest {
         sim.move(caster, 1e14, 0, -1e14);
         assertEquals(Optional.of(far), sim.nearestEnemy(caster, caster, 4, Set.of()));
         assertEquals(Optional.of(far), sim.nearestEnemy(caster, caster, Double.MAX_VALUE, Set.of()));
-        assertEquals(List.of(far), sim.areas().enemies(caster, caster, far, new AreaShape.Sphere(4), 16, false));
+        assertEquals(List.of(far), sim.areas().select(search(caster, caster, far, new AreaShape.Sphere(4), 16, false, AreaTarget.ENEMIES)));
         var distant = spawn(-1e14, 0, -1e14);
         var from = new Vec3(-1e14 - 4, 0, -1e14);
         assertEquals(Optional.of(Collision.hit(1, distant)),
@@ -154,5 +159,10 @@ class SpatialIndexTest {
         assertTrue(grid.visit(high, high, 0, found::add));
         assertEquals(List.of("hi"), found);
         sim.close();
+    }
+
+    private static AreaQuery.Search search(UUID caster, UUID center, UUID aim, AreaShape shape,
+                                           int limit, boolean sight, AreaTarget target) {
+        return new AreaQuery.Search(caster, center, aim, null, null, shape, limit, sight, target, AreaQuery.Sort.NEAREST, id -> true);
     }
 }

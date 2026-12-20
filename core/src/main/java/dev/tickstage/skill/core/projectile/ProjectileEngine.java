@@ -13,6 +13,11 @@ import java.util.function.BiConsumer;
 import java.util.function.Function;
 
 public final class ProjectileEngine implements AutoCloseable {
+    @FunctionalInterface
+    public interface Impact {
+        void hit(UUID owner, UUID victim, Vec3 position, java.util.function.BooleanSupplier current);
+    }
+
     public enum Contact { HIT, BLOCK, REFLECT }
 
     private final ProjectileWorld world;
@@ -45,9 +50,20 @@ public final class ProjectileEngine implements AutoCloseable {
 
     public long launch(UUID owner, UUID target, Vec3 origin, Vec3 direction, ProjectileSpec spec,
                        BiConsumer<UUID, UUID> onHit, long castId, String skill) {
+        Objects.requireNonNull(onHit);
+        return launch(owner, target, origin, direction, spec, (source, victim, pos, current) -> onHit.accept(source, victim),
+                castId, skill, null, null, null);
+    }
+
+    public long launch(UUID owner, UUID target, Vec3 origin, Vec3 direction, ProjectileSpec spec,
+                       Impact onHit, long castId, String skill,
+                       java.util.function.BooleanSupplier live, java.util.function.Predicate<UUID> players, Runnable cleanup) {
         if (castId < 0) throw new IllegalArgumentException("Negative cast ID");
         if (closed) throw new IllegalStateException("Projectile engine closed");
         Flight flight = new Flight(++lastId, owner, target, origin, direction, spec, onHit, castId, skill);
+        flight.cleanup = cleanup;
+        flight.live = live;
+        flight.players = players;
         flights.put(flight.id, flight);
         index(flight);
         return flight.id;
@@ -68,6 +84,9 @@ public final class ProjectileEngine implements AutoCloseable {
         f.direction = direction.normalize();
         f.target = f.owner;
         if (!newOwner.equals(f.owner)) {
+            f.release();
+            f.live = null;
+            f.players = null;
             unindex(f);
             f.owner = newOwner;
             f.castId = 0;
@@ -97,6 +116,7 @@ public final class ProjectileEngine implements AutoCloseable {
         if (removed == null) return false;
         unindex(removed);
         removed.cancelled = true;
+        removed.release();
         return true;
     }
 
@@ -127,6 +147,7 @@ public final class ProjectileEngine implements AutoCloseable {
             it.remove();
             unindex(flight);
             flight.cancelled = true;
+            flight.release();
             removed++;
         }
         return removed;
@@ -138,6 +159,7 @@ public final class ProjectileEngine implements AutoCloseable {
         while (flight != null) {
             flights.remove(flight.id);
             flight.cancelled = true;
+            flight.release();
             flight = flight.next;
             count++;
         }
@@ -149,6 +171,7 @@ public final class ProjectileEngine implements AutoCloseable {
     @Override
     public void close() {
         closed = true;
+        flights.values().forEach(Flight::release);
         flights.clear();
         byOwner.clear();
         snapshot = null;
@@ -184,7 +207,8 @@ public final class ProjectileEngine implements AutoCloseable {
         long castId;
         final String skill;
         final ProjectileSpec spec;
-        final BiConsumer<UUID, UUID> onHit;
+        final Impact onHit;
+        Runnable cleanup;
         final Set<UUID> hits = new HashSet<>();
         Set<UUID> excluded;
         UUID owner, target;
@@ -192,10 +216,12 @@ public final class ProjectileEngine implements AutoCloseable {
         Vec3 position, direction;
         int age, revision;
         boolean cancelled, reflectedByDefense;
+        java.util.function.BooleanSupplier live;
+        java.util.function.Predicate<UUID> players;
         double distance, roundingError;
 
         Flight(long id, UUID owner, UUID target, Vec3 origin, Vec3 direction, ProjectileSpec spec,
-               BiConsumer<UUID, UUID> onHit, long castId, String skill) {
+               Impact onHit, long castId, String skill) {
             this.skill = skill;
             this.id = id;
             this.castId = castId;
@@ -206,6 +232,11 @@ public final class ProjectileEngine implements AutoCloseable {
             this.spec = Objects.requireNonNull(spec);
             this.onHit = Objects.requireNonNull(onHit);
             this.excluded = Set.of(owner);
+        }
+
+        void release() {
+            if (cleanup != null) cleanup.run();
+            cleanup = null;
         }
 
         void updateExcluded() {
@@ -248,13 +279,13 @@ public final class ProjectileEngine implements AutoCloseable {
         }
 
         void advance(int version) {
-            boolean alive = world.active(owner);
+            boolean alive = world.active(owner) && (live == null || live.getAsBoolean());
             if (!current(version)) return;
             if (!alive) {
                 cancel(id);
                 return;
             }
-            if (target != null && spec.turnDegreesPerTick() > 0) {
+            if (target != null && !hits.contains(target) && spec.turnDegreesPerTick() > 0) {
                 var aim = world.position(target);
                 if (!current(version)) return;
                 if (aim.isPresent())
@@ -266,7 +297,8 @@ public final class ProjectileEngine implements AutoCloseable {
             roundingError = (endDistance - distance) - stride;
             Vec3 end = position.add(direction.multiply(endDistance - distance));
             while (current(version) && distance < endDistance) {
-                Collision contact = world.trace(owner, position, end, spec.radius(), excluded).orElse(null);
+                Collision contact = (players == null ? world.trace(owner, position, end, spec.radius(), excluded)
+                        : world.tracePlayers(owner, position, end, spec.radius(), excluded, players)).orElse(null);
                 if (!current(version)) return;
                 Vec3 from = position;
                 if (contact == null || contact.fraction() == 1) {
@@ -302,7 +334,7 @@ public final class ProjectileEngine implements AutoCloseable {
                     case HIT -> {}
                 }
                 hits.add(actor);
-                onHit.accept(owner, actor);
+                onHit.hit(owner, actor, position, () -> current(version));
                 if (!current(version)) return;
                 if (hits.size() > spec.pierce()) {
                     cancel(id);

@@ -25,6 +25,8 @@ public interface MotionWorld {
 
     Optional<Frame> frame(UUID caster, UUID target, MotionSpec.Kind kind);
 
+    default Optional<Frame> mobPlayerFrame(UUID caster, UUID target) { return Optional.empty(); }
+
     default Optional<UUID> dashWorld(UUID actor) { return Optional.empty(); }
 
     boolean move(UUID mover, UUID world, Vec3 delta);

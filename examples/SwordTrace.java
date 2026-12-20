@@ -40,7 +40,8 @@ class SwordTrace {
                 if (op != null) {
                     var skill = Objects.requireNonNull(skills.get("blades:" + op + "_swords"), op);
                     var result = engine.cast(owner, op.equals("attack") ? enemy : null, skill);
-                    if (result != CastResult.ACCEPTED) throw new AssertionError(tick + " " + result);
+                    var expected = tick == 132 ? CastResult.INVALID_TARGET : CastResult.ACCEPTED;
+                    if (result != expected) throw new AssertionError(tick + " " + result);
                 }
                 var objects = engine.objects(owner, "blades:swords");
                 if (objects.size() != (tick == 200 ? 0 : 12)) throw new AssertionError("count " + tick);

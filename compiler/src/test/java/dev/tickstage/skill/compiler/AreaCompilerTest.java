@@ -1,5 +1,8 @@
 package dev.tickstage.skill.compiler;
 
+import dev.tickstage.skill.core.geometry.AreaTarget;
+import dev.tickstage.skill.core.geometry.AreaQuery;
+import dev.tickstage.skill.core.geometry.AreaAnchor;
 import dev.tickstage.skill.core.Action;
 import dev.tickstage.skill.core.geometry.AreaShape;
 import org.junit.jupiter.api.Test;
@@ -18,14 +21,14 @@ class AreaCompilerTest {
     }
 
     @Test void compilesAllShapesAndDefaults() {
-        assertEquals(new Action.Area(new AreaShape.Sphere(3), false, 16, true, List.of(new Action.Fx("hit"))),
+        assertEquals(new Action.Area(new AreaShape.Sphere(3), AreaAnchor.TARGET, 16, true, List.of(new Action.Fx("hit")), AreaTarget.ENEMIES, AreaQuery.Selection.DEFAULT),
                 area("radius: 3"));
         assertEquals(new AreaShape.Sphere(64), area("shape: sphere, radius: 64, at: target").shape());
         assertEquals(new AreaShape.Cylinder(5, 2), area("shape: cylinder, radius: 5, height: 2").shape());
         assertEquals(new AreaShape.Sector(2.5, 4, 360), area("shape: sector, radius: 2.5, height: 4, angle: 360").shape());
         assertEquals(new AreaShape.Box(1, 2, 3), area("shape: box, width: 1, height: 2, depth: 3").shape());
         assertEquals(new AreaShape.Cone(8, 4), area("shape: cone, length: 8, radius: 4").shape());
-        assertEquals(new Action.Area(new AreaShape.Capsule(8, 4), true, 64, false, List.of(new Action.Fx("hit"))),
+        assertEquals(new Action.Area(new AreaShape.Capsule(8, 4), AreaAnchor.CASTER, 64, false, List.of(new Action.Fx("hit")), AreaTarget.ENEMIES, AreaQuery.Selection.DEFAULT),
                 area("shape: capsule, length: 8, radius: 4, at: caster, limit: 64, target: enemies, sight: false"));
     }
 

@@ -168,6 +168,23 @@ public final class StatusEngine implements AutoCloseable {
         return true;
     }
 
+    public int countCast(UUID source, long castId) {
+        var entries = byActor.get(source);
+        if (entries == null) return 0;
+        int count = 0;
+        for (var e : entries) if (e.key.source.equals(source) && e.status.castId() == castId) count++;
+        return count;
+    }
+
+    public int clearSource(UUID source, long castId) {
+        var entries = byActor.get(source);
+        if (entries == null) return 0;
+        var selected = entries.stream().filter(e -> e.key.source.equals(source)
+                && (castId == 0 || e.status.castId() == castId)).toList();
+        selected.forEach(this::end);
+        return selected.size();
+    }
+
     public int clearSkills(Set<String> ids) {
         var selected = active.values().stream().filter(e -> e.skill != null && ids.contains(e.skill)).toList();
         selected.forEach(this::end);

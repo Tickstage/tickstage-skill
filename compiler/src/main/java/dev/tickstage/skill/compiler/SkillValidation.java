@@ -4,7 +4,6 @@ import dev.tickstage.skill.core.Action;
 import dev.tickstage.skill.core.Skill;
 import dev.tickstage.skill.core.resource.ResourceDefinition;
 import dev.tickstage.skill.core.status.StatusDefinition;
-import dev.tickstage.skill.core.zone.ZoneSpec;
 
 import java.util.List;
 import java.util.Map;
@@ -82,14 +81,24 @@ public final class SkillValidation {
                 }
                 case Action.Zone zone -> {
                     var spec = zone.spec();
-                    if (spec.fx() != null && !spec.fx().id().equals(ZoneSpec.BOUNDARY) && !fx.test(spec.fx().id()))
+                    if (spec.selection().where() != null)
+                        checkReferences(source, spec.selection().where().attributes(), spec.selection().where().resources());
+                    if (spec.fx() != null && !spec.fx().id().equals(Action.Fx.BOUNDARY) && !fx.test(spec.fx().id()))
                         throw new IllegalArgumentException(source + " zone.fx 不支持的特效 " + spec.fx().id());
                     checkActions(source, spec.onEnter());
                     checkActions(source, spec.onExit());
                     checkActions(source, spec.onPulse());
                     checkActions(source, spec.onExpire());
+                    if (spec.onResolve() != null) {
+                        checkActions(source, spec.onResolve().members());
+                        if (spec.onResolve().otherwise() != null) checkActions(source, List.of(spec.onResolve().otherwise()));
+                    }
                 }
-                case Action.Area area -> checkActions(source, area.effects());
+                case Action.Area area -> {
+                    if (area.selection().where() != null)
+                        checkReferences(source, area.selection().where().attributes(), area.selection().where().resources());
+                    checkActions(source, area.effects());
+                }
                 case Action.Projectile p -> checkActions(source, p.onHit());
                 case Action.Chain chain -> checkActions(source, chain.effects());
                 case Action.Repeat repeat -> checkActions(source, repeat.effects());
@@ -107,6 +116,7 @@ public final class SkillValidation {
                 case Action.EndZone ignored -> {}
                 case Action.Motion ignored -> {}
                 case Action.Delay ignored -> {}
+                case Action.Telegraph ignored -> {}
                 case Action.Status ignored -> {}
                 case Action.RemoveStatus ignored -> {}
                 case Action.Fx effect -> {

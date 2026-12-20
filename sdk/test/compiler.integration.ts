@@ -913,7 +913,7 @@ test("every mechanism discovery example compiles with its dependencies in Java",
   const files = compilePack({
     skills: Object.entries(mechanismCatalog.actions).map(([key, { example }]): Skill => ({
       id: "demo:" + key.toLowerCase(), release: [example],
-      ...(key === "dash" ? { target: "aim" } : {}),
+      ...(key === "dash" || key === "telegraph" ? { target: "aim" } : {}),
       ...(key === "call" ? { fragments: { strike: [damage(2)] } } : {}),
     })),
     fragments: [{ id: "demo:strike", effects: [damage(2)] }],
@@ -924,7 +924,7 @@ test("every mechanism discovery example compiles with its dependencies in Java",
   for (const [name, text] of Object.entries(files)) writeFileSync(join(root, name), text);
   const check = spawnSync("java", ["-jar", jar, "--pack", root], { encoding: "utf8" });
   assert.equal(check.status, 0, check.stderr);
-  assert.match(check.stdout, /OK pack 25 /);
+  assert.ok(check.stdout.includes("OK pack " + Object.keys(mechanismCatalog.actions).length + " "));
 });
 
 test("animated object path and first-damage callback compile together in Java", async t => {
@@ -988,4 +988,58 @@ test("Java accepts serialized object counters and rejects writes to shared frame
     const run = spawnSync("java", ["-jar", jar, file], { encoding: "utf8" });
     assert.equal(run.status === 0, scope === "object", run.stdout + run.stderr);
   }
+});
+
+test("PvE scheduler, targeted counter and single zone resolution compile together", async t => {
+  const { compilePack, telegraph } = await import("../src/index.ts");
+  const root = mkdtempSync(join(tmpdir(), "pve-composition-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const shape = { at: "caster", shape: "sector", radius: 12, height: 4, angle: 90 } as const;
+  const cut = area({ ...shape, target: "mob_players", effects: [damage(5)] });
+  const files = compilePack({ skills: [
+    { id: "test:combo", target: "aim", release: [
+      timeline(at("0t", telegraph(shape)), at("4t", cut)),
+      repeat(2, "3t", [cut]),
+      projectile({ target: "mob_players", range: 8, speed: 12, onHit: [damage(3)] }),
+    ] },
+    { id: "test:counter", target: { type: "mob_player", range: 12 }, release: [damage(6)] },
+    { id: "test:ring", target: "point", release: [zone({
+      at: "point", target: "mob_players", radius: 3, duration: "4s", interval: "2t",
+      onResolve: {
+        min: 2, members: [damage("18 / zone.count")],
+        otherwise: { at: "point", target: "mob_players", radius: 12, effects: [damage(16)] },
+      },
+    })] },
+  ] });
+  mkdirSync(join(root, "skills"));
+  for (const [name, text] of Object.entries(files)) writeFileSync(join(root, name), text);
+  const check = spawnSync("java", ["-jar", jar, "--pack", root], { encoding: "utf8" });
+  assert.equal(check.status, 0, check.stderr);
+  assert.match(check.stdout, /OK pack 3 /);
+});
+
+test("Java validates impact-only shared and local fragments with ranked recipients", async t => {
+  const { compilePack } = await import("../src/index.ts");
+  const dir = mkdtempSync(join(tmpdir(), "impact-selection-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const field = { at: "point", target: "mob_players", radius: 3, where: compare(stacks("mark"), ">=", 1), limit: 3 } as const;
+  const files = compilePack({
+    statuses: [{ id: "mark", duration: "20t" }],
+    fragments: [{ id: "pool", effects: [
+      zone({ ...field, sort: "lowestHealth", duration: "20t", interval: "2t", onExpire: [damage(7)] }),
+    ] }],
+    skills: [{
+      id: "shatter", target: { type: "mob_player", range: 20 },
+      fragments: { burst: [area({ ...field, sort: "farthest", effects: [damage(3)] }), use("pool")] },
+      release: [projectile({ target: "mob_players", speed: 20, range: 20, onHit: [call("burst")] })],
+    }],
+  });
+  for (const [name, data] of Object.entries(files)) {
+    const file = join(dir, name);
+    mkdirSync(join(file, ".."), { recursive: true });
+    writeFileSync(file, data);
+  }
+  const check = spawnSync("java", ["-jar", jar, "--pack", dir], { encoding: "utf8" });
+  assert.equal(check.status, 0, check.stderr);
+  assert.match(check.stdout, /OK pack 1 /);
 });

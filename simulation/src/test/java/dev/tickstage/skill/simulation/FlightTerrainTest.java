@@ -64,7 +64,7 @@ class FlightTerrainTest {
             var owner = sim.spawn("a", 100, 0, 0, 0);
             sim.face(owner, 0, 0, 1);
             var enemy = sim.spawn("b", 100, 10, 0, 0);
-            sim.projectileWorld().addObstacle(new Aabb(new Vec3(1, -5, -10), new Vec3(1.05, 5, 10)));
+            sim.projectileWorld().addObstacle(new Aabb(new Vec3(1, .01, -10), new Vec3(1.05, 5, 10)));
             assertEquals(ACCEPTED, sim.engine().cast(owner, null, summon));
             for (int tick = 0; tick < 90; tick++) {
                 if (tick == 1 || tick == 30) assertEquals(ACCEPTED, sim.engine().cast(owner, enemy, attack));
@@ -85,7 +85,7 @@ class FlightTerrainTest {
             var enemy = sim.spawn("b", 100, 10, 0, 0);
             var engine = sim.engine();
             assertEquals(ACCEPTED, engine.cast(owner, null, summon));
-            sim.projectileWorld().addObstacle(new Aabb(new Vec3(1.5, -3, -5), new Vec3(3.5, 4, 5)));
+            sim.projectileWorld().addObstacle(new Aabb(new Vec3(1.5, .01, -5), new Vec3(3.5, 4, 5)));
             assertEquals(ACCEPTED, engine.cast(owner, enemy, attack));
             sim.advance(80);
             assertTrue(sim.hits().isEmpty());

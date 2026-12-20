@@ -48,7 +48,8 @@ final class ObjectDisplays implements Consumer<ObjectEvent>, AutoCloseable {
     private Map<String, ObjectStyle> styles;
     private final Particles effects;
     private final Attachment attachment;
-    private final boolean packConfigured;
+    private boolean packConfigured;
+    void packConfigured(boolean configured) { packConfigured = configured; }
     private long degraded;
     private final Server server;
     private final Logger log;

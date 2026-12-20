@@ -36,18 +36,14 @@ public final class PlaybackLibrary {
         };
     }
 
+    public boolean packConfigured() { return !settings.packSha1().isBlank(); }
+
     public Map<String, Playback> load(Path directory) {
         var library = EffectRegistry.load(directory, settings, check, p -> BukkitBackend.expectedDataType(p.kind()));
         if (!library.problems().isEmpty()) {
             var first = library.problems().getFirst();
             throw new IllegalArgumentException(first.file() + " " + first.issues().getFirst());
         }
-        if (library.effects().containsKey("lightning_arc"))
-            throw new IllegalArgumentException("lightning_arc 已由内置闪电使用");
-        if (library.effects().containsKey("tickstage:guard_ring"))
-            throw new IllegalArgumentException("tickstage:guard_ring 已由内置护盾使用");
-        if (library.effects().containsKey("tickstage:boundary"))
-            throw new IllegalArgumentException("tickstage:boundary 已由内置法阵边界使用");
         return library.effects();
     }
 }

@@ -1,0 +1,79 @@
+{
+  "id": "eclipse:miasma_pulse",
+  "name": "蚀雾",
+  "target": "self",
+  "release": [
+    {
+      "area": {
+        "at": "caster",
+        "target": "mob_players",
+        "shape": "sphere",
+        "radius": 48,
+        "limit": 64,
+        "sight": false,
+        "effects": [
+          {
+            "if": "target.in_zone(eclipse:moon_well) == 1",
+            "then": [
+              {
+                "status": {
+                  "id": "eclipse:channel",
+                  "stacks": 2
+                }
+              },
+              {
+                "if": "target.stacks(eclipse:channel) >= 12",
+                "then": [
+                  {
+                    "if": "target.stacks(eclipse:erosion) > 0",
+                    "then": [
+                      {
+                        "fx": "tickstage:chime"
+                      },
+                      {
+                        "fx": "tickstage:guard_ring"
+                      }
+                    ]
+                  },
+                  {
+                    "removeStatus": "eclipse:erosion"
+                  },
+                  {
+                    "removeStatus": "eclipse:exposure"
+                  }
+                ]
+              }
+            ],
+            "else": [
+              {
+                "removeStatus": "eclipse:channel"
+              },
+              {
+                "if": "target.stacks(eclipse:erosion) < 3",
+                "then": [
+                  {
+                    "status": {
+                      "id": "eclipse:exposure",
+                      "stacks": 2
+                    }
+                  },
+                  {
+                    "if": "target.stacks(eclipse:exposure) >= 140",
+                    "then": [
+                      {
+                        "status": "eclipse:erosion"
+                      },
+                      {
+                        "removeStatus": "eclipse:exposure"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

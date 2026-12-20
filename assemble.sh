@@ -15,7 +15,7 @@ mkdir "$out"
 
 cp pom.xml "$stage/"
 mkdir "$stage/examples"
-cp -R examples/warden "$stage/examples/"
+cp -R examples/warden examples/eclipse "$stage/examples/"
 for module in core compiler simulation fx-format fx-runtime paper preview; do
   mkdir "$stage/$module"
   cp -R "$module/src" "$module/pom.xml" "$stage/$module/"
@@ -23,6 +23,11 @@ done
 mkdir "$stage/sdk"
 cp -R sdk/src sdk/examples sdk/test sdk/package*.json sdk/tsconfig*.json "$stage/sdk/"
 cd "$stage"
+version=$(node -p "require('./sdk/package.json').version")
+node -e '
+  const lock=require("./sdk/package-lock.json");
+  if ([lock.version,lock.packages[""].version].some(v=>v!==process.argv[1])) throw Error("SDK lock version mismatch");
+' "$version"
 mvn -B -ntp "$@" verify
 (
   cd sdk
@@ -54,12 +59,31 @@ ts="$tools/sdk/node_modules/typescript"
 mkdir -p "$ts/lib"
 cp sdk/node_modules/typescript/{LICENSE.txt,ThirdPartyNoticeText.txt,package.json} "$ts/"
 cp sdk/node_modules/typescript/lib/{typescript.js,lib*.d.ts} "$ts/lib/"
-echo '{"type":"module","private":true}' > "$tools/sdk/package.json"
+node -e '
+  const pkg=require("./sdk/package.json");
+  delete pkg.devDependencies;
+  pkg.scripts=Object.fromEntries(Object.entries(pkg.scripts).filter(([name])=>name.startsWith("example")));
+  console.log(JSON.stringify(pkg,null,2));
+' > "$tools/sdk/package.json"
+test "$(java -jar "$tools/skill-check.jar" --version)" = "$version"
+test "$(java -jar "$tools/preview/target/skill-preview.jar" --version)" = "$version"
+unzip -p "$out/TickstageSkill.jar" plugin.yml | grep -Fx "version: '$version'"
+sdkRoot="$stage/portable/skill-sdk"
+mkdir -p "$sdkRoot/licenses"
+cp -R "$tools/sdk/"{src,dist,examples,package.json} "$sdkRoot/"
+cp "$tools/skill-check.jar" "$tools/preview/target/skill-preview.jar" "$sdkRoot/"
+cp "$ts/LICENSE.txt" "$sdkRoot/licenses/LICENSE-TypeScript.txt"
+cp "$ts/ThirdPartyNoticeText.txt" "$sdkRoot/licenses/"
+cp "$stage/compiler/src/main/java/dev/tickstage/skill/cli/"LICENSE-*.txt "$sdkRoot/licenses/"
+cp "$stage/fx-format/src/main/resources/META-INF/LICENSE-TickstageFX.txt" "$sdkRoot/licenses/"
 (cd sdk && npm pack --ignore-scripts --silent --pack-destination "$tools")
 
 archive() {
   jar --create --no-manifest --file "$out/TickstageSkill-$1.zip" -C "$stage/$1" .
 }
+
+jar --create --no-manifest --file "$out/TickstageSkill-SDK.zip" -C "$stage/portable" skill-sdk
+node "$root/.github/check_sdk.mjs" "$out/TickstageSkill-SDK.zip" "$version"
 
 bundle() {
   local name=$1 generator=$2 combo=$3
@@ -127,6 +151,11 @@ mkdir "$stage/check-tools"
 (
   cd "$stage/check-tools"
   jar -xf "$out/TickstageSkill-Tools.zip"
+  test "$(java -jar skill-check.jar --version)" = "$version"
+  node agent/agent.mjs --version | node -e '
+    const info=JSON.parse(require("node:fs").readFileSync(0,"utf8"));
+    if(!info.ok || info.version!==process.argv[1]) throw Error("Tools version mismatch");
+  ' "$version"
   node agent/check.mjs
   node agent/check-chase.mjs "$stage/check-Swords/plugins/TickstageSkill"
   node agent/agent.mjs scenario "$stage/check-Swords/plugins/TickstageSkill" agent/swords-scenario.json > swords-report.json || { head -c 2000 swords-report.json; exit 1; }
@@ -145,8 +174,12 @@ warden="$stage/Warden/plugins/TickstageSkill"
 mkdir -p "$warden/packs"
 cp -R "$root/examples/warden" "$warden/packs/"
 java -jar "$tools/skill-check.jar" --packs "$warden"
+eclipse="$stage/Eclipse/plugins/TickstageSkill"
+mkdir -p "$eclipse/packs"
+cp -R "$root/examples/eclipse" "$eclipse/packs/"
+java -jar "$tools/skill-check.jar" --packs "$eclipse"
 mkdir "$stage/combined"
-for name in Play Storm Emberblade Swords Gallery Warden; do
+for name in Play Storm Emberblade Swords Gallery Warden Eclipse; do
   archive "$name"
   (cd "$stage/combined" && jar -xf "$out/TickstageSkill-$name.zip")
 done
@@ -155,4 +188,4 @@ test ! -e "$stage/combined/plugins/TickstageSkill.jar"
 java -jar "$tools/skill-check.jar" --packs "$stage/combined/plugins/TickstageSkill"
 rm -f "$root/target/dist/TickstageSkill-Classes.zip"
 mv "$out"/*.jar "$out"/*.zip "$root/target/dist/"
-echo "已生成 TickstageSkill.jar、内容包 Play、Emberblade、Storm、Swords、Gallery、Warden 和离线工具包 Tools，目录 $root/target/dist"
+echo "已生成 TickstageSkill.jar、内容包 Play、Emberblade、Storm、Swords、Gallery、Warden、Eclipse、独立 SDK 和离线工具包 Tools，目录 $root/target/dist"

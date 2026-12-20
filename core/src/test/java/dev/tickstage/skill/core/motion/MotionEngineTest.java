@@ -59,6 +59,18 @@ class MotionEngineTest implements MotionWorld {
         for (int i = 0; i < count; i++) engine.tick();
     }
 
+    @Test void castCleanupLeavesOtherOwnersAndReplacementTracksIntact() {
+        assertTrue(engine.start(A, B, PUSH, "first", 11));
+        assertTrue(engine.startDash(A, EAST, DASH_FOUR, "first", 11));
+        assertEquals(2, engine.countCast(A, 11));
+        assertTrue(engine.start(C, B, PUSH, "other", 12));
+        assertEquals(1, engine.clearSource(A, 11));
+        assertEquals(0, engine.clearSource(A, 0));
+        assertEquals(1, engine.countCast(C, 12));
+        assertEquals(1, engine.clearSource(C, 0));
+        assertEquals(0, engine.size());
+    }
+
     @Test void aimedDashKeepsItsLaunchHeadingAndUsesTheFullHorizontalDistance() {
         onFrame = () -> fail("Untargeted dash must not request a target frame");
         clearance = 99;

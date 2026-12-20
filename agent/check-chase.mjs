@@ -36,12 +36,13 @@ try {
   assert.equal(readFileSync(second,'utf8'),original);
   const blocked=JSON.parse(original);
   const shot=blocked.steps.find(s=>s.cast?.target==='dummy');
-  blocked.steps.splice(blocked.steps.indexOf(shot)+1,0,{tick:shot.tick,obstacle:{min:[6,-5,-10],max:[7,5,10]}});
+  blocked.steps.splice(blocked.steps.indexOf(shot)+1,0,{tick:shot.tick,obstacle:{min:[6,0.01,-10],max:[7,5,10]}});
   writeFileSync(second,JSON.stringify(blocked));
   const failed=run(false,'scenario',pack,second);
   assert.equal(failed.summary.blocked,12);
   assert.equal(failed.summary.contacts,0);
-  assert.equal(failed.summary.trajectories[0].firstBlock.position.length,3);
+  assert.equal(failed.summary.trajectories.length,12);
+  assert.ok(failed.summary.trajectories.every(t=>t.firstBlock?.position.length===3 && t.distance>0));
   assert.ok(failed.diagnostics.some(d=>d.field==='blades:swords.contacts' && d.hint.includes('BLOCKED')));
   const missing=join(work,'invalid.json');
   const invalid=run(false,'chase',pack,'missing:group',missing);

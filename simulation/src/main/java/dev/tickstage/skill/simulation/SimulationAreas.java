@@ -1,10 +1,7 @@
 package dev.tickstage.skill.simulation;
 
 import dev.tickstage.skill.core.geometry.AreaQuery;
-import dev.tickstage.skill.core.geometry.GroundPoint;
-import dev.tickstage.skill.core.geometry.AreaShape;
 import dev.tickstage.skill.core.geometry.AreaTarget;
-import dev.tickstage.skill.core.projectile.Aim;
 import dev.tickstage.skill.core.projectile.Vec3;
 
 import java.util.List;
@@ -18,53 +15,38 @@ public final class SimulationAreas implements AreaQuery {
     }
 
     @Override
-    public List<UUID> enemies(UUID caster, UUID center, UUID aim, AreaShape shape, int limit, boolean sight) {
-        return select(caster, center, aim, shape, limit, sight, false, false);
-    }
-
-    @Override
     public boolean allied(UUID caster, UUID target) {
         return simulation.active(caster) && simulation.active(target) && !simulation.enemies(caster, target);
     }
 
     @Override
-    public List<UUID> allies(UUID caster, UUID center, UUID aim, AreaShape shape, int limit,
-                             boolean sight, boolean includeSelf) {
-        return select(caster, center, aim, shape, limit, sight, true, includeSelf);
-    }
-
-    private List<UUID> select(UUID caster, UUID center, UUID aim, AreaShape shape, int limit,
-                              boolean sight, boolean allies, boolean includeSelf) {
-        if (!simulation.active(caster) || !simulation.active(center) || !simulation.active(aim)) return List.of();
-        Vec3 direction = simulation.point(aim).subtract(simulation.point(caster));
-        return select(caster, simulation.point(center), direction, shape, limit, sight, allies, includeSelf);
-    }
-
-    @Override
-    public List<UUID> aimed(UUID caster, Aim aim, AreaShape shape, int limit, boolean sight, AreaTarget target) {
-        if (!simulation.active(caster)) return List.of();
-        return select(caster, aim.origin(), aim.direction(), shape, limit, sight,
-                !target.hostile(), target == AreaTarget.PARTY);
-    }
-
-    @Override
-    public List<UUID> atPoint(UUID caster, GroundPoint point, AreaShape shape, int limit, boolean sight, AreaTarget target) {
-        if (!simulation.pointActive(caster, point)) return List.of();
-        return select(caster, point.position(), new Vec3(0, 0, 1), shape, limit, sight,
-                !target.hostile(), target == AreaTarget.PARTY, point.above());
-    }
-
-    private List<UUID> select(UUID caster, Vec3 origin, Vec3 direction, AreaShape shape, int limit,
-                              boolean sight, boolean allies, boolean includeSelf) {
-        return select(caster, origin, direction, shape, limit, sight, allies, includeSelf, origin);
-    }
-
-    private List<UUID> select(UUID caster, Vec3 origin, Vec3 direction, AreaShape shape, int limit,
-                              boolean sight, boolean allies, boolean includeSelf, Vec3 sightOrigin) {
-        var nearest = new Nearest(origin, direction, shape, limit, sight && simulation.projectileWorld().hasObstacles()
-                ? (from, to) -> simulation.projectileWorld().clearLine(sightOrigin, to) : null);
-        var bounds = shape.bounds(origin, direction);
-        simulation.visitActors(caster, bounds.min(), bounds.max(), 0, allies, includeSelf, nearest::offer);
+    public List<UUID> select(Search s) {
+        var caster = s.caster();
+        if (!simulation.active(caster) || s.point() != null && !simulation.pointActive(caster, s.point())) return List.of();
+        boolean players = s.target() == AreaTarget.MOB_PLAYERS;
+        var role = simulation.role(caster);
+        if (players && role != SkillSimulation.Role.UNSPECIFIED && role != SkillSimulation.Role.MONSTER) return List.of();
+        Vec3 origin, direction;
+        if (s.point() != null) {
+            origin = s.point().position();
+            direction = new Vec3(0, 0, 1);
+        } else if (s.aim() != null) {
+            origin = s.aim().origin();
+            direction = s.aim().direction();
+        } else {
+            if (!simulation.active(s.center()) || !simulation.active(s.primary())) return List.of();
+            origin = simulation.point(s.center());
+            direction = simulation.point(s.primary()).subtract(simulation.point(caster));
+        }
+        var sightOrigin = s.point() == null ? origin : s.point().above();
+        var nearest = new Nearest(origin, direction, s.shape(), s.limit(), s.sight() && simulation.projectileWorld().hasObstacles()
+                ? (from, to) -> simulation.projectileWorld().clearLine(sightOrigin, to) : null, s.sort());
+        var bounds = s.shape().bounds(origin, direction);
+        simulation.visitActors(caster, bounds.min(), bounds.max(), 0, !s.target().hostile(), s.target() == AreaTarget.PARTY, (id, pos) -> {
+            if (players && simulation.role(id) != SkillSimulation.Role.UNSPECIFIED && simulation.role(id) != SkillSimulation.Role.PLAYER) return;
+            if (!s.shape().contains(origin, direction, pos) || !s.filter().test(id)) return;
+            nearest.offer(id, pos, s.sort() == Sort.LOWEST_HEALTH ? simulation.health(id) / simulation.attribute(id, "max_health") : 0);
+        });
         return nearest.result();
     }
 }

@@ -2,6 +2,8 @@ package dev.tickstage.skill.core.zone;
 
 import dev.tickstage.skill.core.Action;
 import dev.tickstage.skill.core.CombatWorld;
+import dev.tickstage.skill.core.Condition;
+import dev.tickstage.skill.core.geometry.AreaQuery;
 import dev.tickstage.skill.core.Skill;
 import dev.tickstage.skill.core.geometry.AreaTarget;
 import dev.tickstage.skill.core.geometry.AreaAnchor;
@@ -22,6 +24,12 @@ import java.util.UUID;
 public final class ZoneEngine implements AutoCloseable {
     @FunctionalInterface
     public interface Listener {
+        default boolean authorized() { return true; }
+        default boolean matches(UUID caster, UUID target, Condition where) { return where == null; }
+        default void member(long id, UUID caster, UUID target, UUID center, String skillId, List<Action> actions, int count) {
+            effects(id, caster, target, center, skillId, actions);
+        }
+        default boolean permits(UUID target) { return true; }
         void effects(long id, UUID caster, UUID target, UUID center, String skillId, List<Action> effects);
     }
 
@@ -36,7 +44,7 @@ public final class ZoneEngine implements AutoCloseable {
             .comparingLong((Zone z) -> z.due).thenComparingLong(z -> z.id));
     private final Set<UUID> forgotten = new HashSet<>();
     private long now, lastId;
-    private boolean dispatching, closed;
+    private boolean dispatching, closed, filtering;
 
     public ZoneEngine(CombatWorld world, Listener listener) {
         this.world = Objects.requireNonNull(world);
@@ -53,9 +61,26 @@ public final class ZoneEngine implements AutoCloseable {
         return zone != null && (zone.point == null || zone.anchored());
     }
 
+    public boolean contains(UUID owner, UUID target, String skill) {
+        var indexed = byActor.get(owner);
+        if (indexed == null) return false;
+        for (var zone : List.copyOf(indexed)) {
+            if (!zone.caster.equals(owner) || !zone.skillId.equals(skill) || !zone.anchored()) continue;
+            if (zone.spec.target() == AreaTarget.MOB_PLAYERS && !filtering) {
+                var space = world.projectileWorld();
+                if (space != null && zone.point != null) {
+                    var position = space.position(target);
+                    if (position.isEmpty() || !zone.spec.shape().contains(zone.point.position(), null, position.get())) continue;
+                }
+                if (zone.effects.permits(target) && zone.candidates().contains(target) && current(zone.id)) return true;
+            } else if (zone.members.contains(target) && zone.effects.permits(target) && current(zone.id)) return true;
+        }
+        return false;
+    }
+
     public boolean friendly(UUID caster, String key) {
         var zone = named.get(new Key(caster, key));
-        return zone != null && zone.spec.target() != AreaTarget.ENEMIES;
+        return zone != null && !zone.spec.target().hostile();
     }
 
     public boolean end(UUID caster, String key, boolean expire) {
@@ -280,7 +305,7 @@ public final class ZoneEngine implements AutoCloseable {
             var fx = spec.fx();
             if (fx == null) return;
             try {
-                if (fx.id().equals(ZoneSpec.BOUNDARY)) {
+                if (fx.id().equals(Action.Fx.BOUNDARY)) {
                     world.zoneBoundary(caster, center, point, spec.shape());
                     return;
                 }
@@ -311,30 +336,64 @@ public final class ZoneEngine implements AutoCloseable {
 
         boolean anchored() {
             if (!current(id)) return false;
-            if (!world.active(caster) || !current(id) || (!center.equals(caster) && !world.active(center))
+            if (!effects.authorized() || !world.active(caster) || !current(id) || (!center.equals(caster) && !world.active(center))
                     || (point != null && !world.pointActive(caster, point)))
                 cancel(id);
             return current(id);
         }
 
+        List<UUID> candidates() {
+            return candidates(spec.shape(), spec.limit(), spec.sight(), spec.selection());
+        }
+
+        List<UUID> candidates(dev.tickstage.skill.core.geometry.AreaShape shape, int limit, boolean sight, AreaQuery.Selection selection) {
+            if (!current(id)) return List.of();
+            boolean previous = filtering;
+            filtering = true;
+            try {
+                return world.areas().select(new AreaQuery.Search(caster, center, center, null, point, shape, limit,
+                        sight, spec.target(), selection.sort(), target -> effects.permits(target) && current(id)
+                        && effects.matches(caster, target, selection.where())));
+            } finally {
+                filtering = previous;
+            }
+        }
+
         void sample(boolean expireOnly) {
             if (!anchored()) return;
-            var query = world.areas();
-            if (!current(id)) return;
-            var candidates = point == null
-                    ? spec.target().select(query, caster, center, center, spec.shape(), spec.limit(), spec.sight())
-                    : query.atPoint(caster, point, spec.shape(), spec.limit(), spec.sight(), spec.target());
+            var candidates = candidates();
             if (!current(id)) return;
             var next = new LinkedHashSet<UUID>();
             for (UUID target : candidates) {
-                if (!forgotten.contains(target) && (!caster.equals(target) || spec.target() == AreaTarget.PARTY)) next.add(target);
+                if (effects.permits(target) && !forgotten.contains(target) && (!caster.equals(target) || spec.target() == AreaTarget.PARTY)) next.add(target);
                 if (next.size() == spec.limit()) break;
             }
             if (!expireOnly) updateMembers(next);
             if (!expireOnly && now > started && now < expires && spec.fx() != null
-                    && spec.fx().id().equals(ZoneSpec.BOUNDARY) && current(id)) startVisual();
-            if ((expireOnly || now == expires) && current(id))
+                    && spec.fx().id().equals(Action.Fx.BOUNDARY) && current(id)) startVisual();
+            if ((expireOnly || now == expires) && current(id)) {
+                if (spec.onResolve() != null && anchored()) resolve(next);
                 for (UUID target : next) if (!emit(target, spec.onExpire())) return;
+            }
+        }
+
+        void resolve(Set<UUID> next) {
+            var resolution = spec.onResolve();
+            next.removeIf(target -> forgotten.contains(target) || !effects.permits(target) || !world.active(target)
+                    || !spec.target().permits(world.areas(), caster, target));
+            if (!anchored()) return;
+            if (next.size() >= resolution.min()) {
+                for (UUID target : next) {
+                    if (!anchored()) return;
+                    if (!forgotten.contains(target) && effects.permits(target) && world.active(target) && current(id))
+                        effects.member(id, caster, target, center, skillId, resolution.members(), next.size());
+                }
+                return;
+            }
+            var fallback = resolution.otherwise();
+            if (fallback == null) return;
+            var candidates = candidates(fallback.shape(), fallback.limit(), fallback.sight(), fallback.selection());
+            for (UUID target : candidates) if (!emit(target, fallback.effects())) return;
         }
 
         boolean anchor(UUID actor) { return caster.equals(actor) || center.equals(actor); }
@@ -361,7 +420,7 @@ public final class ZoneEngine implements AutoCloseable {
 
         boolean emit(UUID target, List<Action> actions) {
             if (actions.isEmpty() || forgotten.contains(target)) return current(id);
-            if (!world.active(target) || forgotten.contains(target)
+            if (!effects.permits(target) || !world.active(target) || forgotten.contains(target)
                     || (spec.target() != AreaTarget.ENEMIES && !spec.target().permits(world.areas(), caster, target))) {
                 removeMember(target);
                 return current(id);

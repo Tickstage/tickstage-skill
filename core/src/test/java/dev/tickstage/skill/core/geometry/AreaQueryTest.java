@@ -13,6 +13,16 @@ class AreaQueryTest {
     private static final Vec3 ZERO = new Vec3(0, 0, 0);
     private static final AreaShape SHAPE = new AreaShape.Sphere(8);
 
+    @Test void lowestHealthChoosesVisibleCandidatesAcrossMultipleBatches() {
+        var ranked = new AreaQuery.Nearest(ZERO, null, SHAPE, 2, (from, to) -> to.y() >= 0,
+                AreaQuery.Sort.LOWEST_HEALTH);
+        for (int i = 1; i <= 512; i++) ranked.offer(new UUID(0, i), new Vec3(1, 0, 0), .8);
+        ranked.offer(new UUID(0, 513), new Vec3(2, -1, 0), .05);
+        ranked.offer(new UUID(0, 514), new Vec3(7, 0, 0), .25);
+        ranked.offer(new UUID(0, 515), new Vec3(4, 0, 0), .25);
+        assertEquals(List.of(new UUID(0, 515), new UUID(0, 514)), ranked.result());
+    }
+
     @Test
     void nearestDeduplicatesBreaksTiesAndSkipsUnnecessaryVisibilityChecks() {
         var rays = new ArrayList<Vec3>();

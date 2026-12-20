@@ -58,6 +58,29 @@ class RecipientPermitTest implements CombatWorld, AreaQuery {
         }
     }
 
+    @Test void periodicMobHitsRetainTargetModeAndRecheckRevocationAfterCastEnds() throws Exception {
+        var dot = new dev.tickstage.skill.core.status.StatusDefinition("burn", 12, 1,
+                dev.tickstage.skill.core.status.StatusDefinition.Refresh.RESET, List.of(), 2,
+                new Action.Damage(Formula.compile("3"), "magic"), null);
+        String yaml = Files.readString(Path.of("../examples/warden/skills/quake_slam.yml"))
+                .replace("damage: {type: magic, amount: 6}", "status: burn");
+        var skill = new SkillCompiler(Map.of("burn", dot)).compile("quake", yaml);
+        try (var engine = new SkillEngine(this)) {
+            var permit = new HashSet<>(Set.of(allowed));
+            assertEquals(CastResult.ACCEPTED, engine.castAtChecked(owner, center, skill, 1, () -> true, permit::contains));
+            var handle = engine.lastCast(owner);
+            assertEquals(24, handle.windupTicks());
+            for (int i = 0; i < 26; i++) engine.tick();
+            assertEquals(1, engine.status(handle).residuals());
+            assertEquals(List.of(allowed), submitted);
+            permit.clear();
+            engine.tick();
+            engine.tick();
+            assertEquals(List.of(allowed), submitted);
+            assertEquals(0, engine.status(handle).residuals());
+        }
+    }
+
     public boolean active(UUID actor) { return true; }
     public boolean canTarget(UUID caster, UUID from, UUID target, double range) { return false; }
     public Optional<UUID> nearestEnemy(UUID caster, UUID from, double radius, Set<UUID> excluded) { return Optional.empty(); }
@@ -67,13 +90,9 @@ class RecipientPermitTest implements CombatWorld, AreaQuery {
     public boolean pointActive(UUID caster, GroundPoint point) { return center.equals(point); }
     public Optional<Aim> aim(UUID caster) { return Optional.of(new Aim(center.position(), new Vec3(1, 0, 0))); }
     public AreaQuery areas() { return this; }
-    public List<UUID> enemies(UUID caster, UUID origin, UUID aim, AreaShape shape, int limit, boolean sight) { return fail(); }
-    public List<UUID> aimed(UUID caster, Aim aim, AreaShape shape, int limit, boolean sight, AreaTarget target) {
-        assertEquals(AreaTarget.MOB_PLAYERS, target);
+    public List<UUID> select(Search search) {
+        assertEquals(AreaTarget.MOB_PLAYERS, search.target());
         return List.of(denied, failed, revoked, offline, allowed);
-    }
-    public List<UUID> atPoint(UUID caster, GroundPoint point, AreaShape shape, int limit, boolean sight, AreaTarget target) {
-        return aimed(caster, null, shape, limit, sight, target);
     }
     public DamagePipeline damagePipeline(Attributes attributes) {
         return new DamagePipeline(request -> {

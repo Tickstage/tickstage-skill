@@ -1,5 +1,6 @@
 package dev.tickstage.skill.offline;
 
+import dev.tickstage.skill.core.Action;
 import dev.tickstage.skill.compiler.ActionCatalog;
 import dev.tickstage.skill.compiler.ApiOnly;
 import dev.tickstage.skill.core.passive.Passive;
@@ -141,7 +142,7 @@ public record OfflinePack(Map<String, Skill> skills, Map<String, ResourceDefinit
                 out.println("离线校验播放文件和特效引用，粒子与声音注册表由 Paper 在加载时校验。");
             }
             Predicate<String> supported = id -> (effects == null ? pack == null : effects.contains(id))
-                    || id.equals("lightning_arc") || id.equals("tickstage:guard_ring") || dev.tickstage.skill.compiler.BuiltinFx.shape(id);
+                    || Action.Fx.instant(id);
             if (pack != null) {
                 checks = new SkillValidation(definitions == null ? Map.of() : definitions, key -> true,
                         type -> type.equals("magic") || type.equals("physical"), supported);

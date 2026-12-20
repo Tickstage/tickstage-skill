@@ -91,11 +91,37 @@ final class PassiveListener implements Listener {
         }
     }
 
+    private static String permission(Passive rule) { return "tickstage.skill.passive." + rule.id(); }
+
+    static boolean permitted(Player player, Passive rule) {
+        String exact = permission(rule);
+        return player.hasPermission(USE) && (player.isPermissionSet(exact)
+                ? player.hasPermission(exact) : player.hasPermission("tickstage.skill.passives"));
+    }
+
+    List<String> diagnose(Player player) {
+        var lines = new ArrayList<String>();
+        lines.add(player.getName() + " · " + USE + "=" + player.hasPermission(USE)
+                + " · tickstage.skill.passives=" + player.hasPermission("tickstage.skill.passives"));
+        if (byTrigger.isEmpty()) lines.add("未加载被动规则");
+        for (var rules : byTrigger.values()) for (var rule : rules) {
+            var skill = skills.get(rule.skillId());
+            int level = levels.applyAsInt(player.getUniqueId(), skill);
+            String result = !player.hasPermission(USE) ? "缺少使用权限"
+                    : !permitted(player, rule) ? "被动未授权"
+                    : level < 0 ? "等级服务不可用" : level == 0 ? "未授予技能" : "已授权 Lv." + level;
+            lines.add(rule.trigger() + " → " + rule.skillId() + " · " + permission(rule)
+                    + (player.isPermissionSet(permission(rule)) ? "=" + player.hasPermission(permission(rule)) : "（继承）")
+                    + " · " + result);
+        }
+        return lines;
+    }
+
     private void offer(Player player, Enemy enemy, PassiveTrigger trigger) {
         var rules = byTrigger.get(trigger);
         if (rules == null || !player.hasPermission(USE)) return;
         for (var rule : rules) {
-            if (!player.hasPermission("tickstage.skill.passive." + rule.id())) continue;
+            if (!permitted(player, rule)) continue;
             if (closed) return;
             if (levels.applyAsInt(player.getUniqueId(), skills.get(rule.skillId())) > 0 && !closed)
                 queue.offer(player.getUniqueId(), enemy.getUniqueId(), rule);
@@ -110,8 +136,7 @@ final class PassiveListener implements Listener {
     private void cast(UUID actor, UUID other, Passive passive) {
         Player player = server.getPlayer(actor);
         if (player == null || !player.isOnline() || !player.isValid() || player.isDead()
-                || player.getGameMode() == GameMode.SPECTATOR || !player.hasPermission(USE)
-                || !player.hasPermission("tickstage.skill.passive." + passive.id())) return;
+                || player.getGameMode() == GameMode.SPECTATOR || !permitted(player, passive)) return;
         if (!(server.getEntity(other) instanceof Enemy enemy) || !enemy.isValid() || enemy.isDead()
                 || player.getWorld() != enemy.getWorld()) return;
         Skill skill = skills.get(passive.skillId());
@@ -119,8 +144,7 @@ final class PassiveListener implements Listener {
         int level = levels.applyAsInt(actor, skill);
         if (closed || level <= 0) return;
         var result = metrics.cast(actor, skill.selfTarget() ? null : other, skill, level,
-                () -> !closed && player.isOnline() && player.hasPermission(USE)
-                        && player.hasPermission("tickstage.skill.passive." + passive.id())
+                () -> !closed && player.isOnline() && permitted(player, passive)
                         && levels.applyAsInt(actor, skill) >= level);
         if (result == CastResult.ACCEPTED && !closed) accepted.accept(actor, skill);
     }

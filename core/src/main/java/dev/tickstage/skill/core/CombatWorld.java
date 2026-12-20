@@ -33,6 +33,10 @@ public interface CombatWorld {
 
     boolean canTarget(UUID caster, UUID from, UUID target, double range);
 
+    default boolean canTargetPlayer(UUID caster, UUID target, double range) {
+        return canTarget(caster, caster, target, range);
+    }
+
     default boolean canAssist(UUID caster, UUID target, double range) { return false; }
 
     Optional<UUID> nearestEnemy(UUID caster, UUID from, double radius, Set<UUID> excluded);
@@ -46,6 +50,10 @@ public interface CombatWorld {
     }
 
     default ProjectileWorld projectileWorld() { return null; }
+
+    default Optional<GroundPoint> impactPoint(UUID caster, dev.tickstage.skill.core.projectile.Vec3 position) {
+        return Optional.empty();
+    }
 
     default Optional<GroundPoint> pickGround(UUID caster, double range) { return Optional.empty(); }
 

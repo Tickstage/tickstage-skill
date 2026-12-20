@@ -10,6 +10,10 @@ public final class Check {
     private Check() {}
 
     public static void main(String[] args) {
+        if (args.length == 1 && args[0].equals("--version")) {
+            System.out.println(Check.class.getPackage().getImplementationVersion());
+            return;
+        }
         System.exit(run(args, System.out, System.err));
     }
 

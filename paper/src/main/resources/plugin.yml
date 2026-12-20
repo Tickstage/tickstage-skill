@@ -11,6 +11,15 @@ permissions:
   tickstage.skill.use:
     description: 查看、施放和打断自己的技能
     default: op
+  tickstage.skill.player:
+    description: 使用玩家技能和全部已授权等级的被动技能
+    default: false
+    children:
+      tickstage.skill.use: true
+      tickstage.skill.passives: true
+  tickstage.skill.passives:
+    description: 允许全部被动，单条 tickstage.skill.passive.<规则ID> 显式授权或拒绝优先
+    default: op
   tickstage.skill.admin:
     description: 查看伤害、属性与扩展动作、重载技能、指定施法者和显式指定玩家目标
     default: op

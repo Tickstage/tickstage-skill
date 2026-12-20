@@ -132,9 +132,8 @@ class NativeAttributesTest {
     @Test void missingOrIncompatibleApiOnlyBlocksSkillsThatNeedIt() {
         var bridge = new CombatBridge(new SimpleServicesManager(), Logger.getAnonymousLogger(),
                 new AttributeSources.Combat(AttributeSources.Mode.VANILLA, null, SOURCES, false), server);
-        var hit = new Skill("hit", "Hit", 5, 0, true, 0,
-                List.of(new Action.Damage(Formula.compile("caster.attack"), "magic")));
-        var free = new Skill("free", "Free", 5, 0, true, 0, List.of(new Action.Fx("free")));
+        var hit = SkillFixture.enemy("hit", "Hit", 5, List.of(new Action.Damage(Formula.compile("caster.attack"), "magic")));
+        var free = SkillFixture.enemy("free", "Free", 5, List.of(new Action.Fx("free")));
         assertFalse(bridge.available(hit, actor, null));
         assertTrue(bridge.describe(List.of(hit, free)).stream().anyMatch(line -> line.contains("API 不兼容")));
         plugin = null;

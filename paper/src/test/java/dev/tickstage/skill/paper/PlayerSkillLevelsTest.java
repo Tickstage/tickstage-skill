@@ -25,8 +25,8 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class PlayerSkillLevelsTest {
     private final UUID player = UUID.randomUUID();
-    private final Skill skill = new Skill("bolt", "Bolt", 8, 0, true, 0, List.of(new Action.Fx("arc")),
-            Map.of(), false, null, 0, 5);
+    private final Skill skill = new Skill("bolt", "Bolt", 8, new Skill.Preparation(0, true, null, null), 0,
+                List.of(new Action.Fx("arc")), Map.of(), Skill.Target.ENEMY, 0, 5);
     private final Logger logger = Logger.getAnonymousLogger();
     private final List<LogRecord> warnings = new ArrayList<>();
     private final List<RegisteredServiceProvider<SkillLevelProvider>> registrations = new ArrayList<>();

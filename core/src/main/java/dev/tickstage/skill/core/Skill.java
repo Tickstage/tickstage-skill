@@ -11,10 +11,10 @@ import java.util.regex.Pattern;
 
 public record Skill(String id, String name, double range, Preparation preparation, int cooldownTicks,
                     List<Action> release, Map<String, Double> cost, Target target, int recoveryTicks, int maxLevel) {
-    public enum Target { SELF, ENEMY, ALLY, AIM, POINT }
+    public enum Target { SELF, ENEMY, MOB_PLAYER, ALLY, AIM, POINT }
 
     public boolean targetsPlayersFromMob() {
-        return release.getFirst() instanceof Action.Area area && area.target() == AreaTarget.MOB_PLAYERS;
+        return target == Target.MOB_PLAYER || plan().mobPlayers;
     }
 
     public boolean pointTarget() { return target == Target.POINT; }
@@ -23,12 +23,6 @@ public record Skill(String id, String name, double range, Preparation preparatio
     public boolean aimTarget() { return target == Target.AIM; }
     public boolean selfTarget() { return target == Target.SELF; }
     public boolean allyTarget() { return target == Target.ALLY; }
-
-    public Skill(String id, String name, double range, Preparation preparation, int cooldownTicks,
-                 List<Action> release, Map<String, Double> cost, boolean selfTarget, int recoveryTicks, int maxLevel) {
-        this(id, name, range, preparation, cooldownTicks, release, cost, selfTarget ? Target.SELF : Target.ENEMY,
-                recoveryTicks, maxLevel);
-    }
 
     public record Preparation(int windupTicks, boolean interruptible, Charge charge, Action.Fx fx) {
         public Preparation {
@@ -41,34 +35,6 @@ public record Skill(String id, String name, double range, Preparation preparatio
     public int windupTicks() { return preparation.windupTicks(); }
     public boolean interruptible() { return preparation.interruptible(); }
     public Charge charge() { return preparation.charge(); }
-
-    public Skill(String id, String name, double range, int windupTicks, boolean interruptible,
-                 int cooldownTicks, List<Action> release, Map<String, Double> cost, boolean selfTarget,
-                 Charge charge, int recoveryTicks, int maxLevel) {
-        this(id, name, range, new Preparation(windupTicks, interruptible, charge, null), cooldownTicks,
-                release, cost, selfTarget, recoveryTicks, maxLevel);
-    }
-
-    public Skill(String id, String name, double range, int windupTicks, boolean interruptible,
-                 int cooldownTicks, List<Action> release, Map<String, Double> cost, boolean selfTarget,
-                 Charge charge, int recoveryTicks) {
-        this(id, name, range, windupTicks, interruptible, cooldownTicks, release, cost, selfTarget, charge, recoveryTicks, 1);
-    }
-
-    public Skill(String id, String name, double range, int windupTicks, boolean interruptible,
-                 int cooldownTicks, List<Action> release, Map<String, Double> cost, boolean selfTarget) {
-        this(id, name, range, windupTicks, interruptible, cooldownTicks, release, cost, selfTarget, null, 0);
-    }
-
-    public Skill(String id, String name, double range, int windupTicks, boolean interruptible,
-                 int cooldownTicks, List<Action> release, Map<String, Double> cost) {
-        this(id, name, range, windupTicks, interruptible, cooldownTicks, release, cost, false);
-    }
-
-    public Skill(String id, String name, double range, int windupTicks, boolean interruptible,
-                 int cooldownTicks, List<Action> release) {
-        this(id, name, range, windupTicks, interruptible, cooldownTicks, release, Map.of());
-    }
 
     private static final Pattern ID = Pattern.compile("[a-z][a-z0-9_.-]*(?::[a-z][a-z0-9_.-]*)?");
 
@@ -89,19 +55,13 @@ public record Skill(String id, String name, double range, Preparation preparatio
         release = new ReleasePlan(release, cost.keySet());
         java.util.Objects.requireNonNull(target);
         checkPoint(target, preparation.fx(), release);
-        for (var action : release) {
-            if (action instanceof Action.Area area && area.target() == AreaTarget.MOB_PLAYERS
-                    && (release.size() != 1 || preparation.windupTicks() == 0 || preparation.charge() != null
-                    || !(target == Target.POINT && area.shape() instanceof AreaShape.Cylinder
-                    || target == Target.AIM && area.shape() instanceof AreaShape.Sector)))
-                throw new IllegalArgumentException("mob_players requires a windup and one point cylinder or aimed sector");
-        }
+        checkSelection(target, release);
         if (target == Target.AIM) {
             if (preparation.fx() != null && preparation.fx().at() == Action.Fx.Anchor.TARGET)
                 throw new IllegalArgumentException("Aimed preparation FX requires caster or origin");
             if (!checkAim(release)) throw new IllegalArgumentException("An aimed skill must launch a projectile, select an area or dash");
         }
-        if (target == Target.ENEMY) checkOffsets(release);
+        if (target == Target.ENEMY || target == Target.MOB_PLAYER) checkOffsets(release);
         if (target == Target.SELF) checkSelf(release);
         if (target == Target.ALLY) checkAlly(release);
     }
@@ -131,6 +91,35 @@ public record Skill(String id, String name, double range, Preparation preparatio
         return dependencies;
     }
 
+    private static void checkSelection(Target target, List<Action> actions) {
+        for (var action : actions) {
+            if (action instanceof Action.Repeat repeat) checkSelection(target, repeat.effects());
+            if (action instanceof Action.Telegraph t && target != (t.anchor() == AreaAnchor.POINT ? Target.POINT : Target.AIM))
+                throw new IllegalArgumentException("Telegraph anchor must match aim or point");
+            if (action instanceof Action.Area area && area.target() == AreaTarget.MOB_PLAYERS
+                    && !(target == Target.POINT && area.anchor() == AreaAnchor.POINT
+                    || (target == Target.SELF || target == Target.AIM) && area.atCaster()))
+                throw new IllegalArgumentException("mob_players area requires self/aim at caster or point at point");
+            if (action instanceof Action.Zone zone && zone.spec().target() == AreaTarget.MOB_PLAYERS
+                    && !(target == Target.POINT && zone.spec().anchor() == AreaAnchor.POINT
+                    || target == Target.SELF && zone.spec().atCaster()))
+                throw new IllegalArgumentException("mob_players zone requires self or point");
+            if (action instanceof Action.Projectile p) {
+                if (p.mobPlayers() && target != Target.AIM && target != Target.MOB_PLAYER)
+                    throw new IllegalArgumentException("mob_players projectile requires aim or mob_player");
+                for (var child : p.onHit()) {
+                    AreaTarget recipients = child instanceof Action.Area area ? area.target()
+                            : child instanceof Action.Zone zone ? zone.spec().target() : null;
+                    if (recipients != null && (recipients == AreaTarget.MOB_PLAYERS) != (p.mobPlayers() || target == Target.MOB_PLAYER))
+                        throw new IllegalArgumentException("Projectile and impact must use the same mob_players mode");
+                }
+            }
+            if (target == Target.MOB_PLAYER && (action instanceof Action.Chain || action instanceof Action.Spawn
+                    || action instanceof Action.Command || action instanceof Action.Area || action instanceof Action.Zone))
+                throw new IllegalArgumentException("mob_player requires directed effects");
+        }
+    }
+
     private static void checkPoint(Target target, Action.Fx preparation, List<Action> actions) {
         boolean point = target == Target.POINT;
         if (preparation != null) {
@@ -141,7 +130,13 @@ public record Skill(String id, String name, double range, Preparation preparatio
         }
         boolean used = false;
         for (var action : actions) {
-            boolean anchored = action instanceof Action.Area area && area.anchor() == AreaAnchor.POINT
+            if (action instanceof Action.Repeat repeat && point) {
+                checkPoint(target, null, repeat.effects());
+                used = true;
+                continue;
+            }
+            boolean anchored = action instanceof Action.Telegraph warning && warning.anchor() == AreaAnchor.POINT
+                    || action instanceof Action.Area area && area.anchor() == AreaAnchor.POINT
                     || action instanceof Action.Zone zone && zone.spec().anchor() == AreaAnchor.POINT
                     || action instanceof Action.Fx fx && fx.at() == Action.Fx.Anchor.POINT;
             if (anchored && !point) throw new IllegalArgumentException("at: point requires target: point");
@@ -171,6 +166,7 @@ public record Skill(String id, String name, double range, Preparation preparatio
                     fired = true;
                 }
                 case Action.Delay ignored -> {}
+                case Action.Telegraph ignored -> fired = true;
                 case Action.Motion move -> {
                     if (move.spec().kind() != MotionSpec.Kind.DASH)
                         throw new IllegalArgumentException("Pull and knockback require an actual target");
@@ -239,6 +235,10 @@ public record Skill(String id, String name, double range, Preparation preparatio
 
         int steps = 0;
         for (Action action : release) {
+            if (action instanceof Action.Area area && area.target() == AreaTarget.MOB_PLAYERS
+                    || action instanceof Action.Zone zone && zone.spec().target() == AreaTarget.MOB_PLAYERS
+                    || action instanceof Action.Projectile projectile && projectile.mobPlayers())
+                dependencies.mobPlayers = true;
             steps += switch (action) {
                 case Action.Spawn spawn -> {
                     if (spawn.spec().motion() != null && spawn.spec().motion().damage() > 0)
@@ -284,10 +284,25 @@ public record Skill(String id, String name, double range, Preparation preparatio
                 }
                 case Action.Zone zone -> {
                     var z = zone.spec();
+                    dependencies.selection(z.target(), z.selection().where());
                     int edges = steps(z.onEnter(), depth + 1, dependencies) + steps(z.onExit(), depth + 1, dependencies);
-                    yield z.limit() * (edges + steps(z.onPulse(), depth + 1, dependencies) + steps(z.onExpire(), depth + 1, dependencies));
+                    int resolution = 0;
+                    if (z.onResolve() != null) {
+                        dependencies.resolving = true;
+                        resolution = z.limit() * steps(z.onResolve().members(), depth + 1, dependencies);
+                        dependencies.resolving = false;
+                        var fallback = z.onResolve().otherwise();
+                        if (fallback != null) {
+                            dependencies.selection(fallback.target(), fallback.selection().where());
+                            resolution = Math.max(resolution, fallback.limit() * steps(fallback.effects(), depth + 1, dependencies));
+                        }
+                    }
+                    yield resolution + z.limit() * (edges + steps(z.onPulse(), depth + 1, dependencies) + steps(z.onExpire(), depth + 1, dependencies));
                 }
-                case Action.Area a -> a.limit() * steps(a.effects(), depth + 1, dependencies);
+                case Action.Area a -> {
+                    dependencies.selection(a.target(), a.selection().where());
+                    yield a.limit() * steps(a.effects(), depth + 1, dependencies);
+                }
                 case Action.Repeat r -> r.count() * steps(r.effects(), depth + 1, dependencies);
                 case Action.Projectile p -> 1 + (1 + p.spec().pierce()) * steps(p.onHit(), depth + 1, dependencies);
                 case Action.Chain c -> c.maxTargets() * steps(c.effects(), depth + 1, dependencies);

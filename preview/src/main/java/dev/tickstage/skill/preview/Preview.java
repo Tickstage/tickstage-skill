@@ -39,6 +39,10 @@ public final class Preview {
     private Preview() {}
 
     public static void main(String[] args) {
+        if (args.length == 1 && args[0].equals("--version")) {
+            System.out.println(Preview.class.getPackage().getImplementationVersion());
+            return;
+        }
         System.exit(run(args, System.out, System.err));
     }
 

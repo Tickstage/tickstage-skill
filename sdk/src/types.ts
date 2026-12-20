@@ -46,7 +46,10 @@ export type Immediate =
   | { removeStatus: string | StatusRef }
   | { if: Condition; then: readonly Immediate[]; else?: readonly Immediate[] };
 
+export type Impact = Immediate | { area: Area & { at: "point" } } | { zone: Zone & { at: "point" } };
+
 export interface Projectile {
+  target?: "mob_players";
   speed: number;
   range: number;
   lifetime?: Duration;
@@ -55,7 +58,7 @@ export interface Projectile {
   pitch?: number;
   radius?: number;
   pierce?: number;
-  onHit: readonly Immediate[];
+  onHit: readonly Impact[];
 }
 
 export type ZoneShape =
@@ -69,24 +72,31 @@ type DirectionalShape =
 
 export type Shape = ZoneShape | DirectionalShape;
 
-export type AreaTarget = "enemies" | "allies" | "party";
+export type AreaTarget = typeof import("./validation.ts").areaTargets[number];
 
 interface AreaSelection {
+  sort?: typeof import("./validation.ts").areaSorts[number];
+  where?: Condition;
   at?: Target | "point";
   target?: AreaTarget;
   limit?: number;
   sight?: boolean;
 }
 
-export type Area = (ZoneShape | (DirectionalShape & { at?: Target })) & Omit<AreaSelection, "target"> & {
-  target?: AreaTarget | "mob_players";
+export type Area = (ZoneShape | (DirectionalShape & { at?: Target })) & AreaSelection & {
   effects: readonly Immediate[];
 };
 
 type ZoneEvent = "onEnter" | "onPulse" | "onExit" | "onExpire";
+export interface ZoneResolution {
+  min: number;
+  members: readonly Immediate[];
+  otherwise?: Area;
+}
+type ZoneHandlers = Record<ZoneEvent, readonly Immediate[]> & { onResolve: ZoneResolution };
 type ZoneEffects = {
-  [K in ZoneEvent]: Record<K, readonly Immediate[]> & Partial<Record<ZoneEvent, readonly Immediate[]>>
-}[ZoneEvent];
+  [K in keyof ZoneHandlers]: Pick<ZoneHandlers, K> & Partial<ZoneHandlers>
+}[keyof ZoneHandlers];
 
 export type Zone = ZoneShape & ZoneEffects & AreaSelection & {
   key?: string;
@@ -95,7 +105,9 @@ export type Zone = ZoneShape & ZoneEffects & AreaSelection & {
   interval: Duration;
 };
 
-export type RepeatEffect = Immediate | { projectile: Projectile };
+export type Telegraph = { at: "caster"; shape: "sector"; radius: number; height: number; angle: number }
+  | { at: "point"; shape: "cylinder"; radius: number; height: number };
+export type RepeatEffect = Immediate | { projectile: Projectile } | { telegraph: Telegraph } | { area: Area & { target: "mob_players" } };
 export type TimelineEffect = RepeatEffect | { area: Area } | { dash: Motion };
 export type Cue = { at: string; effects: readonly TimelineEffect[] };
 export type Chain = { maxTargets: number; radius: number; interval: Duration; effects: readonly Immediate[] };
@@ -191,7 +203,7 @@ export interface Skill {
   id: string;
   maxLevel?: number;
   name?: string;
-  target?: "self" | "aim" | "point" | { type?: "enemy" | "ally" | "point"; range?: number };
+  target?: "self" | "aim" | "point" | { type?: "enemy" | "mob_player" | "ally" | "point"; range?: number };
   cast?: { duration?: Duration; interruptible?: boolean; fx?: Fx };
   charge?: { min?: Duration; max: Duration; maxScale?: number };
   recovery?: { duration: Duration };
@@ -274,6 +286,7 @@ export interface SkillPack {
 
 export interface NamedSkillPack extends SkillPack {
   id: string;
+  apiOnly?: boolean;
   namespaces?: readonly string[];
   depends?: readonly string[];
   displays?: { groups: readonly ({ group: string } & Readonly<Record<string, unknown>>)[] };

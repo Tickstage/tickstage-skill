@@ -26,7 +26,7 @@ public final class PackSetCheck {
     private final List<Combo> combos = new ArrayList<>();
     private final List<Passive> passives = new ArrayList<>();
     private final List<BindingCompiler.Binding> inputs = new ArrayList<>();
-    private Set<String> exclusive = Set.of();
+    private final Set<String> exclusive = new java.util.HashSet<>();
     private Path directory;
     private PackManifest manifest;
 
@@ -86,7 +86,8 @@ public final class PackSetCheck {
 
     void collect(Set<String> apiOnly, Map<String, Skill> localSkills, Map<String, Combo> localCombos,
                  List<Passive> rules, Map<BindingCompiler.Input, BindingCompiler.Binding> controls) {
-        exclusive = apiOnly;
+        exclusive.addAll(apiOnly);
+        if (manifest != null && manifest.apiOnly()) exclusive.addAll(localSkills.keySet());
         controls.keySet().forEach(key -> claim(bindings, key));
         skills.putAll(localSkills);
         combos.addAll(localCombos.values());

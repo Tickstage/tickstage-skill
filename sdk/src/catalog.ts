@@ -1,4 +1,4 @@
-import { MAX_TICKS, MAX_PATH_FRAMES, PATH_RADIUS } from "./validation.ts";
+import { MAX_TICKS, MAX_PATH_FRAMES, PATH_RADIUS, areaSorts, areaTargets, volumes } from "./validation.ts";
 import { compare } from "./condition.ts";
 import { defaultMotion } from "./group.ts";
 import { controls, formationFields, flightStates, impactKeys, motionBounds, pathEasings } from "./objects.ts";
@@ -40,13 +40,14 @@ const motion = {
   duration: field("duration", false, { min: 1, max: 200 }),
   easing: field("enum", false, { values: pathEasings }),
 };
-const volumes = ["sphere", "cylinder", "box"];
 const dimensions = "球体需 radius，圆柱需 radius、height，盒子需 width、height、depth。";
 const area = {
   shape: field("enum", false, { values: volumes }),
   at: field("enum", false, { values: ["caster", "target", "point"] }),
-  target: field("enum", false, { values: ["enemies", "allies", "party"] }),
+  target: field("enum", false, { values: areaTargets }),
   limit: field("integer", false, { min: 1, max: 64 }), sight: field("boolean"),
+  sort: field("enum", false, { values: areaSorts, description: "按距离或剩余生命百分比排序。" }),
+  where: field("condition", false, { description: "限制人数前按候选者判定。" }),
   width: distance, height: distance, depth: distance, radius: distance,
 };
 const writes = { key: field("variable", true), value: amount };
@@ -112,21 +113,27 @@ export const mechanismCatalog: { version: 1; actions: Record<PrimaryKey<Action>,
     dash: action("沿视线水平冲刺", motion, { dash: { distance: 4, duration: "5t" } }, "使用 aim 目标。"),
     knockback: action("击退目标", motion, { knockback: 2 }, "允许直接传距离。"),
     pull: action("将目标拉向施法者", motion, { pull: 2 }, "允许直接传距离。"),
+    telegraph: action("显示瞬时预警", {
+      at: field("enum", true, { values: ["caster", "point"] }), shape: field("enum", true, { values: ["sector", "cylinder"] }),
+      radius: { ...distance, required: true }, height: { ...distance, required: true }, angle: field("number", false, { exclusiveMin: 0, max: 360 }),
+    }, { telegraph: { at: "caster", shape: "sector", radius: 8, height: 3, angle: 90 } }, "aim 扇形或 point 圆柱。"),
     projectile: action("发射投射物", {
+      target: field("enum", false, { values: ["mob_players"] }),
       speed: field("number", true, { exclusiveMin: 0, max: 1280, description: "格/秒" }),
       range: { ...distance, required: true }, lifetime: { ...ticks, required: false },
       turnRate: field("number", false, { min: 0, max: 180 }), yaw: field("number", false, { min: -180, max: 180 }),
       pitch: field("number", false, { min: -90, max: 90 }), radius: field("number", false, { min: 0, max: 4 }),
-      pierce: field("integer", false, { min: 0, max: 16 }), onHit: effects,
+      pierce: field("integer", false, { min: 0, max: 16 }), onHit: { ...effects, type: "impact[]", description: "可在碰撞点触发 at: point 的范围或区域。" },
     }, { projectile: { speed: 24, range: 16, onHit: hit } }, "偏航和俯仰偏移仅限 aim，追踪需要实体目标。"),
     area: action("选择范围内的目标", {
-      ...area, effects, target: field("enum", false, { values: ["enemies", "allies", "party", "mob_players"] }), shape: field("enum", false, { values: [...volumes, "sector", "cone", "capsule"] }),
+      ...area, effects, shape: field("enum", false, { values: [...volumes, "sector", "cone", "capsule"] }),
       angle: field("number", false, { exclusiveMin: 0, max: 360 }), length: distance,
     }, { area: { radius: 3, effects: hit } }, dimensions, "扇形还需高度和角度，圆锥和胶囊需长度和半径，定点只支持球、圆柱和盒子。"),
     zone: action("持续检测区域内的目标", {
       ...area, key: field("identifier"), fx: field("identifier"), duration: ticks, interval: ticks,
       onEnter: { ...effects, required: false }, onPulse: { ...effects, required: false },
       onExit: { ...effects, required: false }, onExpire: { ...effects, required: false },
+      onResolve: field("resolution", false, { description: "结束时结算一次。人数至少 min 时按成员执行 members，支持 zone.count，否则执行同锚点和目标的范围 otherwise。" }),
     }, { zone: { key: "demo:pool", radius: 3, duration: "2s", interval: "5t", onPulse: hit } },
     dimensions, "至少提供一种事件动作。"),
     endZone: action("结束自己的命名区域", { key: id, expire: field("boolean") }, { endZone: { key: "demo:pool", expire: true } },
@@ -134,7 +141,7 @@ export const mechanismCatalog: { version: 1; actions: Record<PrimaryKey<Action>,
     delay: action("延迟后续动作", { delay: ticks }, { delay: "3t" }, "在 release 顶层使用。"),
     repeat: action("按间隔重复执行", { count: field("integer", true, { min: 1, max: 64 }),
       interval: ticks, effects: { ...effects, type: "repeatEffect[]" } },
-    { repeat: { count: 3, interval: "4t", effects: hit } }, "重复体允许即时动作或投射物。"),
+    { repeat: { count: 3, interval: "4t", effects: hit } }, "重复体可使用即时动作、投射物、预警或 mob_players 范围。"),
     chain: action("在不同目标间弹射", { maxTargets: field("integer", true, { min: 1, max: 16 }),
       radius: { ...distance, required: true }, interval: ticks, effects },
     { chain: { maxTargets: 3, radius: 6, interval: "2t", effects: hit } }, "需要敌方实体目标。"),

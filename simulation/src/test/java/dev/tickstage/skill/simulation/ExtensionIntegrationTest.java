@@ -1,5 +1,7 @@
 package dev.tickstage.skill.simulation;
 
+import dev.tickstage.skill.core.geometry.AreaQuery;
+import dev.tickstage.skill.core.geometry.AreaAnchor;
 import dev.tickstage.skill.core.*;
 import dev.tickstage.skill.core.geometry.AreaShape;
 import dev.tickstage.skill.core.geometry.AreaTarget;
@@ -24,8 +26,8 @@ class ExtensionIntegrationTest {
             Map.of("power", Formula.compileSkill("caster.attack - skill.level * 3")), Map.of("element", "frost"));
 
     private Skill skill(int windup, Charge charge, Action... actions) {
-        return new Skill("spell", "spell", 10, windup, true, 10, List.of(actions), Map.of("mana", 8d),
-                false, charge, 2, 5);
+        return new Skill("spell", "spell", 10, new Skill.Preparation(windup, true, charge, null), 10,
+            List.of(actions), Map.of("mana", 8d), Skill.Target.ENEMY, 2, 5);
     }
 
     @AfterEach void close() { sim.close(); }
@@ -100,8 +102,9 @@ class ExtensionIntegrationTest {
         var hit = new Action.Damage(Formula.compile("4"), "magic");
         var branch = new Action.Branch(Condition.compile("true"), List.of(mark, hit), List.of());
         var pulse = new Action.Damage(Formula.compile("1"), "magic", 0, List.of(branch, hit));
-        var zone = new Action.Zone(new ZoneSpec(new AreaShape.Sphere(4), true, 4, true, 8, 2,
-                List.of(), List.of(pulse), List.of(), List.of()));
+        var zone = new Action.Zone(new ZoneSpec(new AreaShape.Sphere(4), AreaAnchor.CASTER, 4, true, 8, 2,
+                List.of(), List.of(pulse), List.of(), List.of(),
+                null, AreaTarget.ENEMIES, null, null, AreaQuery.Selection.DEFAULT));
         assertEquals(ACCEPTED, engine.cast(actor, enemy, skill(0, null, zone)));
         sim.advance(3);
         assertEquals(0, engine.activeZones());
@@ -117,7 +120,7 @@ class ExtensionIntegrationTest {
             if (enemy.equals(call.target())) engine.detach(enemy);
         });
         var hit = new Action.Damage(Formula.compile("4"), "magic");
-        var area = new Action.Area(new AreaShape.Sphere(6), true, 4, true, List.of(mark, hit));
+        var area = new Action.Area(new AreaShape.Sphere(6), AreaAnchor.CASTER, 4, true, List.of(mark, hit), AreaTarget.ENEMIES, AreaQuery.Selection.DEFAULT);
         assertEquals(ACCEPTED, engine.cast(actor, enemy, skill(0, null, area)));
         assertEquals(100, sim.health(enemy));
         assertEquals(96, sim.health(second));
@@ -166,8 +169,9 @@ class ExtensionIntegrationTest {
 
     @Test void zoneRechecksServiceOnEachDistinctPulse() {
         sim.setAttribute(actor, "attack", 2);
-        var zone = new Action.Zone(new ZoneSpec(new AreaShape.Sphere(5), false, 2, true, 8, 2,
-                List.of(mark), List.of(mark), List.of(), List.of(mark)));
+        var zone = new Action.Zone(new ZoneSpec(new AreaShape.Sphere(5), AreaAnchor.TARGET, 2, true, 8, 2,
+                List.of(mark), List.of(mark), List.of(), List.of(mark),
+                null, AreaTarget.ENEMIES, null, null, AreaQuery.Selection.DEFAULT));
         var spell = skill(0, null, zone);
         assertEquals(EXTENSION_UNAVAILABLE, engine.cast(actor, enemy, spell));
         sim.register(mark.signature(), calls::add);

@@ -146,7 +146,7 @@ class InstanceTest {
     void untilStoppedHoldsLastStateThenTimesOut() throws Exception {
         JsonObject o = minimalJson();
         o.getAsJsonArray("timeline").remove(3);
-        EffectInstance inst = manager.play(parse(o), Anchor.fixed(at(0, 0, 0)), PlayOptions.DEFAULT.withUntilStopped(true).withTimeoutTicks(30));
+        EffectInstance inst = manager.play(parse(o), Anchor.fixed(at(0, 0, 0)), new PlayOptions(true, 30, true, null));
         for (int i = 0; i < 25; i++) {
             step();
         }
@@ -160,7 +160,7 @@ class InstanceTest {
 
     @Test
     void shortTimeoutOverrideEndsEarly() throws Exception {
-        EffectInstance inst = manager.play(minimal(), Anchor.fixed(at(0, 0, 0)), PlayOptions.DEFAULT.withTimeoutTicks(5));
+        EffectInstance inst = manager.play(minimal(), Anchor.fixed(at(0, 0, 0)), new PlayOptions(false, 5, true, null));
         runUntilIdle(100);
         assertEquals(EndReason.TIMEOUT, inst.endReason());
         assertEquals(6, backend.clock);
@@ -296,7 +296,7 @@ class InstanceTest {
     @Test
     void stopAllOnDisableAndDeathOption() throws Exception {
         Playback pb = minimal();
-        manager.play(pb, new MutableAnchor("p1", at(0, 0, 0)), PlayOptions.DEFAULT.withStopOnCasterDeath(false));
+        manager.play(pb, new MutableAnchor("p1", at(0, 0, 0)), new PlayOptions(false, null, false, null));
         manager.play(pb, new MutableAnchor("p1", at(0, 0, 0)), PlayOptions.DEFAULT);
         assertEquals(1, manager.stopOnDeath("p1"));
         assertEquals(1, manager.size());

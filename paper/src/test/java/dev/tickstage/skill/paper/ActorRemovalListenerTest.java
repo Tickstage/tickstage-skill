@@ -48,8 +48,8 @@ class ActorRemovalListenerTest {
             return fail(method.toString());
         });
         var pool = new ResourcePool(Map.of("mana", new ResourceDefinition(50, 25, 0)));
-        var skill = new Skill("test", "Test", 8, 0, true, 100, List.of(new Action.Delay(10), new Action.Fx("spark")),
-                Map.of("mana", 5d), true, null, 0);
+        var skill = new Skill("test", "Test", 8, new Skill.Preparation(0, true, null, null), 100,
+                List.of(new Action.Delay(10), new Action.Fx("spark")), Map.of("mana", 5d), Skill.Target.SELF, 0, 1);
         try (var engine = new SkillEngine(world, pool)) {
             var listener = new ActorRemovalListener(engine::forget, engine::detach);
             for (var cause : List.of(PLUGIN, DESPAWN, OUT_OF_WORLD, TRANSFORMATION, DISCARD, EXPLODE)) {

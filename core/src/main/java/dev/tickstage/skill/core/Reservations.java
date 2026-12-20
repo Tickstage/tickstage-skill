@@ -46,6 +46,12 @@ final class Reservations {
             projectiles--;
         }
 
+        Claim reserveImpact(int count) {
+            if (count > areas) throw new IllegalStateException("Unreserved impact zones");
+            areas -= count;
+            return new Claim(0, count, false, false);
+        }
+
         void createZone() {
             if (areas == 0) throw new IllegalStateException("Unreserved zone");
             areas--;
