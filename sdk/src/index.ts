@@ -51,7 +51,23 @@ function checkedSkill(skill: Skill, shared?: ReadonlyMap<string, Fragment>): Ski
     throw new RangeError("Expected maxLevel to be an integer in [1,1000]");
   }
   if (!skill.release.length) throw new RangeError("Expected non-empty release");
-  checkOrdinaryFx(skill.cast?.fx);
+  if (skill.cast?.animation !== undefined) {
+    modelName(skill.cast.animation);
+    if (skill.cast.duration !== undefined || skill.charge !== undefined || skill.recovery !== undefined)
+      throw new RangeError("Animation replaces duration, charge and recovery");
+    if (skill.release.some(a => "delay" in a || "repeat" in a || "chain" in a || "timeline" in a))
+      throw new RangeError("Animated casts use clip markers");
+  }
+  const point = target === "point" || typeof target === "object" && target.type === "point";
+  for (const action of skill.release) {
+    if (!("projectile" in action)) continue;
+    const p = action.projectile;
+    if (!point && (p.arcHeight || p.aimHeight)) throw new RangeError("Expected point projectile");
+    if (p.carry && (!skill.cast?.animation || !point || skill.release.length !== 1))
+      throw new RangeError("Expected a single animated point projectile");
+    if (point && (p.turnRate || p.arcHeight && (p.yaw || p.pitch))) throw new RangeError("Invalid point trajectory");
+  }
+  checkOrdinaryFx(skill.cast?.fx, "caster");
   const locals = skill.fragments ?? {};
   for (const [id, value] of Object.entries(locals)) {
     identifier(id);
@@ -86,7 +102,15 @@ export function heal(amount: Formula, target?: Target): Immediate {
   return { heal: target === undefined ? amount : { amount, target } };
 }
 
-function checkOrdinaryFx(effect?: Fx) {
+function modelName(name: string) {
+  if (!/^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,95}$/.test(name)) throw new RangeError("Invalid model name");
+}
+
+function checkOrdinaryFx(effect?: Fx, fallback: FxAnchor = "target") {
+  if (typeof effect === "object" && effect.locator !== undefined) {
+    modelName(effect.locator);
+    if ((effect.at ?? fallback) !== "caster") throw new RangeError("Locator FX requires at: caster");
+  }
   if (effect !== undefined) checkFxId(typeof effect === "string" ? effect : effect.id, "action");
 }
 
@@ -134,10 +158,23 @@ export function pull(spec: Motion) {
   return { pull: motion(spec) };
 }
 
-function checkProjectile({ yaw, pitch, target, onHit }: Projectile) {
+function checkProjectile(spec: Projectile) {
+  const { yaw, pitch, target, onHit, arcHeight = 0, aimHeight = 0 } = spec;
+  if (spec.locator !== undefined) modelName(spec.locator);
+  if (spec.hitGroup !== undefined) identifier(spec.hitGroup);
+  if (spec.flightFx !== undefined) {
+    checkFxId(spec.flightFx, "action");
+    checkFxId(spec.flightFx, "zone");
+  }
+  if (spec.carry && (!spec.locator || !spec.flightFx)) throw new RangeError("carry requires locator and flightFx");
+  if (!(arcHeight >= 0 && arcHeight <= 16 && aimHeight >= 0 && aimHeight <= 8))
+    throw new RangeError("Invalid arcHeight or aimHeight");
+  if (spec.impactBlocks && spec.pierce) throw new RangeError("Block impacts stop on first contact");
   if (!onHit.length || onHit.length > 16) throw new RangeError("Expected 1..16 impact effects");
   for (const action of onHit) {
     const spatial = "area" in action ? action.area : "zone" in action ? action.zone : undefined;
+    if (spec.impactBlocks && !spatial && !("fx" in action && typeof action.fx === "object" && action.fx.at === "point"))
+      throw new RangeError("Block impact requires point actions");
     if (spatial && spatial.at !== "point") throw new RangeError("Expected at: point on impact");
   }
   if (target !== undefined && target !== "mob_players") throw new RangeError("Expected mob_players projectile");

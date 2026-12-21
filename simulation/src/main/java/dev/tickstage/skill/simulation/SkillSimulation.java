@@ -1,6 +1,7 @@
 package dev.tickstage.skill.simulation;
 
 import dev.tickstage.skill.core.CombatWorld;
+import dev.tickstage.skill.core.CombatAnimation;
 import dev.tickstage.skill.core.projectile.Aim;
 import dev.tickstage.skill.core.Action;
 import dev.tickstage.skill.core.CombatLimits;
@@ -55,7 +56,27 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
     public void setRole(UUID id, Role role) { actor(id).role = java.util.Objects.requireNonNull(role); }
     Role role(UUID id) { return actor(id).role; }
 
+    /** Explicit fixtures only. A simulation must not silently substitute unknown clips or sockets. */
+    public interface Rig {
+        CombatAnimation animation(String clip);
+        Vec3 locator(String name, long tick);
+    }
+
+    public void bindModel(UUID id, Rig model) { actor(id).model = model; }
+
+    @Override public CombatAnimation combatAnimation(UUID id, String clip) {
+        var actor = actors.get(id);
+        return actor == null || actor.model == null ? null : actor.model.animation(clip);
+    }
+
+    @Override public Optional<Vec3> locator(UUID id, String name) {
+        var actor = actors.get(id);
+        return actor == null || actor.model == null ? Optional.empty()
+                : Optional.ofNullable(actor.model.locator(name, engine.currentTick()));
+    }
+
     private static final class Actor {
+        Rig model;
         Role role = Role.UNSPECIFIED;
         final UUID id;
         String team;
@@ -439,11 +460,15 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
 
     @Override
     public void fx(Action.Fx effect, UUID caster, UUID from, UUID target) {
-        entityFx(effect.id(), caster, from, target, false);
+        if (effect.locator() != null)
+            cue(effect.id(), caster, caster, locator(caster, effect.locator()).orElseThrow(), yaw(caster), false);
+        else entityFx(effect.id(), caster, from, target, false);
     }
 
     @Override
     public UUID startPreparationFx(Action.Fx effect, UUID caster, UUID anchor) {
+        if (effect.locator() != null)
+            return cue(effect.id(), caster, caster, locator(caster, effect.locator()).orElseThrow(), yaw(caster), true);
         return entityFx(effect.id(), caster, caster, anchor, true);
     }
 

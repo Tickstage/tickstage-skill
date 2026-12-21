@@ -63,7 +63,8 @@ public sealed interface Action {
         public Heal { Objects.requireNonNull(amount); }
     }
 
-    record Fx(String id, Anchor at, Asset asset) implements Action {
+    record Fx(String id, Anchor at, Asset asset, String locator) implements Action {
+        public Fx(String id, Anchor at, Asset asset) { this(id, at, asset, null); }
         public static final String LIGHTNING = "lightning_arc", RING = "tickstage:guard_ring", CHIME = "tickstage:chime";
         public static final String BOUNDARY = "tickstage:boundary";
         private static final java.util.Set<String> INSTANT = java.util.Set.of(LIGHTNING, RING, CHIME,
@@ -78,6 +79,10 @@ public sealed interface Action {
         public Fx {
             Skill.checkId(id);
             Objects.requireNonNull(at);
+            if (locator != null) {
+                Skill.checkSocket(locator);
+                if (at != Anchor.CASTER) throw new IllegalArgumentException("Locator FX requires at: caster");
+            }
             if (asset != null && !id.equals(asset.id())) throw new IllegalArgumentException("Mismatched FX asset");
         }
     }
@@ -101,7 +106,11 @@ public sealed interface Action {
         }
     }
 
-    record Projectile(ProjectileSpec spec, List<Action> onHit, double yaw, double pitch, boolean mobPlayers) implements Action {
+    record Projectile(ProjectileSpec spec, List<Action> onHit, double yaw, double pitch, boolean mobPlayers,
+                      String locator, String hitGroup, Fx flightFx, double aimHeight, boolean carry) implements Action {
+        public Projectile(ProjectileSpec spec, List<Action> onHit, double yaw, double pitch, boolean mobPlayers) {
+            this(spec, onHit, yaw, pitch, mobPlayers, null, null, null, 0, false);
+        }
         public Projectile(ProjectileSpec spec, List<Action> onHit, double yaw, double pitch) {
             this(spec, onHit, yaw, pitch, false);
         }
@@ -112,14 +121,23 @@ public sealed interface Action {
         }
 
         public Projectile {
+            if (locator != null) Skill.checkSocket(locator);
+            if (hitGroup != null) Skill.checkId(hitGroup);
+            if (!(aimHeight >= 0 && aimHeight <= 8)) throw new IllegalArgumentException("Invalid aimHeight");
+            if (carry && (flightFx == null || locator == null))
+                throw new IllegalArgumentException("carry requires flightFx and locator");
+            if (flightFx != null && Fx.reserved(flightFx.id()))
+                throw new IllegalArgumentException("flightFx must reference a Studio effect");
             Objects.requireNonNull(spec);
             if (!(yaw >= -180 && yaw <= 180 && pitch >= -90 && pitch <= 90))
                 throw new IllegalArgumentException("Expected projectile yaw in [-180,180] and pitch in [-90,90]");
             onHit = List.copyOf(onHit);
             if (onHit.isEmpty() || onHit.size() > 16) throw new IllegalArgumentException("Expected 1..16 impact effects");
             for (var action : onHit) {
+                if (action instanceof Fx fx && fx.at() == Fx.Anchor.POINT) continue;
                 if (action instanceof Area area && area.anchor() == AreaAnchor.POINT
                         || action instanceof Zone zone && zone.spec().anchor() == AreaAnchor.POINT) continue;
+                if (spec.impactBlocks()) throw new IllegalArgumentException("Block impact requires point FX, area or zone");
                 immediate(List.of(action), false);
             }
         }

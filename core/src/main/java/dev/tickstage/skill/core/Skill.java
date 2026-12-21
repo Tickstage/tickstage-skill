@@ -24,10 +24,19 @@ public record Skill(String id, String name, double range, Preparation preparatio
     public boolean selfTarget() { return target == Target.SELF; }
     public boolean allyTarget() { return target == Target.ALLY; }
 
-    public record Preparation(int windupTicks, boolean interruptible, Charge charge, Action.Fx fx) {
+    public record Preparation(int windupTicks, boolean interruptible, Charge charge, Action.Fx fx, String animation) {
+        public Preparation(int windupTicks, boolean interruptible, Charge charge, Action.Fx fx) {
+            this(windupTicks, interruptible, charge, fx, null);
+        }
+
         public Preparation {
+            if (animation != null) {
+                checkSocket(animation);
+                if (windupTicks != 0 || charge != null)
+                    throw new IllegalArgumentException("Animation determines the windup and cannot charge");
+            }
             checkTicks(windupTicks, 0);
-            if (fx != null && windupTicks == 0 && charge == null)
+            if (fx != null && windupTicks == 0 && charge == null && animation == null)
                 throw new IllegalArgumentException("Preparation FX requires windup or charge");
         }
     }
@@ -53,6 +62,19 @@ public record Skill(String id, String name, double range, Preparation preparatio
             if (!Double.isFinite(amount) || amount < 0) throw new IllegalArgumentException("Invalid cost");
         });
         release = new ReleasePlan(release, cost.keySet());
+        for (Action action : release) {
+            if (action instanceof Action.Projectile p && p.carry()
+                    && (preparation.animation() == null || release.size() != 1 || target != Target.POINT))
+                throw new IllegalArgumentException("carry requires one animated point projectile");
+        }
+        if (preparation.animation() != null) {
+            if (recoveryTicks != 0 || release.stream().anyMatch(a -> a instanceof Action.Delay
+                    || a instanceof Action.Repeat || a instanceof Action.Chain))
+                throw new IllegalArgumentException("Animated casts use clip markers instead of recovery, delay, repeat or chain");
+            if (((ReleasePlan) release).shots > 0 && release.stream().anyMatch(a ->
+                    !(a instanceof Action.Projectile || a instanceof Action.Fx)))
+                throw new IllegalArgumentException("Animated volleys may only launch projectiles and FX");
+        }
         java.util.Objects.requireNonNull(target);
         checkPoint(target, preparation.fx(), release);
         checkSelection(target, release);
@@ -93,7 +115,11 @@ public record Skill(String id, String name, double range, Preparation preparatio
 
     private static void checkSelection(Target target, List<Action> actions) {
         for (var action : actions) {
-            if (action instanceof Action.Repeat repeat) checkSelection(target, repeat.effects());
+            if (action instanceof Action.Repeat repeat) {
+                if (repeat.effects().stream().anyMatch(a -> a instanceof Action.Projectile p && p.carry()))
+                    throw new IllegalArgumentException("Cannot repeat a carried projectile");
+                checkSelection(target, repeat.effects());
+            }
             if (action instanceof Action.Telegraph t && target != (t.anchor() == AreaAnchor.POINT ? Target.POINT : Target.AIM))
                 throw new IllegalArgumentException("Telegraph anchor must match aim or point");
             if (action instanceof Action.Area area && area.target() == AreaTarget.MOB_PLAYERS
@@ -105,8 +131,13 @@ public record Skill(String id, String name, double range, Preparation preparatio
                     || target == Target.SELF && zone.spec().atCaster()))
                 throw new IllegalArgumentException("mob_players zone requires self or point");
             if (action instanceof Action.Projectile p) {
-                if (p.mobPlayers() && target != Target.AIM && target != Target.MOB_PLAYER)
-                    throw new IllegalArgumentException("mob_players projectile requires aim or mob_player");
+                if (target != Target.POINT && (p.spec().arcHeight() != 0 || p.aimHeight() != 0))
+                    throw new IllegalArgumentException("arcHeight and aimHeight require target: point");
+                if (target == Target.POINT && (p.spec().turnDegreesPerTick() != 0
+                        || p.spec().arcHeight() > 0 && (p.yaw() != 0 || p.pitch() != 0)))
+                    throw new IllegalArgumentException("Point shots cannot turn, arcing shots cannot have offsets");
+                if (p.mobPlayers() && target != Target.AIM && target != Target.MOB_PLAYER && target != Target.POINT)
+                    throw new IllegalArgumentException("mob_players projectile requires aim, point or mob_player");
                 for (var child : p.onHit()) {
                     AreaTarget recipients = child instanceof Action.Area area ? area.target()
                             : child instanceof Action.Zone zone ? zone.spec().target() : null;
@@ -132,6 +163,10 @@ public record Skill(String id, String name, double range, Preparation preparatio
         for (var action : actions) {
             if (action instanceof Action.Repeat repeat && point) {
                 checkPoint(target, null, repeat.effects());
+                used = true;
+                continue;
+            }
+            if (point && action instanceof Action.Projectile) {
                 used = true;
                 continue;
             }
@@ -239,6 +274,8 @@ public record Skill(String id, String name, double range, Preparation preparatio
                     || action instanceof Action.Zone zone && zone.spec().target() == AreaTarget.MOB_PLAYERS
                     || action instanceof Action.Projectile projectile && projectile.mobPlayers())
                 dependencies.mobPlayers = true;
+            if (action instanceof Action.Fx fx && fx.locator() != null) dependencies.locators.add(fx.locator());
+            if (action instanceof Action.Projectile shot && shot.locator() != null) dependencies.locators.add(shot.locator());
             steps += switch (action) {
                 case Action.Spawn spawn -> {
                     if (spawn.spec().motion() != null && spawn.spec().motion().damage() > 0)
@@ -311,6 +348,11 @@ public record Skill(String id, String name, double range, Preparation preparatio
             if (steps > 1024) throw new IllegalArgumentException("Expanded action count exceeds 1024");
         }
         return steps;
+    }
+
+    static void checkSocket(String name) {
+        if (!name.matches("[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,95}"))
+            throw new IllegalArgumentException("Invalid model name: " + name);
     }
 
     public static void checkId(String id) {

@@ -111,15 +111,21 @@ public final class SkillCompiler {
         }
         int windup = 0;
         boolean interruptible = true;
+        String animation = null;
         YamlValue visual = null;
         if (root.get("cast") != null) {
-            var cast = root.get("cast").fields("duration", "interruptible", "fx");
+            var cast = root.get("cast").fields("duration", "interruptible", "fx", "animation");
+            if (cast.get("animation") != null) {
+                animation = cast.get("animation").string();
+                if (cast.get("duration") != null || root.get("charge") != null || root.get("recovery") != null)
+                    throw cast.get("animation").error("Animation replaces duration, charge and recovery");
+            }
             visual = cast.get("fx");
             if (cast.get("duration") != null) windup = ticks(cast.get("duration"), 0);
             if (cast.get("interruptible") != null) interruptible = cast.get("interruptible").bool();
         }
         Charge charge = root.get("charge") == null ? null : charge(root.get("charge"));
-        if (visual != null && windup == 0 && charge == null)
+        if (visual != null && windup == 0 && charge == null && animation == null)
             throw visual.error("cast.fx requires a positive duration or charge");
         var castFx = visual == null ? null : fx(visual, Action.Fx.Anchor.CASTER);
         if (target == Skill.Target.AIM && castFx != null && castFx.at() == Action.Fx.Anchor.TARGET)
@@ -128,7 +134,7 @@ public final class SkillCompiler {
             throw visual.error("Point preparation FX requires target: point");
         if (target == Skill.Target.POINT && castFx != null && castFx.at() == Action.Fx.Anchor.TARGET)
             throw visual.error("Point preparation FX requires point, caster or origin");
-        var preparation = new Skill.Preparation(windup, interruptible, charge, castFx);
+        var preparation = new Skill.Preparation(windup, interruptible, charge, castFx, animation);
         int recovery = root.get("recovery") == null ? 0
                 : ticks(root.get("recovery").fields("duration").require("duration"), 0);
         int cooldown = root.get("cooldown") == null ? 0 : ticks(root.get("cooldown"), 0);
@@ -500,19 +506,27 @@ public final class SkillCompiler {
         }
 
         private Action.Projectile projectile(YamlValue body) {
-            var fields = body.fields("speed", "range", "lifetime", "turnRate", "radius", "pierce", "yaw", "pitch", "onHit", "target");
+            var fields = body.fields("speed", "range", "lifetime", "turnRate", "radius", "pierce", "yaw", "pitch", "onHit", "target",
+                    "locator", "hitGroup", "flightFx", "arcHeight", "aimHeight", "impactBlocks", "carry");
             var spec = new ProjectileSpec(
                     bounded(fields.require("speed"), 1280, false),
                     distance(fields.require("range")),
                     fields.get("lifetime") == null ? 60 : ticks(fields.get("lifetime"), 1),
                     fields.get("turnRate") == null ? 0 : bounded(fields.get("turnRate"), 180, true),
                     fields.get("radius") == null ? 0.2 : bounded(fields.get("radius"), 4, true),
-                    fields.get("pierce") == null ? 0 : fields.get("pierce").integer(0, 16));
+                    fields.get("pierce") == null ? 0 : fields.get("pierce").integer(0, 16),
+                    fields.get("arcHeight") == null ? 0 : bounded(fields.get("arcHeight"), 16, true),
+                    fields.get("impactBlocks") != null && fields.get("impactBlocks").bool());
             double yaw = offset(fields.get("yaw"), 180);
             double pitch = offset(fields.get("pitch"), 90);
             if (fields.get("target") != null && !fields.get("target").string().equals("mob_players"))
                 throw fields.get("target").error("expected mob_players");
-            return new Action.Projectile(spec, actions(fields.require("onHit"), Scope.IMPACT), yaw, pitch, fields.get("target") != null);
+            return new Action.Projectile(spec, actions(fields.require("onHit"), Scope.IMPACT), yaw, pitch, fields.get("target") != null,
+                    fields.get("locator") == null ? null : fields.get("locator").string(),
+                    fields.get("hitGroup") == null ? null : identifier(fields.get("hitGroup")),
+                    fields.get("flightFx") == null ? null : ordinaryFx(fields.get("flightFx"), Action.Fx.Anchor.CASTER),
+                    fields.get("aimHeight") == null ? 0 : bounded(fields.get("aimHeight"), 8, true),
+                    fields.get("carry") != null && fields.get("carry").bool());
         }
 
         private Action.Damage hit(YamlValue body) {
@@ -542,7 +556,7 @@ public final class SkillCompiler {
 
     private Action.Fx fx(YamlValue body, Action.Fx.Anchor fallback) {
         if (body.isString()) return ordinaryFx(body, fallback);
-        var fields = body.fields("id", "at");
+        var fields = body.fields("id", "at", "locator");
         var at = fields.get("at");
         var anchor = at == null ? fallback : switch (at.string()) {
             case "caster" -> Action.Fx.Anchor.CASTER;
@@ -551,7 +565,9 @@ public final class SkillCompiler {
             case "point" -> Action.Fx.Anchor.POINT;
             default -> throw at.error("expected caster, target, origin or point");
         };
-        return ordinaryFx(fields.require("id"), anchor);
+        var effect = ordinaryFx(fields.require("id"), anchor);
+        return fields.get("locator") == null ? effect
+                : new Action.Fx(effect.id(), anchor, effect.asset(), fields.get("locator").string());
     }
 
     private Action.Fx ordinaryFx(YamlValue value, Action.Fx.Anchor anchor) {

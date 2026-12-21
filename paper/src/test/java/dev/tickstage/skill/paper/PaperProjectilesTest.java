@@ -61,7 +61,18 @@ class PaperProjectilesTest {
         assertEquals(new Vec3(-1.25, 63.62, 16.875), aim.origin());
         var contact = shots.trace(actor, aim.origin(), aim.origin().add(aim.direction()), 0, Set.of()).orElseThrow();
         assertNull(contact.target());
+        assertFalse(contact.unavailable());
         assertEquals(.125, contact.fraction(), 1e-10);
+    }
+
+    @Test void unloadedTerrainStopsTheShotWithoutInventingABlockImpact() {
+        var aim = shots.aim(actor).orElseThrow();
+        loaded = false;
+        var end = aim.origin().add(aim.direction());
+        var boundary = shots.trace(actor, aim.origin(), end, 0, Set.of()).orElseThrow();
+        assertTrue(boundary.unavailable());
+        assertEquals(0, boundary.fraction());
+        assertEquals(0, shots.terrainFraction(actor, aim.origin(), end, 0));
     }
 
     @Test void eachSampleCapturesTheCurrentPoseWithoutChangingEarlierShots() {

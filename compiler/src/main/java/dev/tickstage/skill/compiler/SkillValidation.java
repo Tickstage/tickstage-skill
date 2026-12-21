@@ -99,7 +99,10 @@ public final class SkillValidation {
                         checkReferences(source, area.selection().where().attributes(), area.selection().where().resources());
                     checkActions(source, area.effects());
                 }
-                case Action.Projectile p -> checkActions(source, p.onHit());
+                case Action.Projectile p -> {
+                    if (p.flightFx() != null) checkActions(source, List.of(p.flightFx()));
+                    checkActions(source, p.onHit());
+                }
                 case Action.Chain chain -> checkActions(source, chain.effects());
                 case Action.Repeat repeat -> checkActions(source, repeat.effects());
                 case Action.Resource change -> {

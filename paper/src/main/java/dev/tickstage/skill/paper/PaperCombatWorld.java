@@ -50,6 +50,7 @@ final class PaperCombatWorld implements CombatWorld {
     private final Logger logger;
     private final PaperAreas areas;
     private final PaperProjectiles projectiles;
+    private final ModelAccess models;
     private final boolean enemyCastersTargetPlayers;
 
     PaperCombatWorld(Server server, Logger logger, CombatBridge bridge, PaperEffects effects,
@@ -80,6 +81,7 @@ final class PaperCombatWorld implements CombatWorld {
         this.logger = logger;
         areas = new PaperAreas(this, party);
         projectiles = new PaperProjectiles(this, effects);
+        models = new ModelAccess(server);
     }
 
     @Override
@@ -333,6 +335,40 @@ final class PaperCombatWorld implements CombatWorld {
         }
     }
 
+    @Override public dev.tickstage.skill.core.CombatAnimation combatAnimation(UUID caster, String clip) {
+        return models.animation(caster, clip);
+    }
+
+    @Override public Optional<Vec3> locator(UUID caster, String name) {
+        var at = models.socket(caster, name);
+        return at == null ? Optional.empty() : Optional.of(new Vec3(at.getX(), at.getY(), at.getZ()));
+    }
+
+    private UUID socketFx(Action.Fx fx, UUID caster, boolean hold) {
+        if (fx.asset() instanceof SkillFiles.StudioAsset asset)
+            return playback.startMoving(asset.data(), caster, hold, () -> models.socket(caster, fx.locator()));
+        var at = models.socket(caster, fx.locator());
+        return at == null ? null : pointFx(fx, caster, new GroundPoint(at.getWorld().getUID(),
+                new Vec3(at.getX(), at.getY(), at.getZ()), at.getYaw()), hold);
+    }
+
+    @Override public UUID flightFx(Action.Fx effect, UUID caster,
+            java.util.function.Supplier<dev.tickstage.skill.core.projectile.ProjectileState> sample) {
+        if (!(effect.asset() instanceof SkillFiles.StudioAsset asset)) return null;
+        var owner = living(caster);
+        if (owner == null) return null;
+        var world = owner.getWorld();
+        return playback.startMoving(asset.data(), caster, true, () -> {
+            var state = sample.get();
+            if (state == null || !owner.isValid() || owner.isDead() || owner.getWorld() != world) return null;
+            var pos = state.position();
+            var direction = state.direction();
+            var at = new Location(world, pos.x(), pos.y(), pos.z(),
+                    (float) Math.toDegrees(Math.atan2(-direction.x(), direction.z())), 0);
+            return at.isChunkLoaded() ? at : null;
+        });
+    }
+
     @Override public UUID pointFx(Action.Fx effect, UUID caster, GroundPoint point, boolean hold) {
         var source = living(caster);
         if (!PaperGround.active(source, point)) return null;
@@ -356,6 +392,7 @@ final class PaperCombatWorld implements CombatWorld {
 
     @Override
     public UUID startPreparationFx(Action.Fx effect, UUID caster, UUID anchor) {
+        if (effect.locator() != null) return socketFx(effect, caster, true);
         if (effect.asset() instanceof SkillFiles.StudioAsset asset) return playback.start(asset.data(), anchor, true);
         return CombatWorld.super.startPreparationFx(effect, caster, anchor);
     }
@@ -366,6 +403,7 @@ final class PaperCombatWorld implements CombatWorld {
     }
 
     @Override public UUID releasedFx(Action.Fx effect, UUID caster, UUID from, UUID target) {
+        if (effect.locator() != null) return socketFx(effect, caster, false);
         if (effect.asset() instanceof SkillFiles.StudioAsset asset) return playback.start(asset.data(), target, false);
         fx(effect, caster, from, target);
         return null;

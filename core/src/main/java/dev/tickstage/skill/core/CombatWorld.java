@@ -15,6 +15,13 @@ import java.util.UUID;
 public interface CombatWorld {
     boolean active(UUID actor);
 
+    /** A configured socket is mandatory. Never substitute the host center. */
+    default Optional<dev.tickstage.skill.core.projectile.Vec3> locator(UUID actor, String name) {
+        return Optional.empty();
+    }
+
+    default CombatAnimation combatAnimation(UUID actor, String clip) { return null; }
+
     default void telegraph(UUID caster, GroundPoint point, Aim aim, AreaShape shape) {}
 
     default boolean combatAvailable() { return true; }
@@ -99,6 +106,11 @@ public interface CombatWorld {
         fx(effect, caster, from, target);
         return null;
     }
+    default UUID flightFx(Action.Fx effect, UUID caster,
+                          java.util.function.Supplier<dev.tickstage.skill.core.projectile.ProjectileState> state) {
+        return null;
+    }
+
     default boolean fxActive(UUID instance) { return false; }
 
     void fx(String id, UUID from, UUID target);

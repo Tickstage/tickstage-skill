@@ -555,6 +555,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
             case RESOURCE_UNAVAILABLE -> "资源服务未就绪，请联系管理员";
             case RESOURCE_ERROR -> "无法确认资源扣除，请联系管理员";
             case PARTY_UNAVAILABLE -> "当前无法使用队伍技能";
+            case MODEL_UNAVAILABLE -> "技能所需的模型、动画或挂点不可用，请检查控制台";
             case EXTENSION_UNAVAILABLE -> "技能扩展未就绪或参数不匹配";
             case COMBAT_UNAVAILABLE -> "战斗服务未就绪，请联系管理员";
             case CAPACITY -> "战斗实例已达上限，本次没有消耗资源";

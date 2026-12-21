@@ -3,7 +3,7 @@ import type { Condition, Formula } from "./condition.ts";
 export type Duration = `${number}t` | `${number}s` | `${number}m`;
 export type Target = "caster" | "target";
 export type FxAnchor = Target | "origin" | "point";
-export type Fx = string | { id: string; at?: FxAnchor };
+export type Fx = string | { id: string; at?: FxAnchor; locator?: string };
 export type StatusRef = { id: string; target?: Target };
 export type ResourceChange = StatusRef & (
   | { add: number; consume?: never }
@@ -49,6 +49,13 @@ export type Immediate =
 export type Impact = Immediate | { area: Area & { at: "point" } } | { zone: Zone & { at: "point" } };
 
 export interface Projectile {
+  locator?: string;
+  flightFx?: string;
+  carry?: boolean;
+  hitGroup?: string;
+  arcHeight?: number;
+  aimHeight?: number;
+  impactBlocks?: boolean;
   target?: "mob_players";
   speed: number;
   range: number;
@@ -204,7 +211,7 @@ export interface Skill {
   maxLevel?: number;
   name?: string;
   target?: "self" | "aim" | "point" | { type?: "enemy" | "mob_player" | "ally" | "point"; range?: number };
-  cast?: { duration?: Duration; interruptible?: boolean; fx?: Fx };
+  cast?: { animation?: string; duration?: Duration; interruptible?: boolean; fx?: Fx };
   charge?: { min?: Duration; max: Duration; maxScale?: number };
   recovery?: { duration: Duration };
   cooldown?: Duration;

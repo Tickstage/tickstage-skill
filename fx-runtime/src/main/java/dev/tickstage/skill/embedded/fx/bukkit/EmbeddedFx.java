@@ -72,6 +72,18 @@ public final class EmbeddedFx implements AutoCloseable {
         return start(playback, anchor, hold, null);
     }
 
+    /** A live socket or simulated projectile, still accounted to the casting entity. */
+    public UUID startMoving(Playback playback, UUID owner, boolean hold, Supplier<org.bukkit.Location> sample) {
+        return start(playback, owner, hold, () -> new Anchor() {
+            public boolean moves() { return true; }
+            public String key() { return owner.toString(); }
+            public AnchorPose pose() {
+                var at = sample.get();
+                return at == null ? null : EntityAnchor.poseOf(at);
+            }
+        });
+    }
+
     public UUID startFollowing(Playback playback, UUID owner, UUID display) {
         if (display == null) return skip();
         return start(playback, owner, true, () -> anchors.apply(display));

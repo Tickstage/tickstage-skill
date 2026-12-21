@@ -14,12 +14,25 @@ public final class CastHandle {
     long releasedAt = -1, endedAt = -1;
     private final long startedAt;
     private final int windupTicks;
+    private final String animation;
+    private final int hitTick, endTick;
+    public String animation() { return animation; }
+    public int hitTick() { return hitTick; }
+    public int endTick() { return endTick; }
     public int windupTicks() { return windupTicks; }
 
     CastHandle(Object engine, UUID owner, String skillId, long now) {
         this(engine, owner, skillId, now, 0);
     }
     CastHandle(Object engine, UUID owner, String skillId, long now, int windupTicks) {
+        this(engine, owner, skillId, now, windupTicks, null, -1, -1);
+    }
+
+    CastHandle(Object engine, UUID owner, String skillId, long now, int windupTicks,
+               String animation, int hitTick, int endTick) {
+        this.animation = animation;
+        this.hitTick = hitTick;
+        this.endTick = endTick;
         this.windupTicks = windupTicks;
         this.engine = engine;
         this.owner = owner;

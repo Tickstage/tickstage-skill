@@ -321,7 +321,7 @@ final class EffectExecutor {
             else playback.put(playbackId, new PlaybackKey(caster, power.castId, id));
         }
 
-        private void show(Action.Fx fx) {
+        void show(Action.Fx fx) {
             try {
                 if (point != null && (fx.at() == Action.Fx.Anchor.POINT
                         || fx.at() == Action.Fx.Anchor.ORIGIN && target != null)) {

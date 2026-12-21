@@ -1,0 +1,14 @@
+id: sweep
+target: aim
+cast: {animation: saw_sweep, fx: {id: tickstage:wind, at: caster, locator: hammer}}
+cooldown: 65t
+release:
+  - area:
+      at: caster
+      target: mob_players
+      shape: sector
+      radius: 5.5
+      angle: 145
+      height: 5
+      limit: 12
+      effects: [{damage: {type: physical, amount: "7"}}]

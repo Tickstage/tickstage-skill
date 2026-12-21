@@ -69,6 +69,23 @@ public final class ProjectileEngine implements AutoCloseable {
         return flight.id;
     }
 
+    /** Seed a parabola through the locked point. Each tick still sweeps the full travelled segment. */
+    public void arc(long id, Vec3 target) {
+        Flight f = flights.get(id);
+        if (f == null || f.age != 0 || f.spec.arcHeight() <= 0) throw new IllegalArgumentException("Not a new arc");
+        f.arc = new Arc(f.position, target.subtract(f.position), f.spec);
+    }
+
+    private record Arc(Vec3 start, Vec3 delta, int ticks, double height) {
+        Arc(Vec3 start, Vec3 delta, ProjectileSpec spec) {
+            this(start, delta, Math.max(2, (int) Math.ceil(20 * delta.length() / spec.speed())), spec.arcHeight());
+        }
+        Vec3 at(int tick) {
+            double t = tick / (double) ticks;
+            return start.add(delta.multiply(t)).add(new Vec3(0, 4 * height * t * (1 - t), 0));
+        }
+    }
+
     public int size() { return flights.size(); }
 
     public Optional<ProjectileState> state(long id) {
@@ -82,6 +99,7 @@ public final class ProjectileEngine implements AutoCloseable {
         if (f == null) return false;
         Objects.requireNonNull(newOwner);
         f.direction = direction.normalize();
+        f.arc = null;
         f.target = f.owner;
         if (!newOwner.equals(f.owner)) {
             f.release();
@@ -214,6 +232,7 @@ public final class ProjectileEngine implements AutoCloseable {
         UUID owner, target;
         Flight previous, next;
         Vec3 position, direction;
+        Arc arc;
         int age, revision;
         boolean cancelled, reflectedByDefense;
         java.util.function.BooleanSupplier live;
@@ -293,6 +312,12 @@ public final class ProjectileEngine implements AutoCloseable {
             }
 
             double stride = spec.speed() / 20 - roundingError;
+            if (arc != null) {
+                Vec3 step = arc.at(age).subtract(position);
+                stride = step.length();
+                if (stride == 0) return;
+                direction = step.normalize();
+            }
             double endDistance = Math.min(spec.range(), distance + stride);
             roundingError = (endDistance - distance) - stride;
             Vec3 end = position.add(direction.multiply(endDistance - distance));
@@ -316,6 +341,11 @@ public final class ProjectileEngine implements AutoCloseable {
                 }
                 if (!current(version) || contact == null) return;
                 UUID actor = contact.target();
+                if (actor == null && !contact.unavailable() && spec.impactBlocks()) {
+                    onHit.hit(owner, null, position, () -> current(version));
+                    if (current(version)) cancel(id);
+                    return;
+                }
                 if (actor == null || excluded.contains(actor)) {
                     cancel(id);
                     return;

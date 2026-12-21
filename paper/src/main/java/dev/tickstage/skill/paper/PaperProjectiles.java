@@ -69,14 +69,15 @@ final class PaperProjectiles implements ProjectileWorld {
                                                        Set<UUID> excluded, java.util.function.Predicate<UUID> permit) {
         var caster = combat.living(owner);
         if (caster == null || permit != null && !(caster instanceof org.bukkit.entity.Enemy))
-            return Optional.of(Collision.block(0));
+            return Optional.of(Collision.unavailable(0));
         Vec3 delta = to.subtract(from);
         int parts = Math.max(1, (int) Math.ceil(delta.length() / SEGMENT_LENGTH));
         Vec3 start = from;
         for (int i = 1; i <= parts; i++) {
             Vec3 end = i == parts ? to : from.add(delta.multiply((double) i / parts));
             Collision hit = segment(caster, start, end, radius, excluded, permit);
-            if (hit != null) return Optional.of(new Collision((i - 1 + hit.fraction()) / parts, hit.target()));
+            if (hit != null)
+                return Optional.of(new Collision((i - 1 + hit.fraction()) / parts, hit.target(), hit.unavailable()));
             start = end;
         }
         return Optional.empty();
@@ -93,7 +94,7 @@ final class PaperProjectiles implements ProjectileWorld {
             var bounds = new BoundingBox(start.x(), start.y(), start.z(), end.x(), end.y(), end.z())
                     .expand(radius + EPSILON);
             double fraction = terrain(caster.getWorld(), bounds, start, end, radius);
-            if (fraction <= 1) return (i - 1 + fraction) / parts;
+            if (fraction <= 1) return (i - 1 + Math.max(0, fraction)) / parts;
             start = end;
         }
         return Double.POSITIVE_INFINITY;
@@ -104,6 +105,7 @@ final class PaperProjectiles implements ProjectileWorld {
         World world = caster.getWorld();
         var bounds = new BoundingBox(from.x(), from.y(), from.z(), to.x(), to.y(), to.z()).expand(radius + EPSILON);
         double wall = terrain(world, bounds, from, to, radius);
+        if (wall < 0) return Collision.unavailable(0);
         if (wall == 0) return Collision.block(0);
         Collision best = null;
         var targets = permit == null ? combat.automatic(caster) : PaperTargets.PLAYERS;
@@ -127,7 +129,7 @@ final class PaperProjectiles implements ProjectileWorld {
         int z0 = (int) Math.floor(bounds.getMinZ()), z1 = (int) Math.floor(bounds.getMaxZ());
         for (int cx = x0 >> 4; cx <= (x1 >> 4); cx++)
             for (int cz = z0 >> 4; cz <= (z1 >> 4); cz++)
-                if (!world.isChunkLoaded(cx, cz)) return 0;
+                if (!world.isChunkLoaded(cx, cz)) return -1;
 
         Vec3 delta = to.subtract(from);
         double length = delta.length();

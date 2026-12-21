@@ -14,10 +14,12 @@ import java.util.RandomAccess;
 final class ReleasePlan extends AbstractList<Action> implements RandomAccess {
     private final List<Action> actions;
     final List<ExtensionSignature> extensions;
+    final Set<String> locators;
     final Set<String> explicitAttributes, builtinAttributes, casterResources, resources;
 
     static final class Dependencies {
         final Map<String, ExtensionSignature> contracts = new LinkedHashMap<>();
+        final Set<String> locators = new HashSet<>();
         final Set<String> explicit = new HashSet<>();
         final Set<String> implicit = new HashSet<>();
         final Set<String> casterResources = new HashSet<>();
@@ -63,6 +65,7 @@ final class ReleasePlan extends AbstractList<Action> implements RandomAccess {
     ReleasePlan(List<Action> source, Set<String> costs) {
         actions = List.copyOf(source);
         var dependencies = Skill.inspect(actions);
+        locators = Set.copyOf(dependencies.locators);
         variables = dependencies.variables;
         mobPlayers = dependencies.mobPlayers;
         owner = dependencies.owner;

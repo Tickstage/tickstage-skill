@@ -268,7 +268,7 @@ public final class SkillEngine implements AutoCloseable {
 
     public CastResult trigger(UUID caster, UUID target, GroundPoint point, Skill skill, int level,
                               BooleanSupplier permit, Predicate<UUID> recipients) {
-        if (skill.pointTarget() != (point != null) || skill.windupTicks() != 0 || skill.charge() != null
+        if (skill.preparation().animation() != null || skill.pointTarget() != (point != null) || skill.windupTicks() != 0 || skill.charge() != null
                 || skill.recoveryTicks() != 0 || skill.release().stream().anyMatch(a -> a instanceof Action.Delay
                 || a instanceof Action.Repeat)) return CastResult.INVALID_TARGET;
         return begin(caster, target, point, skill, level, Objects.requireNonNull(permit),
@@ -304,7 +304,14 @@ public final class SkillEngine implements AutoCloseable {
             claim.release();
             return CastResult.COMBAT_UNAVAILABLE;
         }
-        Cast cast = new Cast(caster, target, skill, claim, level, permit, recipientPermit);
+        Cast cast;
+        try {
+            cast = new Cast(caster, target, skill, claim, level, permit, recipientPermit);
+        } catch (RuntimeException failure) {
+            claim.release();
+            report(caster, skill.id(), failure);
+            return CastResult.MODEL_UNAVAILABLE;
+        }
         cast.point = point;
         if (permit != null || skill.targetsPlayersFromMob())
             effects.guard(cast.handle.id(), caster, permit, recipientPermit, skill.targetsPlayersFromMob());
@@ -479,7 +486,7 @@ public final class SkillEngine implements AutoCloseable {
     public boolean interrupt(UUID caster) {
         if (notifying) return false;
         Cast cast = active.get(caster);
-        if (cast == null || !cast.skill.interruptible()) return false;
+        if (cast == null || !cast.skill.interruptible() || cast.animation != null && cast.released) return false;
         cast.handle.phase = CastStatus.Phase.INTERRUPTED;
         finish(cast);
         return true;
@@ -557,7 +564,12 @@ public final class SkillEngine implements AutoCloseable {
             cast.handle.endedAt = now;
             cast.claim.release();
             unschedule(cast);
+            cast.dropCarried();
             cast.stopFx();
+            if (cast.animation != null) {
+                try { cast.animation.close(); }
+                catch (RuntimeException error) { report(cast.caster, cast.skill.id(), error); }
+            }
             publish(cast);
         }
     }
@@ -588,19 +600,29 @@ public final class SkillEngine implements AutoCloseable {
 
     private CastResult advanceStep(Cast cast, boolean initial) {
         try {
+            if (!cast.checkModel(initial)) return CastResult.MODEL_UNAVAILABLE;
+            if (cast.released && cast.animation != null && now >= cast.handle.startedAt() + cast.handle.endTick())
+                return CastResult.ACCEPTED;
             if (!cast.released) {
-                boolean windup = initial && cast.skill.windupTicks() > 0;
+                boolean windup = initial && cast.handle.windupTicks() > 0;
                 var charge = cast.skill.charge();
                 boolean preparing = windup || charge != null && cast.chargeStart < 0;
-                if (!preparing) cast.stopFx();
+                if (!preparing) {
+                    cast.dropCarried();
+                    if (!cast.carrying() && cast.handle.hitTick() <= cast.handle.windupTicks()) cast.stopFx();
+                }
                 if (!cast.alive(cast.caster)) return CastResult.INVALID_CASTER;
                 if (cast.skill.pointTarget()) {
                     if (cast.point == null) {
                         cast.point = world.pickGround(cast.caster, cast.skill.range()).orElse(null);
                         if (cast.point == null || !cast.running() || !world.pointActive(cast.caster, cast.point))
                             return CastResult.INVALID_TARGET;
-                    } else if (!world.canReachGround(cast.caster, cast.point, cast.skill.range())) {
-                        return CastResult.INVALID_TARGET;
+                    } else {
+                        // A new obstacle after aim lock must intercept the shot instead of cancelling it.
+                        boolean locked = !initial && cast.skill.plan().shots > 0 && cast.animation != null;
+                        boolean valid = locked ? world.pointActive(cast.caster, cast.point)
+                                : world.canReachGround(cast.caster, cast.point, cast.skill.range());
+                        if (!valid) return CastResult.INVALID_TARGET;
                     }
                 } else if (cast.skill.aimTarget()) {
                     if (!cast.captureAim()) return CastResult.INVALID_TARGET;
@@ -692,6 +714,14 @@ public final class SkillEngine implements AutoCloseable {
                     report(cast.caster, cast.skill.id(), error);
                     return CastResult.RESOURCE_ERROR;
                 }
+                if (initial && cast.animation != null && !cast.animation.start())
+                    return cast.modelError("Cannot start " + cast.handle.animation());
+                if (initial && cast.carrying()) {
+                    var shot = (Action.Projectile) cast.skill.release().getFirst();
+                    var held = new Action.Fx(shot.flightFx().id(), Action.Fx.Anchor.CASTER, shot.flightFx().asset(), shot.locator());
+                    cast.carried = world.startPreparationFx(held, cast.caster, cast.caster);
+                    if (!cast.running()) { cast.dropCarried(); return CastResult.INVALID_CASTER; }
+                }
                 if (initial && preparing && cast.skill.preparation().fx() != null) {
                     cast.startFx();
                     if (!cast.running()) return CastResult.INVALID_CASTER;
@@ -702,7 +732,7 @@ public final class SkillEngine implements AutoCloseable {
                     if (!cast.running()) return CastResult.ACCEPTED;
                 }
                 if (windup) {
-                    cast.scheduleAfter(cast.skill.windupTicks());
+                    cast.scheduleAfter(cast.handle.windupTicks());
                     if (cast.skill.release().size() == 1 && cast.skill.release().getFirst() instanceof Action.Area area
                             && area.target() == AreaTarget.MOB_PLAYERS && (cast.aim != null || cast.point != null)) {
                         warnings.add(cast);
@@ -724,14 +754,24 @@ public final class SkillEngine implements AutoCloseable {
                 cast.handle.phase = CastStatus.Phase.RELEASED;
                 cast.handle.releasedAt = now;
                 releases++;
-                if (cast != trigger) cooldowns.start(cast.caster, RECOVERY, now, cast.skill.recoveryTicks());
+                if (cast != trigger) cooldowns.start(cast.caster, RECOVERY, now, cast.animation == null
+                        ? cast.skill.recoveryTicks() : cast.handle.endTick() - cast.handle.windupTicks());
                 cooldowns.start(cast.caster, cast.skill.id(), now, cast.skill.cooldownTicks());
                 publish(cast);
                 if (!cast.running()) return CastResult.ACCEPTED;
+                if (cast.handle.hitTick() > cast.handle.windupTicks()) {
+                    cast.scheduleAfter(cast.handle.hitTick() - cast.handle.windupTicks());
+                    return CastResult.ACCEPTED;
+                }
             } else if (cast.skill.aimTarget() && !cast.captureAim()) {
                 return CastResult.ACCEPTED;
             }
+            if (cast.animation != null && (!cast.authorized() || !cast.alive(cast.caster))) return CastResult.NOT_AUTHORIZED;
+            if (cast.animation != null && cast.handle.hitTick() >= 0) cast.stopFx();
             cast.execute();
+            if (cast.animation != null && cast.running() && !cast.failed) {
+                cast.scheduleAfter(Math.toIntExact(cast.handle.startedAt() + cast.handle.endTick() - now));
+            }
             return CastResult.ACCEPTED;
         } catch (RuntimeException error) {
             report(cast.caster, cast.skill.id(), error);
@@ -798,6 +838,9 @@ public final class SkillEngine implements AutoCloseable {
         final UUID target;
         final Skill skill;
         final CastHandle handle;
+        final CombatAnimation animation;
+        final Map<String, Vec3> sockets;
+        final Map<String, Set<UUID>> hitGroups = new HashMap<>();
         boolean admitted;
         boolean failed;
         final Reservations.Claim claim;
@@ -807,6 +850,19 @@ public final class SkillEngine implements AutoCloseable {
         boolean released;
         long chargeStart = -1;
         UUID preparationFx;
+        UUID carried;
+
+        boolean carrying() {
+            return skill.release().getFirst() instanceof Action.Projectile shot && shot.carry();
+        }
+
+        void dropCarried() {
+            if (carried == null) return;
+            UUID instance = carried;
+            carried = null;
+            try { world.stopPreparationFx(instance); }
+            catch (RuntimeException error) { report(caster, skill.id(), error); }
+        }
         Power power;
         Aim aim;
         GroundPoint point;
@@ -818,7 +874,25 @@ public final class SkillEngine implements AutoCloseable {
 
         Cast(UUID caster, UUID target, Skill skill, Reservations.Claim claim, int level, BooleanSupplier permit,
              Predicate<UUID> recipientPermit) {
-            handle = new CastHandle(identity, caster, skill.id(), now, skill.windupTicks());
+            var prep = skill.preparation();
+            String clip = prep.animation();
+            if (clip == null) {
+                animation = null;
+                handle = new CastHandle(identity, caster, skill.id(), now, skill.windupTicks());
+            } else {
+                animation = world.combatAnimation(caster, clip);
+                if (animation == null) throw new IllegalStateException("No attached model or combat clip " + clip);
+                int release = animation.releaseTick(), hit = animation.hitTick(), end = animation.endTick();
+                boolean volley = skill.plan().shots > 0;
+                if (release < 1 || end <= release || end > 12000
+                        || (volley ? hit != -1 : hit < release || hit >= end)) {
+                    animation.close();
+                    throw new IllegalStateException("Invalid release/hit/end markers for " + clip
+                            + (volley ? " (projectiles use collision, omit hit)" : " (hit required)"));
+                }
+                handle = new CastHandle(identity, caster, skill.id(), now, release, clip, hit, end);
+            }
+            sockets = skill.plan().locators.isEmpty() ? Map.of() : new HashMap<>();
             this.permit = permit;
             this.recipientPermit = recipientPermit;
             if (skill.plan().variables) {
@@ -833,6 +907,31 @@ public final class SkillEngine implements AutoCloseable {
             this.caster = caster;
             this.target = target;
             this.skill = skill;
+        }
+
+        CastResult modelError(String message) {
+            report(caster, skill.id(), new IllegalStateException(message));
+            return CastResult.MODEL_UNAVAILABLE;
+        }
+
+        boolean checkModel(boolean initial) {
+            try {
+                if (!initial && animation != null && !animation.active())
+                    throw new IllegalStateException("Animation detached: " + handle.animation());
+                var fx = skill.preparation().fx();
+                if (fx != null && fx.locator() != null)
+                    socket(fx.locator());
+                for (String name : skill.plan().locators) sockets.put(name, socket(name));
+                return true;
+            } catch (RuntimeException error) {
+                report(caster, skill.id(), error);
+                return false;
+            }
+        }
+
+        Vec3 socket(String name) {
+            return world.locator(caster, name).orElseThrow(() ->
+                    new IllegalStateException("Missing model or locator: " + name));
         }
 
         void startFx() {
@@ -895,7 +994,8 @@ public final class SkillEngine implements AutoCloseable {
         }
 
         void refreshWarning() {
-            if (!running() || due <= now || (due - now) % 3 != 0) return;
+            long until = handle.hitTick() < 0 ? due : handle.startedAt() + handle.hitTick();
+            if (!running() || until <= now || (until - now) % 3 != 0) return;
             if (authorized()) warn();
             else if (running()) {
                 handle.result = CastResult.NOT_AUTHORIZED;
@@ -915,7 +1015,7 @@ public final class SkillEngine implements AutoCloseable {
         boolean warned;
 
         boolean captureAim() {
-            if (aim != null && (skill.targetsPlayersFromMob() || warned)) return running();
+            if (aim != null && (animation != null || skill.targetsPlayersFromMob() || warned)) return running();
             aim = world.aim(caster).orElse(null);
             return aim != null && running() && (!skill.targetsPlayersFromMob()
                     || Math.hypot(aim.direction().x(), aim.direction().z()) > 1e-8);
@@ -1013,8 +1113,7 @@ public final class SkillEngine implements AutoCloseable {
                 warned = true;
                 world.telegraph(caster, point, aim, warning.shape());
             } else if (action instanceof Action.Projectile shot) {
-                claim.launch();
-                launch(caster, current, skill.id(), shot, power.snapshot(), aim, directed || shot.mobPlayers(), claim);
+                launch(this, current, shot, directed || shot.mobPlayers());
             } else if (aim != null && action instanceof Action.Motion move) {
                 if (rooted(caster) || !motions.startDash(caster, aim.direction(), move.spec(), skill.id(), handle.id())) return false;
             } else {
@@ -1072,32 +1171,68 @@ public final class SkillEngine implements AutoCloseable {
         };
     }
 
-    private void launch(UUID owner, UUID primary, String skillId, Action.Projectile shot, Power power, Aim aim, boolean players, Reservations.Claim castClaim) {
+    private void launch(Cast cast, UUID primary, Action.Projectile shot, boolean players) {
         if (flights == null) throw new IllegalStateException("Missing projectile world");
-        Vec3 origin, direction;
-        if (aim != null) {
-            origin = aim.origin();
-            direction = aim.offset(shot.yaw(), shot.pitch());
-        } else {
-            var start = space.position(owner);
-            var end = space.position(primary);
-            if (start.isEmpty() || end.isEmpty()) return;
-            origin = start.get();
-            direction = end.get().subtract(origin);
-            if (direction.length() == 0) return;
+        UUID owner = cast.caster;
+        String skillId = cast.skill.id();
+        Aim aim = cast.aim;
+        GroundPoint point = cast.point;
+        Vec3 origin = shot.locator() != null ? cast.sockets.get(shot.locator())
+                : aim != null ? aim.origin() : space.position(owner).orElse(null);
+        if (origin == null) return;
+        Vec3 destination = null;
+        Vec3 direction;
+        if (aim != null) direction = aim.offset(shot.yaw(), shot.pitch());
+        else {
+            destination = point == null ? space.position(primary).orElse(null)
+                    : point.position().add(new Vec3(0, shot.aimHeight(), 0));
+            if (destination == null || destination.equals(origin)) {
+                if (shot.carry()) cast.stopFx();
+                return;
+            }
+            direction = destination.subtract(origin);
+            if (point != null) direction = new Aim(origin, direction).offset(shot.yaw(), shot.pitch());
         }
+        Power power = cast.power.snapshot();
+        var shared = shot.hitGroup() == null ? null : cast.hitGroups.computeIfAbsent(shot.hitGroup(), k -> new HashSet<>());
+        cast.claim.launch();
         int count = shot.reservedZones();
-        var allocation = count == 0 ? null : castClaim.reserveImpact(count);
+        var allocation = count == 0 ? null : cast.claim.reserveImpact(count);
+        // A carried warning belongs to the flight, which can outlive recovery.
+        UUID warning = shot.carry() ? cast.preparationFx : null;
+        if (shot.carry()) cast.preparationFx = null;
+        class Cleanup implements Runnable {
+            UUID visual;
+            public void run() {
+                if (allocation != null) allocation.release();
+                if (warning != null) {
+                    try { world.stopPreparationFx(warning); }
+                    catch (RuntimeException error) { report(owner, skillId, error); }
+                }
+                if (visual != null) {
+                    try { world.stopPreparationFx(visual); }
+                    catch (RuntimeException error) { report(owner, skillId, error); }
+                }
+            }
+        }
+        var cleanup = new Cleanup();
+        long id;
         try {
-            flights.launch(owner, primary, origin, direction, shot.spec(),
-                    (source, victim, position, current) -> impact(owner, source, victim, position, current,
-                            skillId, shot, power, players, allocation), power.castId(), skillId,
+            id = flights.launch(owner, primary, origin, direction, shot.spec(),
+                    (source, victim, position, current) -> {
+                        if (victim != null && shared != null && !shared.add(victim)) return;
+                        impact(owner, source, victim, position, current, skillId, shot, power, players, allocation);
+                    }, power.castId(), skillId,
                     players ? () -> effects.authorized(power.castId()) : null,
-                    players ? victim -> effects.permitsRecipient(power.castId(), victim) : null,
-                    allocation == null ? null : allocation::release);
+                    players ? victim -> effects.permitsRecipient(power.castId(), victim) : null, cleanup);
         } catch (RuntimeException failure) {
-            if (allocation != null) allocation.release();
+            cleanup.run();
             throw failure;
+        }
+        if (shot.spec().arcHeight() > 0) flights.arc(id, destination);
+        if (shot.flightFx() != null) {
+            try { cleanup.visual = world.flightFx(shot.flightFx(), owner, () -> flights.state(id).orElse(null)); }
+            catch (RuntimeException error) { report(owner, skillId, error); }
         }
     }
 
@@ -1120,11 +1255,14 @@ public final class SkillEngine implements AutoCloseable {
         var immediate = effects.batch(source, source, victim, skillId, contact, power, selection, null);
         for (var action : shot.onHit()) {
             if (!contact.running() || !world.active(source) || !dispatch.current(source)) return;
-            if (action instanceof Action.Area || action instanceof Action.Zone) {
-                if (reflected || !contact.permitsRecipient(victim) || !contact.running()) continue;
+            if (action instanceof Action.Area || action instanceof Action.Zone
+                    || action instanceof Action.Fx fx && fx.at() == Action.Fx.Anchor.POINT) {
+                if (reflected || victim != null && !contact.permitsRecipient(victim) || !contact.running()) continue;
                 if (point == null) point = world.impactPoint(source, position).orElse(null);
                 if (point == null || !world.pointActive(source, point) || !contact.running()) continue;
-                if (action instanceof Action.Area area) select(source, victim, null, point, area, skillId, contact, power);
+                if (action instanceof Action.Fx fx)
+                    effects.batch(source, source, victim, skillId, contact, power, selection, point).show(fx);
+                else if (action instanceof Action.Area area) select(source, victim, null, point, area, skillId, contact, power);
                 else {
                     var spec = ((Action.Zone) action).spec();
                     allocation.createZone();

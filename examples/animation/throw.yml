@@ -1,0 +1,23 @@
+id: throw
+target: {type: point, range: 20}
+cast: {animation: toss_keg}
+cooldown: 98t
+release:
+  - projectile:
+      target: mob_players
+      locator: cradle
+      speed: 16
+      range: 32
+      radius: 0.32
+      arcHeight: 2.8
+      impactBlocks: true
+      onHit:
+        - area:
+            at: point
+            target: mob_players
+            shape: cylinder
+            radius: 3.2
+            height: 5
+            limit: 12
+            sight: false
+            effects: [{damage: {type: magic, amount: "5"}}]
