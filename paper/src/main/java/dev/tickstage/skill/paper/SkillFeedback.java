@@ -30,11 +30,12 @@ final class SkillFeedback {
     private boolean enabled;
     private boolean warned;
 
-    SkillFeedback(Server server, SkillEngine engine, Map<String, String> labels, boolean enabled) {
+    SkillFeedback(Server server, SkillEngine engine, Map<String, String> labels, boolean enabled,
+                  java.util.function.Predicate<org.bukkit.entity.Player> hud) {
         this(engine, labels, enabled, (id, text) -> {
             var player = server.getPlayer(id);
             if (player == null || !player.isOnline()) return false;
-            player.sendActionBar(text);
+            if (!hud.test(player)) player.sendActionBar(text);
             return true;
         });
     }

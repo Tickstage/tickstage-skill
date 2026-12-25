@@ -57,6 +57,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
     private PaperSkillService service;
     private PaperFxService fxService;
     private SkillFeedback feedback;
+    private LinkSkillHud hud;
     private PassiveListener passives;
     private PlayerSkillLevels levels;
     private ExternalParty externalParty;
@@ -159,7 +160,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(new ActorRemovalListener(engine::forget, engine::detach), this);
         casts = new CastMetrics(engine, SAMPLE_WINDOW);
         feedback = new SkillFeedback(getServer(), engine, labels(),
-                getConfig().getBoolean("feedback.action-bar", true));
+                getConfig().getBoolean("feedback.action-bar", true), player -> hud != null && hud.active(player));
         levels = new PlayerSkillLevels(getServer().getServicesManager(), getLogger(),
                 getConfig().getString("level-provider", ""), System::nanoTime, packs.apiOnly());
         if (levels.selector() != null) getServer().getPluginManager().registerEvents(levels.selector(), this);
@@ -176,11 +177,13 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(this, this);
         getServer().getPluginManager().registerEvents(new SkillInputListener(
                 () -> catalog.bindings(), this::activate), this);
+        hud = new LinkSkillHud(this, engine, service, this::loadout, this::castFromHud);
         ticker = getServer().getScheduler().runTaskTimer(this, this::tick, 1, 1);
     }
 
     @Override
     public void onDisable() {
+        if (hud != null) hud.close();
         if (fxService != null) {
             fxService.close();
             getServer().getServicesManager().unregister(TickstageFxApi.class, fxService);
@@ -236,6 +239,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
 
     @EventHandler
     public void quit(PlayerQuitEvent event) {
+        hud.clear(event.getPlayer());
         detach(event.getPlayer());
     }
 
@@ -409,6 +413,34 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
                 name, stats.count(), unit, stats.p50(), stats.p95(), stats.p99(), stats.max());
     }
 
+    private List<Skill> loadout(Player player) {
+        if (!player.isOnline() || !player.hasPermission(USE)) return List.of();
+        return SkillLoadout.select(catalog, player.getInventory().getItemInMainHand().getType().name(),
+                skill -> levels.level(player.getUniqueId(), skill) > 0);
+    }
+
+    private LivingEntity aim(LivingEntity caster, Skill skill) {
+        return switch (skill.target()) {
+            case AIM, POINT -> null;
+            case SELF -> caster;
+            case ALLY -> combat.aimAlly(caster, skill.range());
+            case MOB_PLAYER -> PaperCombatWorld.aim(caster, skill.range(), true);
+            case ENEMY -> PaperCombatWorld.aim(caster, skill.range(), enemyCastersTargetPlayers);
+        };
+    }
+
+    private TickstageSkillApi.Result castFromHud(Player player, Skill skill) {
+        UUID actor = player.getUniqueId();
+        int level = levels.level(actor, skill);
+        if (level <= 0 || !player.hasPermission(USE)) return TickstageSkillApi.Result.NOT_AUTHORIZED;
+        // Resolve aim from the authoritative world. Never trust client-provided entity IDs or positions.
+        LivingEntity target = aim(player, skill);
+        if (target instanceof Player && (skill.target() == Skill.Target.ENEMY || skill.target() == Skill.Target.MOB_PLAYER)
+                && !player.hasPermission(ADMIN)) return TickstageSkillApi.Result.INVALID_TARGET;
+        return service.cast(actor, target == null ? null : target.getUniqueId(), skill.id(), level,
+                () -> player.isOnline() && player.hasPermission(USE) && levels.level(actor, skill) >= level);
+    }
+
     private boolean activate(Player player, Binding input) {
         if (input.bufferTicks() == 0) return dispatch(player, input);
         var inventory = player.getInventory();
@@ -497,13 +529,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
             sender.sendMessage("此技能按视线方向施放，请省略目标");
             return false;
         }
-        LivingEntity target = targetName != null ? resolve(targetName) : switch (skill.target()) {
-            case AIM, POINT -> null;
-            case SELF -> caster;
-            case ALLY -> combat.aimAlly(caster, skill.range());
-            case MOB_PLAYER -> PaperCombatWorld.aim(caster, skill.range(), true);
-            case ENEMY -> PaperCombatWorld.aim(caster, skill.range(), enemyCastersTargetPlayers);
-        };
+        LivingEntity target = targetName != null ? resolve(targetName) : aim(caster, skill);
         if (skill.allyTarget() && target == null) {
             sender.sendMessage("请瞄准或指定范围内的另一名队友");
             return false;
@@ -525,6 +551,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
                         && levels.level(actor, skill) >= level : () -> sender.hasPermission(ADMIN));
         if (result == CastResult.RECOVERING && offer != null && offer.test(engine.recoveryRemaining(actor)))
             return false;
+        if (caster instanceof Player player) hud.sync(player, false);
         boolean displayed = sender == caster && caster instanceof Player && feedback.show(actor, skill, result);
         if (boundInput && displayed) return result == CastResult.ACCEPTED;
         if (result == CastResult.INVALID_TARGET && skill.pointTarget()) {
@@ -691,6 +718,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         service.published(retired);
         if (displays != null) displays.replaceStyles(styles());
         feedback.refresh(labels(), retired);
+        hud.refresh(true);
         passives.reload(catalog.passives(), catalog.skills(), retired);
         combos.clearCombos(retiredCombos);
         buffered.retire(retired, retiredCombos);
@@ -726,6 +754,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         buffered.tick(this::replay);
         passives.tick();
         syncControls();
+        if (engine.currentTick() % 4 == 0) hud.refresh(false);
         feedback.tick();
         bridge.watch().tick();
         if (displays != null) displays.tick(engine);

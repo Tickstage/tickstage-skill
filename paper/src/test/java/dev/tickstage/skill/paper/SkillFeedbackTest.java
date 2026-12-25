@@ -56,6 +56,25 @@ class SkillFeedbackTest {
         return value.toString();
     }
 
+    @Test void linkSnapshotUsesStableDeadlinesAndRealResourceAvailability() {
+        assertEquals(CastResult.ACCEPTED, engine.cast(actor, target, instant));
+        var slot = SkillLoadout.describe(engine, actor, instant);
+        assertFalse(slot.available());
+        assertEquals(3, slot.remaining(engine.currentTick()));
+        engine.tick();
+        assertEquals(slot, SkillLoadout.describe(engine, actor, instant));
+        assertEquals(2, slot.remaining(engine.currentTick()));
+        engine.tick();
+        engine.tick();
+        assertTrue(SkillLoadout.describe(engine, actor, instant).available());
+        var costly = new Skill("costly", "昂贵", 16, instant.preparation(), 3, instant.release(),
+                Map.of("mana", 120d), Skill.Target.ENEMY, 0, 1);
+        var unavailable = SkillLoadout.describe(engine, actor, costly);
+        assertFalse(unavailable.available());
+        assertEquals("120 mana", unavailable.hint());
+        assertEquals(100, engine.balance(actor, "mana"));
+    }
+
     @Test void freeSkillsDoNotAdvertiseUnrelatedResources() {
         assertTrue(feedback.show(actor, instant, CastResult.ACCEPTED));
         assertFalse(messages.getLast().contains("法力"));
