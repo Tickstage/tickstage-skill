@@ -1,5 +1,6 @@
 package dev.tickstage.skill.paper;
 
+import dev.tickstage.skill.core.CombatWorld;
 import dev.tickstage.skill.core.projectile.Vec3;
 import dev.tickstage.skill.core.geometry.AreaShape;
 import org.bukkit.Color;
@@ -12,6 +13,8 @@ import org.bukkit.entity.Player;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -46,10 +49,13 @@ final class PaperEffects implements ObjectDisplays.Particles {
     private final Server server;
     private final Budget budget;
     private final ParticleViewers audience;
+    private final LinkVfxBridge link;
+    private final Set<Outline> outlines = new HashSet<>();
     private long sent;
 
     PaperEffects(Server server, int perViewerPerTick, int totalPerTick) {
         this.server = server;
+        this.link = new LinkVfxBridge(server);
         this.audience = new ParticleViewers(server);
         this.budget = new Budget(perViewerPerTick, totalPerTick);
     }
@@ -71,7 +77,11 @@ final class PaperEffects implements ObjectDisplays.Particles {
         for (var candidate : audience.candidates(world, at.getX()-RANGE, at.getX()+RANGE)) {
             var delta = candidate.position().subtract(center);
             int stride = distanceStride(delta.dot(delta));
-            if (stride > 0) viewers.add(candidate.player(), budget.reserveRing(tick, candidate.player().getUniqueId(), stride));
+            if (stride == 0) continue;
+            var player = candidate.player();
+            stride = budget.reserveRing(tick, player.getUniqueId(), stride);
+            if (stride > 0 && !link.burst(player, at, shape.primary, shape.accent, .85f, RING_POINTS / stride))
+                viewers.add(player, stride);
         }
         if (viewers.ends.isEmpty()) return;
         var main = new Particle.DustOptions(Color.fromRGB(shape.primary), 1.35f);
@@ -97,21 +107,11 @@ final class PaperEffects implements ObjectDisplays.Particles {
     }
 
     private void ring(Location center, double height) {
-        draw(center, height, RING, 1, 1);
+        draw(center, height, RING, 1, 1, BLUE, null, null);
     }
 
     static Vec3 boundaryUnit(boolean box, int index) {
         return (box ? UNIT_BOX : UNIT_CIRCLE)[index];
-    }
-
-    void boundary(Location center, double height, AreaShape shape) {
-        if (!budget.enabled() || !audience.any()) return;
-        switch (shape) {
-            case AreaShape.Box box -> draw(center, height, UNIT_BOX, box.width() / 2, box.depth() / 2);
-            case AreaShape.Sphere sphere -> draw(center, height, UNIT_CIRCLE, sphere.radius(), sphere.radius());
-            case AreaShape.Cylinder cylinder -> draw(center, height, UNIT_CIRCLE, cylinder.radius(), cylinder.radius());
-            default -> throw new IllegalArgumentException("Unsupported zone shape");
-        }
     }
 
     private static final Particle.DustOptions WARNING = new Particle.DustOptions(Color.fromRGB(255, 63, 18), 1.5f);
@@ -125,22 +125,106 @@ final class PaperEffects implements ObjectDisplays.Particles {
         return new Vec3(Math.cos(angle) * scale, 0, Math.sin(angle) * scale);
     }
 
-    void warning(Location center, AreaShape shape, Vec3 direction) {
-        if (!budget.enabled() || !audience.any()) return;
-        if (shape instanceof AreaShape.Cylinder cylinder) {
-            draw(center, .12, UNIT_CIRCLE, cylinder.radius(), cylinder.radius(), WARNING);
-        } else if (shape instanceof AreaShape.Sector sector) {
-            var offsets = new Vec3[RING_POINTS];
+    CombatWorld.AreaVisual outline(Location center, LivingEntity anchor, AreaShape shape, Vec3 direction,
+                                    int ticks, boolean hostile, boolean zone) {
+        var projection = LinkVfxBridge.Projection.of(shape, direction, zone);
+        if (!budget.enabled() || projection == null) return null;
+        var offsets = shape instanceof AreaShape.Box ? UNIT_BOX : UNIT_CIRCLE;
+        if (shape instanceof AreaShape.Sector sector) {
+            offsets = new Vec3[RING_POINTS];
             for (int i = 0; i < offsets.length; i++) offsets[i] = sectorOffset(sector, direction, i);
-            draw(center, .12, offsets, sector.radius(), sector.radius(), WARNING);
+        }
+        var outline = new Outline(center, anchor, offsets, projection, ticks, hostile, zone);
+        outlines.add(outline);
+        return outline;
+    }
+
+    void tick() {
+        for (var outline : outlines) outline.update(false);
+    }
+
+    private final class Outline implements CombatWorld.AreaVisual {
+        final Location origin;
+        final LivingEntity anchor;
+        final Vec3[] offsets;
+        final LinkVfxBridge.Projection projection;
+        final int start = server.getCurrentTick(), duration;
+        final boolean hostile, zone;
+        final Map<UUID, LinkVfxBridge.Mark> marks = new HashMap<>();
+        final Set<UUID> nearby = new HashSet<>();
+        Location decalOrigin;
+        int lastDraw = start - 3;
+
+        Outline(Location origin, LivingEntity anchor, Vec3[] offsets, LinkVfxBridge.Projection projection,
+                int duration, boolean hostile, boolean zone) {
+            this.origin = origin;
+            this.anchor = anchor;
+            this.offsets = offsets;
+            this.projection = projection;
+            this.duration = duration;
+            this.hostile = hostile;
+            this.zone = zone;
+        }
+
+        @Override public void refresh() { update(true); }
+
+        void update(boolean refresh) {
+            int now = server.getCurrentTick();
+            if (now - start >= duration) return;
+            if (!refresh && lastDraw == now) return;
+            nearby.clear();
+            var center = anchor == null ? origin : anchor.getBoundingBox().getCenter().toLocation(anchor.getWorld());
+            decalOrigin = anchor == null ? center : center.clone().subtract(anchor.getLocation());
+            double x = offsets == UNIT_BOX ? projection.width() / 2 : projection.radius();
+            double z = offsets == UNIT_BOX ? projection.depth() / 2 : projection.radius();
+            if (refresh || now - lastDraw >= 3) lastDraw = now;
+            draw(center, zone ? (anchor == null ? .08 : 0) : .12, offsets, x, z,
+                    hostile ? WARNING : BLUE, this, null);
+            marks.entrySet().removeIf(entry -> {
+                if (nearby.contains(entry.getKey())) return false;
+                entry.getValue().cancel();
+                return true;
+            });
+        }
+
+        boolean vanilla(Player player, int now) {
+            var id = player.getUniqueId();
+            nearby.add(id);
+            var before = marks.get(id);
+            // An entity-relative effect is invisible until the client tracks the anchor.
+            if (anchor != null && anchor != player && !anchor.isTrackedBy(player)) {
+                if (before != null) marks.remove(id).cancel();
+                return before != null || now == lastDraw;
+            }
+            var mark = link.reconcile(before, player, decalOrigin, projection, hostile, duration, now - start,
+                    anchor == null ? -1 : anchor.getEntityId());
+            if (mark == null) {
+                marks.remove(id);
+                return before != null || now == lastDraw;
+            }
+            marks.put(id, mark);
+            return false;
+        }
+
+        @Override public void close() {
+            outlines.remove(this);
+            marks.values().forEach(LinkVfxBridge.Mark::cancel);
+            marks.clear();
         }
     }
 
-    private void draw(Location center, double height, Vec3[] offsets, double halfX, double halfZ) {
-        draw(center, height, offsets, halfX, halfZ, BLUE);
+    void impact(Location center, AreaShape shape, Vec3 direction, ParticleShape palette) {
+        if (!budget.enabled() || !audience.any()) return;
+        var projection = LinkVfxBridge.Projection.of(shape, direction, false);
+        if (projection == null) return;
+        draw(center, .65, RING, 1, 1, new Particle.DustOptions(Color.fromRGB(palette.primary), 1.4f),
+                null, new Impact(projection, palette));
     }
 
-    private void draw(Location center, double height, Vec3[] offsets, double halfX, double halfZ, Particle.DustOptions tint) {
+    private record Impact(LinkVfxBridge.Projection projection, ParticleShape palette) {}
+
+    private void draw(Location center, double height, Vec3[] offsets, double halfX, double halfZ,
+                      Particle.DustOptions tint, Outline outline, Impact impact) {
         var world = center.getWorld();
         double padding = offsets == RING ? 0 : Math.max(halfX, halfZ);
         double radius = RANGE + padding;
@@ -154,7 +238,18 @@ final class PaperEffects implements ObjectDisplays.Particles {
             double dx = viewer.x() - center.getX(), dy = viewer.y() - center.getY(), dz = viewer.z() - center.getZ();
             int stride = offsets == RING ? distanceStride(dx * dx + dy * dy + dz * dz)
                     : boundaryStride(dx, dy - height, dz, offsets == UNIT_BOX, halfX, halfZ);
-            if (stride != 0) viewers.add(player, budget.reserveRing(tick, player.getUniqueId(), stride));
+            if (stride == 0 || outline != null && !outline.vanilla(player, tick)) continue;
+            if (impact != null) link.impact(player, center, impact.projection, impact.palette.primary,
+                    impact.palette.accent, stride == 1);
+            stride = budget.reserveRing(tick, player.getUniqueId(), stride);
+            if (stride == 0) continue;
+            if (offsets == RING) {
+                int main = impact == null ? 0x40a1ff : impact.palette.primary;
+                int accent = impact == null ? 0xe0f7ff : impact.palette.accent;
+                if (link.burst(player, center, main, accent, impact == null ? .55f : 1.3f,
+                        (impact == null ? RING_POINTS : 160) / stride)) continue;
+            }
+            viewers.add(player, stride);
         }
         if (viewers.ends.isEmpty()) return;
 
@@ -163,10 +258,24 @@ final class PaperEffects implements ObjectDisplays.Particles {
             if (recipients.isEmpty()) continue;
             var offset = offsets[i];
             var color = i % (RING_POINTS / 4) == 0 ? WHITE : tint;
-            world.spawnParticle(Particle.DUST, recipients, null, center.getX() + offset.x() * halfX, center.getY() + height,
-                    center.getZ() + offset.z() * halfZ, 1, 0, 0, 0, 0, color, true);
+            double x = center.getX() + offset.x() * halfX, z = center.getZ() + offset.z() * halfZ;
+            double y = center.getY() + height;
+            if (outline != null) y = visibleHeight(world, x, y, z);
+            world.spawnParticle(Particle.DUST, recipients, null, x, y, z, 1, 0, 0, 0, 0, color, true);
             sent += recipients.size();
         }
+    }
+
+    // Raise buried dots on steps without loading chunks or projecting onto distant ceilings.
+    private static double visibleHeight(World world, double x, double y, double z) {
+        int bx = (int) Math.floor(x), bz = (int) Math.floor(z), by = (int) Math.floor(y);
+        if (!world.isChunkLoaded(bx >> 4, bz >> 4) || by < world.getMinHeight()) return y;
+        for (int i = by; i <= by + 2 && i < world.getMaxHeight(); i++) {
+            var block = world.getBlockAt(bx, i, bz);
+            if (block.isPassable()) break;
+            y = Math.max(y, block.getBoundingBox().getMaxY() + .12);
+        }
+        return y;
     }
 
     static int boundaryStride(double x, double y, double z, boolean box, double halfX, double halfZ) {

@@ -235,7 +235,7 @@ public final class ZoneEngine implements AutoCloseable {
             if (zone.anchor(actor)) {
                 active.remove(zone.id);
                 unlink(zone);
-                if (zone.visual != null) {
+                if (zone.visual != null || zone.boundary != null) {
                     if (stopped == null) stopped = new ArrayList<>();
                     stopped.add(zone);
                 }
@@ -285,6 +285,7 @@ public final class ZoneEngine implements AutoCloseable {
         final Set<UUID> members = new LinkedHashSet<>();
         long due;
         UUID visual;
+        CombatWorld.AreaVisual boundary;
 
         Zone(long id, UUID caster, UUID center, GroundPoint point, String skillId, ZoneSpec spec,
              Listener effects, long castId) {
@@ -302,13 +303,16 @@ public final class ZoneEngine implements AutoCloseable {
         }
 
         void startVisual() {
-            var fx = spec.fx();
-            if (fx == null) return;
             try {
-                if (fx.id().equals(Action.Fx.BOUNDARY)) {
-                    world.zoneBoundary(caster, center, point, spec.shape());
-                    return;
-                }
+                boundary = world.boundary(caster, center, point, spec);
+                refreshBoundary();
+            } catch (RuntimeException error) {
+                visualError(error);
+            }
+            if (!current(id)) { stopVisual(); return; }
+            var fx = spec.fx();
+            if (fx == null || fx.id().equals(Action.Fx.BOUNDARY)) return;
+            try {
                 visual = world.startZoneFx(fx, caster, center, point);
                 if (!current(id)) stopVisual();
             } catch (RuntimeException error) {
@@ -316,7 +320,19 @@ public final class ZoneEngine implements AutoCloseable {
             }
         }
 
+        void refreshBoundary() {
+            if (boundary == null) return;
+            try { boundary.refresh(); }
+            catch (RuntimeException error) { visualError(error); }
+        }
+
         void stopVisual() {
+            if (boundary != null) {
+                var open = boundary;
+                boundary = null;
+                try { open.close(); }
+                catch (RuntimeException error) { visualError(error); }
+            }
             if (visual == null) return;
             var instance = visual;
             visual = null;
@@ -369,8 +385,7 @@ public final class ZoneEngine implements AutoCloseable {
                 if (next.size() == spec.limit()) break;
             }
             if (!expireOnly) updateMembers(next);
-            if (!expireOnly && now > started && now < expires && spec.fx() != null
-                    && spec.fx().id().equals(Action.Fx.BOUNDARY) && current(id)) startVisual();
+            if (!expireOnly && now > started && now < expires && current(id)) refreshBoundary();
             if ((expireOnly || now == expires) && current(id)) {
                 if (spec.onResolve() != null && anchored()) resolve(next);
                 for (UUID target : next) if (!emit(target, spec.onExpire())) return;

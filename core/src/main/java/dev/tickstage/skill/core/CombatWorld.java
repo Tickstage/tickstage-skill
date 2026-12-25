@@ -7,6 +7,7 @@ import dev.tickstage.skill.core.projectile.ProjectileWorld;
 import dev.tickstage.skill.core.geometry.AreaQuery;
 import dev.tickstage.skill.core.geometry.GroundPoint;
 import dev.tickstage.skill.core.geometry.AreaShape;
+import dev.tickstage.skill.core.zone.ZoneSpec;
 import dev.tickstage.skill.core.motion.MotionWorld;
 import java.util.Optional;
 import java.util.Set;
@@ -23,6 +24,23 @@ public interface CombatWorld {
     default CombatAnimation combatAnimation(UUID actor, String clip) { return null; }
 
     default void telegraph(UUID caster, GroundPoint point, Aim aim, AreaShape shape) {}
+
+    /** One visual per cast step or zone. Refresh never restarts its lifetime. */
+    interface AreaVisual extends AutoCloseable {
+        void refresh();
+        @Override default void close() {}
+    }
+
+    default AreaVisual warning(UUID caster, GroundPoint point, Aim aim, AreaShape shape, int ticks) {
+        return () -> telegraph(caster, point, aim, shape);
+    }
+
+    default AreaVisual boundary(UUID caster, UUID center, GroundPoint point, ZoneSpec spec) {
+        return spec.fx() != null && spec.fx().id().equals(Action.Fx.BOUNDARY)
+                ? () -> zoneBoundary(caster, center, point, spec.shape()) : null;
+    }
+
+    default void areaImpact(UUID caster, UUID center, UUID target, GroundPoint point, Aim aim, Action.Area area) {}
 
     default boolean combatAvailable() { return true; }
 

@@ -11,6 +11,7 @@ import dev.tickstage.skill.core.ExtensionCall;
 import dev.tickstage.skill.core.ExtensionSignature;
 import dev.tickstage.skill.core.geometry.GroundPoint;
 import dev.tickstage.skill.core.geometry.AreaShape;
+import dev.tickstage.skill.core.zone.ZoneSpec;
 import dev.tickstage.skill.core.combat.Attributes;
 import dev.tickstage.skill.core.combat.DamagePipeline;
 import org.bukkit.FluidCollisionMode;
@@ -315,24 +316,49 @@ final class PaperCombatWorld implements CombatWorld {
         return PaperGround.active(living(caster), point);
     }
 
-    @Override public void telegraph(UUID caster, GroundPoint point, Aim aim, AreaShape shape) {
-        var source = living(caster);
-        if (source == null || point != null && !PaperGround.active(source, point)) return;
+    private Location origin(UUID center, GroundPoint point, Aim aim) {
+        var source = living(center);
+        if (source == null || point != null && !PaperGround.active(source, point)) return null;
+        if (point == null && aim == null) return source.getLocation();
         var pos = point == null ? aim.origin() : point.position();
-        var center = new Location(source.getWorld(), pos.x(), pos.y() - (point == null ? source.getEyeHeight() : 0), pos.z());
-        effects.warning(center, shape, aim == null ? null : aim.direction());
+        return new Location(source.getWorld(), pos.x(), pos.y() - (point == null ? source.getEyeHeight() : 0), pos.z());
     }
 
-    @Override public void zoneBoundary(UUID caster, UUID center, GroundPoint point, AreaShape shape) {
-        var anchor = living(center);
-        if (anchor == null) return;
-        if (point != null) {
-            if (!PaperGround.active(anchor, point)) return;
-            var pos = point.position();
-            effects.boundary(new Location(anchor.getWorld(), pos.x(), pos.y(), pos.z()), .08, shape);
-        } else {
-            effects.boundary(anchor.getBoundingBox().getCenter().toLocation(anchor.getWorld()), 0, shape);
+    @Override public AreaVisual warning(UUID caster, GroundPoint point, Aim aim, AreaShape shape, int ticks) {
+        var center = origin(caster, point, aim);
+        if (center == null) return null;
+        return effects.outline(center, point == null && aim == null ? living(caster) : null,
+                shape, aim == null ? new Vec3(0, 0, 1) : aim.direction(), ticks, true, false);
+    }
+
+    @Override public AreaVisual boundary(UUID caster, UUID center, GroundPoint point,
+                                         ZoneSpec spec) {
+        var at = origin(center, point, null);
+        if (at == null) return null;
+        return effects.outline(at, point == null ? living(center) : null, spec.shape(), null,
+                spec.durationTicks(), spec.target().hostile(), true);
+    }
+
+    @Override public void areaImpact(UUID caster, UUID center, UUID target, GroundPoint point, Aim aim, Action.Area area) {
+        if (!area.target().hostile() || area.effects().stream().noneMatch(Action.Damage.class::isInstance)) return;
+        var at = origin(center, point, aim);
+        if (at == null) return;
+        var palette = area.shape() instanceof AreaShape.Sector ? ParticleShape.WIND : ParticleShape.SOLAR;
+        for (var action : area.effects()) {
+            if (action instanceof Action.Fx fx && ParticleShape.find(fx.id()) != null) {
+                palette = ParticleShape.find(fx.id());
+                break;
+            }
         }
+        Vec3 direction = aim == null ? null : aim.direction();
+        if (direction == null && area.shape() instanceof AreaShape.Sector) {
+            var from = living(caster);
+            var to = living(target);
+            if (from == null || to == null) return;
+            var delta = to.getBoundingBox().getCenter().subtract(from.getBoundingBox().getCenter());
+            direction = new Vec3(delta.getX(), 0, delta.getZ());
+        }
+        effects.impact(at, area.shape(), direction, palette);
     }
 
     @Override public dev.tickstage.skill.core.CombatAnimation combatAnimation(UUID caster, String clip) {

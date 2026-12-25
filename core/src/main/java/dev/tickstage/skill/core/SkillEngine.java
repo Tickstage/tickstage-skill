@@ -12,6 +12,7 @@ import dev.tickstage.skill.core.projectile.Vec3;
 import dev.tickstage.skill.core.resource.ResourcePool;
 import dev.tickstage.skill.core.resource.ResourcePort;
 import dev.tickstage.skill.core.zone.ZoneEngine;
+import dev.tickstage.skill.core.geometry.AreaShape;
 import dev.tickstage.skill.core.geometry.AreaTarget;
 import dev.tickstage.skill.core.geometry.AreaQuery;
 import dev.tickstage.skill.core.geometry.GroundPoint;
@@ -24,6 +25,7 @@ import dev.tickstage.skill.core.object.ObjectEvent;
 import dev.tickstage.skill.core.object.ObjectSnapshot;
 import dev.tickstage.skill.core.variable.Variables;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -560,7 +562,7 @@ public final class SkillEngine implements AutoCloseable {
     private void finish(Cast cast) {
         if (cast == trigger || active.remove(cast.caster, cast)) {
             if (cast == trigger) trigger = null;
-            warnings.remove(cast);
+            cast.stopWarnings();
             cast.handle.endedAt = now;
             cast.claim.release();
             unschedule(cast);
@@ -603,6 +605,8 @@ public final class SkillEngine implements AutoCloseable {
             if (!cast.checkModel(initial)) return CastResult.MODEL_UNAVAILABLE;
             if (cast.released && cast.animation != null && now >= cast.handle.startedAt() + cast.handle.endTick())
                 return CastResult.ACCEPTED;
+            if (!initial && (cast.released || cast.handle.hitTick() <= cast.handle.windupTicks()))
+                cast.stopWarnings();
             if (!cast.released) {
                 boolean windup = initial && cast.handle.windupTicks() > 0;
                 var charge = cast.skill.charge();
@@ -734,9 +738,9 @@ public final class SkillEngine implements AutoCloseable {
                 if (windup) {
                     cast.scheduleAfter(cast.handle.windupTicks());
                     if (cast.skill.release().size() == 1 && cast.skill.release().getFirst() instanceof Action.Area area
-                            && area.target() == AreaTarget.MOB_PLAYERS && (cast.aim != null || cast.point != null)) {
+                            && area.target() == AreaTarget.MOB_PLAYERS) {
                         warnings.add(cast);
-                        cast.warn();
+                        cast.warn(area.shape(), Math.max(cast.handle.windupTicks(), cast.handle.hitTick()));
                     }
                     return CastResult.ACCEPTED;
                 }
@@ -996,20 +1000,56 @@ public final class SkillEngine implements AutoCloseable {
         void refreshWarning() {
             long until = handle.hitTick() < 0 ? due : handle.startedAt() + handle.hitTick();
             if (!running() || until <= now || (until - now) % 3 != 0) return;
-            if (authorized()) warn();
-            else if (running()) {
+            if (authorized()) {
+                if (visuals != null) for (var visual : visuals) refresh(visual);
+            } else if (running()) {
                 handle.result = CastResult.NOT_AUTHORIZED;
                 handle.phase = CastStatus.Phase.FAILED;
                 finish(this);
             }
         }
 
-        void warn() {
+        List<CombatWorld.AreaVisual> visuals;
+
+        void warn(AreaShape shape, int duration) {
             try {
-                world.telegraph(caster, point, aim, ((Action.Area) skill.release().getFirst()).shape());
+                var visual = world.warning(caster, point, aim, shape, duration);
+                if (visual == null) return;
+                if (!running()) { visual.close(); return; }
+                if (visuals == null) visuals = new ArrayList<>();
+                visuals.add(visual);
+                refresh(visual);
             } catch (RuntimeException error) {
                 report(caster, skill.id(), error);
             }
+        }
+
+        void refresh(CombatWorld.AreaVisual visual) {
+            try { visual.refresh(); }
+            catch (RuntimeException error) { report(caster, skill.id(), error); }
+        }
+
+        void stopWarnings() {
+            warnings.remove(this);
+            var open = visuals;
+            visuals = null;
+            if (open == null) return;
+            for (var visual : open) {
+                try { visual.close(); }
+                catch (RuntimeException error) { report(caster, skill.id(), error); }
+            }
+        }
+
+        // Timeline actions are flattened to delays. A repeated telegraph lasts until its next pulse.
+        int warningDuration() {
+            var actions = skill.release();
+            if (actions.get(index) instanceof Action.Repeat repeat && iteration + 1 < repeat.count())
+                return repeat.intervalTicks();
+            for (int i = index + 1; i < actions.size(); i++) {
+                if (actions.get(i) instanceof Action.Delay delay) return delay.ticks();
+                if (actions.get(i) instanceof Action.Area) break;
+            }
+            return 1;
         }
 
         boolean warned;
@@ -1111,7 +1151,7 @@ public final class SkillEngine implements AutoCloseable {
             if (action instanceof Action.Area area) select(caster, target, aim, point, area, skill.id(), this, power);
             else if (action instanceof Action.Telegraph warning) {
                 warned = true;
-                world.telegraph(caster, point, aim, warning.shape());
+                warn(warning.shape(), warningDuration());
             } else if (action instanceof Action.Projectile shot) {
                 launch(this, current, shot, directed || shot.mobPlayers());
             } else if (aim != null && action instanceof Action.Motion move) {
@@ -1130,7 +1170,12 @@ public final class SkillEngine implements AutoCloseable {
         var query = new AreaQuery.Search(caster, center, target, aim, point, area.shape(), area.limit(), area.sight(),
                 area.target(), area.selection().sort(), actor -> source.running() && (caster.equals(actor) || source.permitsRecipient(actor))
                         && effects.matches(power, caster, actor, area.selection().where()));
-        for (var victim : world.areas().select(query)) {
+        var victims = world.areas().select(query);
+        if (source.running()) {
+            try { world.areaImpact(caster, center, target, point, aim, area); }
+            catch (RuntimeException error) { report(caster, skillId, error); }
+        }
+        for (var victim : victims) {
             if (!source.running() || !world.active(caster) || !dispatch.current(caster)) return;
             if (!world.active(victim) || !dispatch.current(victim)) continue;
             if (area.target() == AreaTarget.MOB_PLAYERS && !source.permitsRecipient(victim)) continue;

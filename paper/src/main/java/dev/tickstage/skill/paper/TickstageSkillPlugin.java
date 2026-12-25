@@ -722,6 +722,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         actions.refresh();
         combos.tick();
         engine.tick();
+        effects.tick();
         buffered.tick(this::replay);
         passives.tick();
         syncControls();

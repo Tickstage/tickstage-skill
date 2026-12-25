@@ -496,6 +496,33 @@ class ZoneEngineTest {
                 name, AreaTarget.ENEMIES, new Action.Fx(id, Action.Fx.Anchor.CASTER), null, AreaQuery.Selection.DEFAULT);
     }
 
+    @Test void boundaryHandlesCloseOnReplacementForgetExpirationAndShutdown() {
+        var stopped = new ArrayList<Integer>();
+        var host = new World() {
+            int started;
+            @Override public AreaVisual boundary(UUID caster, UUID center, GroundPoint point, ZoneSpec spec) {
+                int id = ++started;
+                return new AreaVisual() {
+                    public void refresh() { assertFalse(stopped.contains(id)); }
+                    public void close() { stopped.add(id); }
+                };
+            }
+        };
+        try (var zones = new ZoneEngine(host, (id, caster, target, center, skill, effects) -> {})) {
+            var spec = visual("ice", Action.Fx.BOUNDARY);
+            zones.create(CASTER, A, "ice", spec);
+            zones.create(CASTER, A, "ice", spec);
+            assertEquals(List.of(1), stopped);
+            zones.forget(CASTER);
+            assertEquals(List.of(1, 2), stopped);
+            zones.create(CASTER, A, "ice", spec);
+            for (int i = 0; i < 6; i++) zones.tick();
+            assertEquals(List.of(1, 2, 3), stopped);
+            zones.create(CASTER, A, "ice", spec);
+        }
+        assertEquals(List.of(1, 2, 3, 4), stopped);
+    }
+
     @Test void boundariesAreIndependentOfVictimCountAndNeverRedrawnOnExpiry() {
         var times = new ArrayList<Long>();
         var host = new World() {

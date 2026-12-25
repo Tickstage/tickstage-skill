@@ -45,6 +45,90 @@ class SkillEngineTest {
             List.of(actions), java.util.Map.of(), Skill.Target.ENEMY, 0, 1);
     }
 
+    @Test void simultaneousWarningsCloseIndependentlyBeforeImpactAndOnRetirement() {
+        var live = new HashSet<UUID>();
+        var closed = new ArrayList<UUID>();
+        var host = new World() {
+            @Override public AreaVisual warning(UUID caster, GroundPoint point, Aim aim, AreaShape shape, int ticks) {
+                assertEquals(6, ticks);
+                assertTrue(live.add(caster));
+                return new AreaVisual() {
+                    public void refresh() { assertTrue(live.contains(caster)); }
+                    public void close() { assertTrue(live.remove(caster)); closed.add(caster); }
+                };
+            }
+
+            @Override public void areaImpact(UUID caster, UUID center, UUID target, GroundPoint point, Aim aim, Action.Area area) {
+                assertFalse(live.contains(caster));
+                throw new IllegalStateException("Optional renderer unavailable");
+            }
+        };
+        host.canAim = true;
+        var shape = new AreaShape.Sector(6, 4, 90);
+        var area = new Action.Area(shape, AreaAnchor.CASTER, 8, false, List.of(HIT),
+                AreaTarget.MOB_PLAYERS, AreaQuery.Selection.DEFAULT);
+        var windup = new Skill("arc", "Arc", 6, new Skill.Preparation(6, true, null, null), 0,
+                List.of(area), Map.of(), Skill.Target.AIM, 0, 1);
+        var timeline = new Skill("delay", "Delay", 6, new Skill.Preparation(0, true, null, null), 0,
+                List.of(new Action.Telegraph(shape, AreaAnchor.CASTER), new Action.Delay(6), area),
+                Map.of(), Skill.Target.AIM, 0, 1);
+        try (var control = new SkillEngine(host)) {
+            assertEquals(ACCEPTED, control.cast(A, null, windup));
+            assertEquals(ACCEPTED, control.cast(C, null, timeline));
+            assertEquals(Set.of(A, C), live);
+            control.tick();
+            assertTrue(control.interrupt(A));
+            assertEquals(Set.of(C), live);
+            for (int i = 1; i < 6; i++) control.tick();
+            assertEquals(1, host.hits.size());
+            assertEquals(List.of(A, C), closed);
+            assertEquals(ACCEPTED, control.cast(C, null, timeline));
+            assertEquals(ACCEPTED, control.cast(A, null, windup));
+            control.retireSkills(Set.of("delay"));
+            assertEquals(Set.of(A), live);
+        }
+        assertEquals(List.of(A, C, C, A), closed);
+        assertTrue(live.isEmpty());
+    }
+
+    @Test void markerWarningLastsUntilHitAndClosesBeforeDamage() {
+        var closed = new ArrayList<Integer>();
+        var host = new World() {
+            int tick;
+            @Override public CombatAnimation combatAnimation(UUID caster, String clip) {
+                return new CombatAnimation() {
+                    public int releaseTick() { return 3; }
+                    public int hitTick() { return 6; }
+                    public int endTick() { return 9; }
+                    public boolean start() { return true; }
+                    public boolean active() { return true; }
+                    public void close() {}
+                };
+            }
+            @Override public AreaVisual warning(UUID caster, GroundPoint point, Aim aim, AreaShape shape, int ticks) {
+                assertEquals(6, ticks);
+                return new AreaVisual() {
+                    public void refresh() {}
+                    public void close() { closed.add(tick); }
+                };
+            }
+            @Override public void areaImpact(UUID caster, UUID center, UUID target, GroundPoint point, Aim aim, Action.Area area) {
+                assertEquals(List.of(6), closed);
+            }
+        };
+        host.canAim = true;
+        var area = new Action.Area(new AreaShape.Sector(6, 4, 90), AreaAnchor.CASTER, 8, false, List.of(HIT),
+                AreaTarget.MOB_PLAYERS, AreaQuery.Selection.DEFAULT);
+        var skill = new Skill("arc", "Arc", 6, new Skill.Preparation(0, true, null, null, "strike"), 0,
+                List.of(area), Map.of(), Skill.Target.AIM, 0, 1);
+        try (var control = new SkillEngine(host)) {
+            assertEquals(ACCEPTED, control.cast(A, null, skill));
+            for (host.tick = 1; host.tick <= 9; host.tick++) control.tick();
+            assertEquals(1, host.hits.size());
+            assertEquals(List.of(6), closed);
+        }
+    }
+
     @Test void revokedAccessStopsWindupAndManualOrAutomaticChargeWithoutSpending() {
         var pools = new ResourcePool(Map.of("mana", new ResourceDefinition(20, 20, 0)));
         try (var guarded = new SkillEngine(world, pools)) {
