@@ -27,12 +27,7 @@ final class SkillLoadout {
     // Compare deadlines rather than ticking counters. The client animates between snapshots.
     record Slot(String id, String label, int total, long readyAt, String hint, boolean available, boolean charge) {
         int remaining(long now) { return (int) Math.clamp(readyAt - now, 0L, total); }
-        Object[] fields(int index, long now, boolean predict) {
-            int remaining = remaining(now);
-            return new Object[]{index, id, label, KEYS.substring(index, index + 1), (int) KEYS.charAt(index),
-                    COLORS[index % COLORS.length], remaining, total, remaining == 0 ? 1 : 0, 1, hint,
-                    available, predict, 40};
-        }
+        int color(int index) { return COLORS[index % COLORS.length]; }
     }
 
     static Slot describe(SkillEngine engine, UUID player, Skill skill) {

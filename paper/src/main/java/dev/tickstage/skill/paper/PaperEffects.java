@@ -49,16 +49,17 @@ final class PaperEffects implements ObjectDisplays.Particles {
     private final Server server;
     private final Budget budget;
     private final ParticleViewers audience;
-    private final LinkVfxBridge link;
+    private LinkVfxBridge link = LinkVfxBridge.NONE;
     private final Set<Outline> outlines = new HashSet<>();
     private long sent;
 
     PaperEffects(Server server, int perViewerPerTick, int totalPerTick) {
         this.server = server;
-        this.link = new LinkVfxBridge(server);
         this.audience = new ParticleViewers(server);
         this.budget = new Budget(perViewerPerTick, totalPerTick);
     }
+
+    void attachLink(LinkVfxBridge link) { this.link = link; }
 
     ParticleViewers audience() { return audience; }
 

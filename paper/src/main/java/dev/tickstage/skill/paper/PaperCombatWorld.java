@@ -40,11 +40,11 @@ final class PaperCombatWorld implements CombatWorld {
     private final ExternalActions actions;
     private final Runnable syncControls;
     private static int skillDamageDepth;
-    private LinkSkillHud hud;
+    private LinkBridge link;
 
-    void attachHud(LinkSkillHud hud) { this.hud = hud; }
+    void attachLink(LinkBridge link) { this.link = link; }
 
-    private LinkCombatNumbers numbers() { return hud == null ? null : hud.numbers(); }
+    private LinkBridge.Numbers numbers() { return link == null ? null : link.numbers(); }
 
     static boolean skillDamageActive() { return skillDamageDepth > 0; }
 

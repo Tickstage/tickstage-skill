@@ -57,7 +57,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
     private PaperSkillService service;
     private PaperFxService fxService;
     private SkillFeedback feedback;
-    private LinkSkillHud hud;
+    private LinkBridge link;
     private PassiveListener passives;
     private PlayerSkillLevels levels;
     private ExternalParty externalParty;
@@ -160,7 +160,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(new ActorRemovalListener(engine::forget, engine::detach), this);
         casts = new CastMetrics(engine, SAMPLE_WINDOW);
         feedback = new SkillFeedback(getServer(), engine, labels(),
-                getConfig().getBoolean("feedback.action-bar", true), player -> hud != null && hud.active(player));
+                getConfig().getBoolean("feedback.action-bar", true), player -> link != null && link.active(player));
         levels = new PlayerSkillLevels(getServer().getServicesManager(), getLogger(),
                 getConfig().getString("level-provider", ""), System::nanoTime, packs.apiOnly());
         if (levels.selector() != null) getServer().getPluginManager().registerEvents(levels.selector(), this);
@@ -177,14 +177,14 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(this, this);
         getServer().getPluginManager().registerEvents(new SkillInputListener(
                 () -> catalog.bindings(), this::activate), this);
-        hud = new LinkSkillHud(this, engine, service, this::loadout, this::castFromHud);
-        combat.attachHud(hud);
+        link = new LinkBridge(new LinkBridge.Context(this, engine, service, this::loadout, this::castFromHud), effects);
+        combat.attachLink(link);
         ticker = getServer().getScheduler().runTaskTimer(this, this::tick, 1, 1);
     }
 
     @Override
     public void onDisable() {
-        if (hud != null) hud.close();
+        if (link != null) link.close();
         if (fxService != null) {
             fxService.close();
             getServer().getServicesManager().unregister(TickstageFxApi.class, fxService);
@@ -240,7 +240,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
 
     @EventHandler
     public void quit(PlayerQuitEvent event) {
-        hud.clear(event.getPlayer());
+        link.clear(event.getPlayer());
         detach(event.getPlayer());
     }
 
@@ -552,7 +552,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
                         && levels.level(actor, skill) >= level : () -> sender.hasPermission(ADMIN));
         if (result == CastResult.RECOVERING && offer != null && offer.test(engine.recoveryRemaining(actor)))
             return false;
-        if (caster instanceof Player player) hud.sync(player, false);
+        if (caster instanceof Player player) link.sync(player, false);
         boolean displayed = sender == caster && caster instanceof Player && feedback.show(actor, skill, result);
         if (boundInput && displayed) return result == CastResult.ACCEPTED;
         if (result == CastResult.INVALID_TARGET && skill.pointTarget()) {
@@ -719,7 +719,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         service.published(retired);
         if (displays != null) displays.replaceStyles(styles());
         feedback.refresh(labels(), retired);
-        hud.refresh(true);
+        link.refresh(true);
         passives.reload(catalog.passives(), catalog.skills(), retired);
         combos.clearCombos(retiredCombos);
         buffered.retire(retired, retiredCombos);
@@ -755,7 +755,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         buffered.tick(this::replay);
         passives.tick();
         syncControls();
-        if (engine.currentTick() % 4 == 0) hud.refresh(false);
+        if (engine.currentTick() % 4 == 0) link.refresh(false);
         feedback.tick();
         bridge.watch().tick();
         if (displays != null) displays.tick(engine);
