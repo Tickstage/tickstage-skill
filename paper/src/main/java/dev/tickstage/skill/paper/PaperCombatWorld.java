@@ -40,6 +40,11 @@ final class PaperCombatWorld implements CombatWorld {
     private final ExternalActions actions;
     private final Runnable syncControls;
     private static int skillDamageDepth;
+    private LinkSkillHud hud;
+
+    void attachHud(LinkSkillHud hud) { this.hud = hud; }
+
+    private LinkCombatNumbers numbers() { return hud == null ? null : hud.numbers(); }
 
     static boolean skillDamageActive() { return skillDamageDepth > 0; }
 
@@ -254,7 +259,10 @@ final class PaperCombatWorld implements CombatWorld {
         if (caster == null || entity == null || caster.getWorld() != entity.getWorld()) return;
         if (!Double.isFinite(amount) || amount > Float.MAX_VALUE || amount <= 0)
             throw new IllegalArgumentException("治疗超出范围");
+        var feedback = numbers();
+        double before = feedback == null ? 0 : entity.getHealth();
         entity.heal(amount);
+        if (feedback != null) feedback.heal(entity, entity.getHealth() - before);
     }
 
     @Override
@@ -264,7 +272,11 @@ final class PaperCombatWorld implements CombatWorld {
             return DamageResult.unknown();
         skillDamageDepth++;
         try {
-            return commit(request, caster, victim);
+            var feedback = numbers();
+            double shield = feedback == null ? 0 : victim.getAbsorptionAmount();
+            var result = commit(request, caster, victim);
+            if (feedback != null) feedback.damage(victim, request, result, shield - victim.getAbsorptionAmount());
+            return result;
         } finally {
             skillDamageDepth--;
         }

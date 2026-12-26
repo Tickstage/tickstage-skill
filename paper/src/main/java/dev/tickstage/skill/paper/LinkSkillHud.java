@@ -27,6 +27,7 @@ final class LinkSkillHud implements Listener {
     private final Listener inputs = new Listener() {};
     private final Map<UUID, Snapshot> sent = new HashMap<>();
     private Binding link;
+    private LinkCombatNumbers numbers;
     private boolean warned;
 
     private record Snapshot(boolean prediction, List<SkillLoadout.Slot> slots) {}
@@ -58,6 +59,7 @@ final class LinkSkillHud implements Listener {
         if (api == null || link != null && link.api == api) return;
         close();
         try {
+            numbers = LinkCombatNumbers.bind(type, api);
             link = new Binding(type, api);
             listen(link.state, player -> sync(player.getPlayer(), true));
             listen(link.request, this::request);
@@ -83,6 +85,8 @@ final class LinkSkillHud implements Listener {
         warned = true;
         plugin.getLogger().log(java.util.logging.Level.WARNING, "Link skill HUD unavailable", failure);
     }
+
+    LinkCombatNumbers numbers() { return numbers; }
 
     boolean active(Player player) {
         return link != null && sent.containsKey(player.getUniqueId()) && link.capable(player);
@@ -111,16 +115,18 @@ final class LinkSkillHud implements Listener {
             var previous = sent.get(id);
             if (!force && snapshot.equals(previous)) return;
             var bar = new ArrayList<>();
+            // Replacing bindings closes the client remap screen. Cooldowns only change the bar.
+            boolean updateKeys = force || previous == null || !bindings(previous).equals(bindings(snapshot));
             var keys = new ArrayList<>();
             for (int i = 0; i < slots.size(); i++) {
                 var slot = slots.get(i);
                 bar.add(link.slot.newInstance(slot.fields(i, engine.currentTick(), predict)));
-                // Predicted presses use only castSeq. Charged skills additionally need a release edge.
-                if (!predict || slot.charge())
-                    keys.add(link.keybind.newInstance(keyId(slot.id()), slot.label(),
+                // M6a matches remaps to slots by exact skill ID, including predicted slots.
+                if (updateKeys)
+                    keys.add(link.keybind.newInstance(slot.id(), slot.label(),
                             (int) SkillLoadout.KEYS.charAt(i), slot.charge()));
             }
-            if (link.send(player, bar, keys, previous != null && needsKeys(previous)))
+            if (link.send(player, bar, keys))
                 sent.put(id, snapshot);
             else clear(player);
         } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
@@ -129,11 +135,11 @@ final class LinkSkillHud implements Listener {
         }
     }
 
-    private static boolean needsKeys(Snapshot bar) {
-        return !bar.prediction || bar.slots.stream().anyMatch(SkillLoadout.Slot::charge);
-    }
+    private record Key(String id, String label, boolean charge) {}
 
-    private static String keyId(String skill) { return "tskill:" + skill; }
+    private static List<Key> bindings(Snapshot bar) {
+        return bar.slots.stream().map(s -> new Key(s.id(), s.label(), s.charge())).toList();
+    }
 
     private void key(PlayerEvent event) throws ReflectiveOperationException {
         Player player = event.getPlayer();
@@ -142,11 +148,12 @@ final class LinkSkillHud implements Listener {
         boolean press = link.phase.invoke(event).toString().equals("PRESS");
         if (press && link.predicts(player)) return;
         for (var skill : loadout.apply(player)) {
-            if (!keyId(skill.id()).equals(id)) continue;
+            if (!skill.id().equals(id)) continue;
             if (press) cast.apply(player, skill);
             else if (skill.charge() != null && engine.preparing(player.getUniqueId(), skill.id()))
                 service.release(player.getUniqueId());
-            sync(player, true);
+            else return;
+            sync(player, false);
             return;
         }
     }
@@ -167,7 +174,7 @@ final class LinkSkillHud implements Listener {
         if (result == Result.ACCEPTED)
             link.confirm.invoke(link.ui, player, seq, remaining > 0 ? remaining : skill.cooldownTicks(), skill.windupTicks());
         else link.reject.invoke(link.ui, player, seq, reason(result), remaining);
-        sync(player, true);
+        sync(player, false);
     }
 
     private static String reason(Result result) {
@@ -189,7 +196,7 @@ final class LinkSkillHud implements Listener {
         if (link == null || previous == null) return;
         try {
             link.clear.invoke(link.ui, player);
-            if (needsKeys(previous)) link.keys.invoke(link.ui, player, List.of());
+            link.keys.invoke(link.ui, player, List.of());
         } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) { warn(failure); }
     }
 
@@ -197,6 +204,7 @@ final class LinkSkillHud implements Listener {
         HandlerList.unregisterAll(inputs);
         if (link != null) plugin.getServer().getOnlinePlayers().forEach(this::clear);
         sent.clear();
+        numbers = null;
         link = null;
     }
 
@@ -244,8 +252,8 @@ final class LinkSkillHud implements Listener {
             return (boolean) prediction.invoke(ui, player);
         }
 
-        boolean send(Player player, List<?> slots, List<?> bindings, boolean reset) throws ReflectiveOperationException {
-            if ((reset || !bindings.isEmpty()) && !(boolean) keys.invoke(ui, player, bindings)) return false;
+        boolean send(Player player, List<?> slots, List<?> bindings) throws ReflectiveOperationException {
+            if (!bindings.isEmpty() && !(boolean) keys.invoke(ui, player, bindings)) return false;
             return (boolean) sync.invoke(ui, player, bar.newInstance(true, slots));
         }
     }

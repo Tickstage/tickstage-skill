@@ -35,6 +35,17 @@ public final class DamagePipeline {
     @FunctionalInterface
     public interface Resolver {
         double resolve(DamageRequest request);
+
+        default Resolution resolveHit(DamageRequest request) {
+            return new Resolution(resolve(request), request.critical());
+        }
+    }
+
+    public record Resolution(double amount, boolean critical) {}
+
+    private interface HitResolver extends Resolver {
+        @Override Resolution resolveHit(DamageRequest request);
+        @Override default double resolve(DamageRequest request) { return resolveHit(request).amount(); }
     }
 
     @FunctionalInterface
@@ -71,11 +82,12 @@ public final class DamagePipeline {
 
     public DamageResult apply(DamageRequest request, BooleanSupplier current) {
         Objects.requireNonNull(request);
-        double amount = resolver.resolve(request);
+        var hit = resolver.resolveHit(request);
+        double amount = hit.amount();
         if (amount == 0) return complete(request, 0, new DamageResult(DamageResult.Outcome.IMMUNE, 0));
         if (!current.getAsBoolean()) return complete(request, 0, new DamageResult(DamageResult.Outcome.CANCELLED, 0));
-        var resolved = amount == request.amount() ? request : new DamageRequest(
-                request.caster(), request.target(), request.skillId(), amount, request.type(), request.castId(), request.objectId(), request.mobPlayers());
+        var resolved = amount == request.amount() && hit.critical() == request.critical() ? request : new DamageRequest(
+                request.caster(), request.target(), request.skillId(), amount, request.type(), request.castId(), request.objectId(), request.mobPlayers(), hit.critical());
         return complete(request, amount, Objects.requireNonNull(committer.commit(resolved)));
     }
 
@@ -92,9 +104,9 @@ public final class DamagePipeline {
     public static Resolver builtin(Attributes attributes, DoubleSupplier random) {
         Objects.requireNonNull(attributes);
         Objects.requireNonNull(random);
-        return request -> {
+        return (HitResolver) request -> {
             String type = request.type();
-            if (!type.equals("physical") && !type.equals("magic")) return request.amount();
+            if (!type.equals("physical") && !type.equals("magic")) return new Resolution(request.amount(), request.critical());
             var caster = request.caster();
             var target = request.target();
             double defense = attributes.get(target, type + "_defense");
@@ -104,9 +116,10 @@ public final class DamagePipeline {
             double reduction = Math.clamp(attributes.get(target, "damage_reduction"), 0, 1);
             double chance = Math.clamp(attributes.get(caster, "crit_chance"), 0, 1);
             double amount = request.amount() * (100 / (100 + remaining)) * (1 - reduction) * multiplier;
-            if (amount > 0 && chance > 0 && (chance == 1 || roll(random) < chance))
+            boolean critical = amount > 0 && chance > 0 && (chance == 1 || roll(random) < chance);
+            if (critical)
                 amount *= Math.max(1, attributes.get(caster, "crit_multiplier"));
-            return amount;
+            return new Resolution(amount, critical || request.critical());
         };
     }
 

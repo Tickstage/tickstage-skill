@@ -94,6 +94,10 @@ class DamagePipelineTest {
                 new Modifier("crit_multiplier", .5, 1), new Modifier("damage_multiplier", 0, 2)));
         var crit = DamagePipeline.builtin(attributes, () -> .299);
         var ordinary = DamagePipeline.builtin(attributes, () -> .3);
+        new DamagePipeline(crit, this::commit).apply(hit);
+        new DamagePipeline(ordinary, this::commit).apply(hit);
+        assertTrue(commits.get(0).critical());
+        assertFalse(commits.get(1).critical());
         assertEquals(150, crit.resolve(hit));
         assertEquals(75, ordinary.resolve(hit));
         var magic = new DamageRequest(caster, target, "strike", 100, "magic");

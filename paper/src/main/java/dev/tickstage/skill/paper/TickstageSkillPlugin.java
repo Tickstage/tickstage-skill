@@ -178,6 +178,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(new SkillInputListener(
                 () -> catalog.bindings(), this::activate), this);
         hud = new LinkSkillHud(this, engine, service, this::loadout, this::castFromHud);
+        combat.attachHud(hud);
         ticker = getServer().getScheduler().runTaskTimer(this, this::tick, 1, 1);
     }
 

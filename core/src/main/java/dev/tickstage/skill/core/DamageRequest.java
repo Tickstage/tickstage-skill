@@ -4,7 +4,12 @@ import java.util.Objects;
 import java.util.UUID;
 
 public record DamageRequest(UUID caster, UUID target, String skillId, double amount, String type,
-                            long castId, long objectId, boolean mobPlayers) {
+                            long castId, long objectId, boolean mobPlayers, boolean critical) {
+    public DamageRequest(UUID caster, UUID target, String skillId, double amount, String type,
+                         long castId, long objectId, boolean mobPlayers) {
+        this(caster, target, skillId, amount, type, castId, objectId, mobPlayers, false);
+    }
+
     public DamageRequest(UUID caster, UUID target, String skillId, double amount, String type, long castId, long objectId) {
         this(caster, target, skillId, amount, type, castId, objectId, false);
     }
