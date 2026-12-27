@@ -33,6 +33,7 @@ final class LinkBridge implements Listener {
     interface Adapter extends Listener {
         Object provider();
         Numbers numbers();
+        Runnable play(String id,dev.tickstage.skill.core.CastHandle handle,java.util.UUID target);
         LinkVfxBridge vfx();
         boolean active(Player player);
         void sync(Player player, boolean force);
@@ -67,6 +68,10 @@ final class LinkBridge implements Listener {
             detach();
             context.plugin.getLogger().warning("TickstageLink unavailable: " + failure);
         }
+    }
+
+    Runnable play(String id,dev.tickstage.skill.core.CastHandle handle,java.util.UUID target) {
+        return link==null ? null : link.play(id,handle,target);
     }
 
     Numbers numbers() { return link == null ? null : link.numbers(); }

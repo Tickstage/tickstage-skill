@@ -211,7 +211,7 @@ export interface Skill {
   maxLevel?: number;
   name?: string;
   target?: "self" | "aim" | "point" | { type?: "enemy" | "mob_player" | "ally" | "point"; range?: number };
-  cast?: { animation?: string; duration?: Duration; interruptible?: boolean; fx?: Fx };
+  cast?: { timeline?: string; animation?: string; duration?: Duration; interruptible?: boolean; fx?: Fx };
   charge?: { min?: Duration; max: Duration; maxScale?: number };
   recovery?: { duration: Duration };
   cooldown?: Duration;

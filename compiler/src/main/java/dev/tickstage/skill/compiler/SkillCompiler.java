@@ -111,10 +111,11 @@ public final class SkillCompiler {
         }
         int windup = 0;
         boolean interruptible = true;
-        String animation = null;
+        String animation = null, timeline = null;
         YamlValue visual = null;
         if (root.get("cast") != null) {
-            var cast = root.get("cast").fields("duration", "interruptible", "fx", "animation");
+            var cast = root.get("cast").fields("duration", "interruptible", "fx", "animation", "timeline");
+            if (cast.get("timeline") != null) timeline=cast.get("timeline").string();
             if (cast.get("animation") != null) {
                 animation = cast.get("animation").string();
                 if (cast.get("duration") != null || root.get("charge") != null || root.get("recovery") != null)
@@ -134,7 +135,7 @@ public final class SkillCompiler {
             throw visual.error("Point preparation FX requires target: point");
         if (target == Skill.Target.POINT && castFx != null && castFx.at() == Action.Fx.Anchor.TARGET)
             throw visual.error("Point preparation FX requires point, caster or origin");
-        var preparation = new Skill.Preparation(windup, interruptible, charge, castFx, animation);
+        var preparation = new Skill.Preparation(windup, interruptible, charge, castFx, animation, timeline);
         int recovery = root.get("recovery") == null ? 0
                 : ticks(root.get("recovery").fields("duration").require("duration"), 0);
         int cooldown = root.get("cooldown") == null ? 0 : ticks(root.get("cooldown"), 0);

@@ -15,6 +15,7 @@ import java.util.UUID;
 
 public interface CombatWorld {
     boolean active(UUID actor);
+    default Runnable startTimeline(String id,CastHandle handle,UUID target) { return null; }
 
     /** A configured socket is mandatory. Never substitute the host center. */
     default Optional<dev.tickstage.skill.core.projectile.Vec3> locator(UUID actor, String name) {

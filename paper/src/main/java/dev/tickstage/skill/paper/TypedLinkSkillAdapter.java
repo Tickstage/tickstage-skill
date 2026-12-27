@@ -30,6 +30,20 @@ final class TypedLinkSkillAdapter implements LinkBridge.Adapter {
         vfx = new TypedLinkVfx(api.vfx(), api.camera());
     }
 
+    @Override public Runnable play(String id,dev.tickstage.skill.core.CastHandle handle,UUID target) {
+        try {
+            var server=context.plugin().getServer();
+            var markers=new HashMap<String,Integer>();
+            markers.put("release",handle.windupTicks());
+            if (handle.hitTick()>=0) markers.put("hit",handle.hitTick());
+            else if (handle.animation()==null) markers.put("hit",handle.windupTicks());
+            if (handle.endTick()>0) markers.put("end",handle.endTick());
+            var run=api.timelines().play(id,server.getEntity(handle.owner()),
+                    target==null?null:server.getEntity(target),markers,e->{});
+            return run::close;
+        } catch (RuntimeException | LinkageError failure) { warn(failure); return null; }
+    }
+
     @Override public TickstageLinkApi provider() { return api; }
     @Override public LinkBridge.Numbers numbers() { return numbers; }
     @Override public LinkVfxBridge vfx() { return vfx; }

@@ -562,6 +562,10 @@ public final class SkillEngine implements AutoCloseable {
     private void finish(Cast cast) {
         if (cast == trigger || active.remove(cast.caster, cast)) {
             if (cast == trigger) trigger = null;
+            if (cast.endTimeline!=null && cast.handle.phase!=CastStatus.Phase.ENDED) {
+                try { cast.endTimeline.run(); }
+                catch (RuntimeException error) { report(cast.caster,cast.skill.id(),error); }
+            }
             cast.stopWarnings();
             cast.handle.endedAt = now;
             cast.claim.release();
@@ -732,6 +736,11 @@ public final class SkillEngine implements AutoCloseable {
                 }
                 if (initial) {
                     cast.admitted = cast != trigger;
+                    String timeline=cast.skill.preparation().timeline();
+                    if (timeline!=null) {
+                        try { cast.endTimeline=world.startTimeline(timeline,cast.handle,cast.target); }
+                        catch (RuntimeException error) { report(cast.caster,cast.skill.id(),error); }
+                    }
                     publish(cast);
                     if (!cast.running()) return CastResult.ACCEPTED;
                 }
@@ -856,6 +865,7 @@ public final class SkillEngine implements AutoCloseable {
         UUID preparationFx;
         UUID carried;
 
+        Runnable endTimeline;
         boolean carrying() {
             return skill.release().getFirst() instanceof Action.Projectile shot && shot.carry();
         }

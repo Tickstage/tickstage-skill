@@ -24,12 +24,18 @@ public record Skill(String id, String name, double range, Preparation preparatio
     public boolean selfTarget() { return target == Target.SELF; }
     public boolean allyTarget() { return target == Target.ALLY; }
 
-    public record Preparation(int windupTicks, boolean interruptible, Charge charge, Action.Fx fx, String animation) {
+    public record Preparation(int windupTicks, boolean interruptible, Charge charge, Action.Fx fx, String animation, String timeline) {
+        public Preparation(int windupTicks, boolean interruptible, Charge charge, Action.Fx fx,String animation) {
+            this(windupTicks, interruptible, charge, fx, animation, null);
+        }
+
         public Preparation(int windupTicks, boolean interruptible, Charge charge, Action.Fx fx) {
             this(windupTicks, interruptible, charge, fx, null);
         }
 
         public Preparation {
+            if (timeline!=null && !timeline.matches("[a-zA-Z_][a-zA-Z0-9_.-]{0,47}"))
+                throw new IllegalArgumentException("Invalid timeline");
             if (animation != null) {
                 checkSocket(animation);
                 if (windupTicks != 0 || charge != null)

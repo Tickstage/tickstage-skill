@@ -91,6 +91,34 @@ class SkillEngineTest {
         assertTrue(live.isEmpty());
     }
 
+    @Test void timelineFollowsAdmissionAndInterruptWithoutRepeatingDamage() {
+        var started=new ArrayList<Long>();
+        var timelineStops=new ArrayList<Long>();
+        var host=new World() {
+            @Override public Runnable startTimeline(String id,CastHandle handle,UUID target) {
+                assertEquals("strike",id);
+                started.add(handle.id());
+                return ()->timelineStops.add(handle.id());
+            }
+        };
+        var skill=new Skill("spark","Spark",5,new Skill.Preparation(3,true,null,null,null,"strike"),
+                30,List.of(HIT),Map.of(),Skill.Target.ENEMY,0,1);
+        try (var control=new SkillEngine(host)) {
+            assertEquals(ACCEPTED,control.cast(A,B,skill));
+            assertTrue(control.interrupt(A));
+            assertFalse(control.interrupt(A));
+            for (int i=0;i<4;i++) control.tick();
+            assertTrue(host.hits.isEmpty());
+            assertEquals(started,timelineStops);
+            assertEquals(ACCEPTED,control.cast(A,B,skill));
+            for (int i=0;i<4;i++) control.tick();
+            assertEquals(COOLDOWN,control.cast(A,B,skill));
+            assertEquals(2,started.size());
+            assertEquals(1,timelineStops.size());
+            assertEquals(1,host.hits.size());
+        }
+    }
+
     @Test void markerWarningLastsUntilHitAndClosesBeforeDamage() {
         var closed = new ArrayList<Integer>();
         var host = new World() {

@@ -42,6 +42,10 @@ final class PaperCombatWorld implements CombatWorld {
     private static int skillDamageDepth;
     private LinkBridge link;
 
+    @Override public Runnable startTimeline(String id,dev.tickstage.skill.core.CastHandle handle,UUID target) {
+        return link==null ? null : link.play(id,handle,target);
+    }
+
     void attachLink(LinkBridge link) { this.link = link; }
 
     private LinkBridge.Numbers numbers() { return link == null ? null : link.numbers(); }
