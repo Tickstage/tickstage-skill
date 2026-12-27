@@ -1222,9 +1222,14 @@ public final class SkillEngine implements AutoCloseable {
         String skillId = cast.skill.id();
         Aim aim = cast.aim;
         GroundPoint point = cast.point;
-        Vec3 origin = shot.locator() != null ? cast.sockets.get(shot.locator())
-                : aim != null ? aim.origin() : space.position(owner).orElse(null);
+        Vec3 origin = aim != null ? aim.origin() : space.position(owner).orElse(null);
         if (origin == null) return;
+        if (shot.locator() != null) {
+            // A scaled or animated socket must not launch the shot through nearby cover.
+            Vec3 socket = cast.sockets.get(shot.locator());
+            if (socket.subtract(origin).length() <= 8
+                    && !space.obstructed(owner, origin, socket, shot.spec().radius())) origin = socket;
+        }
         Vec3 destination = null;
         Vec3 direction;
         if (aim != null) direction = aim.offset(shot.yaw(), shot.pitch());
