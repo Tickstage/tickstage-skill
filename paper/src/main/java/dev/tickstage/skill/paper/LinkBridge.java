@@ -38,6 +38,7 @@ final class LinkBridge implements Listener {
         boolean active(Player player);
         void sync(Player player, boolean force);
         void clear(Player player);
+        void transition(dev.tickstage.skill.core.CastStatus event);
     }
 
     LinkBridge(Context context, PaperEffects effects) {
@@ -74,6 +75,7 @@ final class LinkBridge implements Listener {
         return link==null ? null : link.play(id,handle,target);
     }
 
+    void transition(dev.tickstage.skill.core.CastStatus event) { if (link != null) link.transition(event); }
     Numbers numbers() { return link == null ? null : link.numbers(); }
     boolean active(Player player) { return link != null && link.active(player); }
     void sync(Player player, boolean force) { if (link != null) link.sync(player, force); }

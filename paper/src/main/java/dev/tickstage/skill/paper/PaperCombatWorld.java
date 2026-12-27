@@ -279,6 +279,9 @@ final class PaperCombatWorld implements CombatWorld {
             var feedback = numbers();
             double shield = feedback == null ? 0 : victim.getAbsorptionAmount();
             var result = commit(request, caster, victim);
+            if (Boolean.getBoolean("tickstage.traceCombat")) Logger.getLogger("TickstageSkill").info("hit_check tick="
+                    + org.bukkit.Bukkit.getCurrentTick()+" skill="+request.skillId()+" from="+request.caster()+" to="+request.target()
+                    +" outcome="+result.outcome()+" amount="+(Double.isFinite(result.healthLost()) ? result.healthLost() : 0)+" crit="+request.critical());
             if (feedback != null) feedback.damage(victim, request, result, shield - victim.getAbsorptionAmount());
             return result;
         } finally {

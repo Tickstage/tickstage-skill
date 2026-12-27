@@ -29,6 +29,13 @@ final class PaperSkillService implements TickstageSkillApi {
     private final CombatEvents events;
     private final Set<Subscription> subscriptions = new HashSet<>();
     private Supplier<Map<String, Skill>> catalog;
+    private java.util.function.BiPredicate<UUID,Skill> authorized = (id, skill) -> true;
+
+    void authorize(java.util.function.BiPredicate<UUID,Skill> check) { authorized = check; }
+
+    private BooleanSupplier guard(UUID caster, Skill skill, BooleanSupplier permit) {
+        return () -> permit.getAsBoolean() && authorized.test(caster, skill);
+    }
 
     PaperSkillService(SkillEngine engine, Supplier<Map<String, Skill>> catalog, BooleanSupplier primaryThread) {
         this(engine, catalog, primaryThread, new CastMetrics(engine, 1));
@@ -87,7 +94,7 @@ final class PaperSkillService implements TickstageSkillApi {
         if (events.delivering()) return Result.BUSY;
         Skill skill = skillId == null ? null : catalog.get().get(skillId);
         if (skill == null) return Result.UNKNOWN_SKILL;
-        return translate(metrics.cast(caster, target, skill, level, permit, recipientPermit));
+        return translate(metrics.cast(caster, target, skill, level, guard(caster, skill, permit), recipientPermit));
     }
 
     @Override
@@ -103,7 +110,7 @@ final class PaperSkillService implements TickstageSkillApi {
         if (events.delivering()) return Result.BUSY;
         Skill skill = skillId == null ? null : catalog.get().get(skillId);
         if (skill == null) return Result.UNKNOWN_SKILL;
-        return translate(metrics.castAt(caster, point, skill, level, permit, recipientPermit));
+        return translate(metrics.castAt(caster, point, skill, level, guard(caster, skill, permit), recipientPermit));
     }
 
     @Override public Result trigger(UUID caster, UUID target, String skillId, int level, BooleanSupplier permit,
@@ -124,7 +131,7 @@ final class PaperSkillService implements TickstageSkillApi {
         if (events.delivering()) return Result.BUSY;
         var skill = id == null ? null : catalog.get().get(id);
         if (skill == null) return Result.UNKNOWN_SKILL;
-        return translate(engine.trigger(caster, target, point, skill, level, permit, recipients));
+        return translate(engine.trigger(caster, target, point, skill, level, guard(caster, skill, permit), recipients));
     }
 
     @Override
@@ -245,7 +252,13 @@ final class PaperSkillService implements TickstageSkillApi {
     public Result release(UUID caster) {
         checkThread();
         if (engine == null) return Result.CLOSED;
-        return events.delivering() ? Result.BUSY : translate(metrics.release(caster));
+        if (events.delivering()) return Result.BUSY;
+        var result = translate(metrics.release(caster));
+        String id = engine.activeSkillId(caster);
+        Skill active = id == null ? null : catalog.get().get(id);
+        if (result == Result.TOO_EARLY || result == Result.NOT_CHARGING && active != null && active.charge() != null
+                && engine.preparing(caster,active.id())) engine.cancel(caster);
+        return result;
     }
 
     @Override

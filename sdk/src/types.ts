@@ -212,7 +212,9 @@ export interface Skill {
   name?: string;
   target?: "self" | "aim" | "point" | { type?: "enemy" | "mob_player" | "ally" | "point"; range?: number };
   cast?: { timeline?: string; animation?: string; duration?: Duration; interruptible?: boolean; fx?: Fx };
-  charge?: { min?: Duration; max: Duration; maxScale?: number };
+  context?: { material?: string; weapon?: string; boss?: string; phase?: string; slot: number; summon?: string };
+  charge?: { min?: Duration; max: Duration; maxScale?: number; stationary?: boolean;
+    tiers?: { at: Duration; scale: number; radius?: number; timeline?: string }[] };
   recovery?: { duration: Duration };
   cooldown?: Duration;
   cost?: Readonly<Record<string, number>>;

@@ -11,6 +11,7 @@ import dev.tickstage.skill.core.combo.ComboEngine;
 import dev.tickstage.skill.core.resource.ResourceDefinition;
 import dev.tickstage.skill.core.resource.ResourcePool;
 import dev.tickstage.skill.core.resource.ResourcePort;
+import dev.tickstage.skill.paper.api.EncounterAccess;
 import dev.tickstage.skill.paper.api.TickstageFxApi;
 import dev.tickstage.skill.paper.api.TickstageSkillApi;
 import org.bukkit.command.Command;
@@ -179,6 +180,9 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
                 () -> catalog.bindings(), this::activate), this);
         link = new LinkBridge(new LinkBridge.Context(this, engine, service, this::loadout, this::castFromHud), effects);
         combat.attachLink(link);
+        service.authorize((id,skill) -> skill.preparation().context() == null
+                || getServer().getPlayer(id) != null && authorized(getServer().getPlayer(id),skill));
+        engine.observeCasts(null, this::transition);
         ticker = getServer().getScheduler().runTaskTimer(this, this::tick, 1, 1);
     }
 
@@ -231,15 +235,19 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void switchSlot(PlayerItemHeldEvent event) {
         buffered.forget(event.getPlayer().getUniqueId());
+        if (holds.containsKey(event.getPlayer().getUniqueId())) engine.cancel(event.getPlayer().getUniqueId());
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void swapHands(PlayerSwapHandItemsEvent event) {
         buffered.forget(event.getPlayer().getUniqueId());
+        if (holds.containsKey(event.getPlayer().getUniqueId())) engine.cancel(event.getPlayer().getUniqueId());
     }
 
     @EventHandler
     public void quit(PlayerQuitEvent event) {
+        bars.remove(event.getPlayer().getUniqueId());
+        holds.remove(event.getPlayer().getUniqueId());
         link.clear(event.getPlayer());
         detach(event.getPlayer());
     }
@@ -414,10 +422,93 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
                 name, stats.count(), unit, stats.p50(), stats.p95(), stats.p99(), stats.max());
     }
 
+    private record Hold(Skill skill, org.bukkit.Location start, org.bukkit.inventory.ItemStack item) {}
+    private final Map<UUID,Hold> holds = new java.util.HashMap<>();
+    private final Map<UUID,List<String>> bars = new java.util.HashMap<>();
+    private static final org.bukkit.NamespacedKey WEAPON = new org.bukkit.NamespacedKey("tickstage","weapon");
+
+    private void trace(String event, Player player, String detail) {
+        if (Boolean.getBoolean("tickstage.traceCombat")) getLogger().info(event + " tick=" + org.bukkit.Bukkit.getCurrentTick()
+                + " player=" + player.getName() + " " + detail);
+    }
+
+    private EncounterAccess encounters() { return getServer().getServicesManager().load(EncounterAccess.class); }
+
+    private boolean matches(Player p, Skill skill) {
+        var ctx = skill.preparation().context();
+        var hand = p.getInventory().getItemInMainHand();
+        var access = encounters();
+        return ctx.matches(hand.getType().name(), hand.getPersistentDataContainer().getOrDefault(WEAPON,
+                org.bukkit.persistence.PersistentDataType.STRING,""),
+                ctx.boss().isEmpty() || access == null ? "" : access.phase(p,ctx.boss()));
+    }
+
+    private boolean authorized(Player p, Skill skill) {
+        var ctx = skill.preparation().context();
+        return ctx == null || loadout(p).contains(skill) && (ctx.summon().isEmpty()
+                || encounters() != null && encounters().canSummon(p,ctx.boss(),ctx.summon()));
+    }
+
+    private void transition(dev.tickstage.skill.core.CastStatus status) {
+        var h = status.handle();
+        link.transition(status);
+        var p = getServer().getPlayer(h.owner());
+        var skill = catalog.skills().get(h.skillId());
+        if (p == null || skill == null) return;
+        if (skill.charge() != null) {
+            if (status.phase() == dev.tickstage.skill.core.CastStatus.Phase.PREPARING) {
+                holds.put(h.owner(),new Hold(skill,p.getLocation(),p.getInventory().getItemInMainHand().clone()));
+                trace("charge_start",p,"skill="+skill.id());
+            } else if (holds.remove(h.owner()) != null) {
+                trace(status.releasedAt() < 0 ? "charge_cancel" : "charge_release",p,
+                        "skill="+skill.id()+" held="+(engine.currentTick()-h.startedAt()-h.windupTicks())+" status="+status.phase());
+            }
+        }
+        var ctx = skill.preparation().context();
+        if (status.phase() == dev.tickstage.skill.core.CastStatus.Phase.RELEASED && ctx != null && !ctx.summon().isEmpty()
+                && encounters() != null) encounters().summon(p,ctx.boss(),ctx.summon());
+    }
+
+    private void checkHolds() {
+        for (var id : List.copyOf(holds.keySet())) {
+            var hold = holds.get(id);
+            var p = getServer().getPlayer(id);
+            if (hold == null) continue;
+            if (p == null || !engine.preparing(id,hold.skill.id())) { holds.remove(id); continue; }
+            boolean shortfall;
+            try {
+                shortfall = hold.skill.cost().entrySet().stream().anyMatch(cost -> !(engine.balance(id,cost.getKey()) >= cost.getValue()));
+            } catch (RuntimeException unavailable) { shortfall = true; }
+            if (shortfall || !hold.item.isSimilar(p.getInventory().getItemInMainHand()) || !authorized(p,hold.skill)
+                    || hold.start.getWorld() != p.getWorld() || hold.skill.charge().stationary()
+                    && hold.start.distanceSquared(p.getLocation()) > 0.04) engine.cancel(id);
+        }
+    }
+
+    @EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true)
+    public void knockback(io.papermc.paper.event.entity.EntityKnockbackEvent event) {
+        if (holds.containsKey(event.getEntity().getUniqueId())) engine.cancel(event.getEntity().getUniqueId());
+    }
+
+    private void refreshBars() {
+        for (var p : getServer().getOnlinePlayers()) {
+            var ids = loadout(p).stream().map(Skill::id).toList();
+            var prior = bars.put(p.getUniqueId(),ids);
+            if (!ids.equals(prior)) {
+                trace("bar_switch",p,"slots="+ids);
+                if (prior != null && !link.active(p)) p.sendActionBar(net.kyori.adventure.text.Component.text(
+                        ids.isEmpty() ? "技能栏已收起" : String.join("  ·  ",ids)));
+            }
+        }
+    }
+
     private List<Skill> loadout(Player player) {
         if (!player.isOnline() || !player.hasPermission(USE)) return List.of();
+        var selected = SkillLoadout.contextual(catalog.skills().values(),
+                skill -> levels.level(player.getUniqueId(),skill) > 0 && matches(player,skill));
+        if (!selected.isEmpty()) return selected;
         return SkillLoadout.select(catalog, player.getInventory().getItemInMainHand().getType().name(),
-                skill -> levels.level(player.getUniqueId(), skill) > 0);
+                skill -> skill.preparation().context() == null && levels.level(player.getUniqueId(), skill) > 0);
     }
 
     private LivingEntity aim(LivingEntity caster, Skill skill) {
@@ -438,6 +529,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         LivingEntity target = aim(player, skill);
         if (target instanceof Player && (skill.target() == Skill.Target.ENEMY || skill.target() == Skill.Target.MOB_PLAYER)
                 && !player.hasPermission(ADMIN)) return TickstageSkillApi.Result.INVALID_TARGET;
+        trace("cast_request",player,"skill="+skill.id());
         return service.cast(actor, target == null ? null : target.getUniqueId(), skill.id(), level,
                 () -> player.isOnline() && player.hasPermission(USE) && levels.level(actor, skill) >= level);
     }
@@ -481,7 +573,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
             return false;
         }
         if (bound && engine.chargeTicks(actor) < 0) return false;
-        var result = casts.release(actor);
+        var result = CastResult.valueOf(service.release(actor).name());
         if (!bound || result != CastResult.ACCEPTED && result != CastResult.TOO_EARLY)
             player.sendMessage(feedback(result, "已释放蓄力技能"));
         return result == CastResult.ACCEPTED;
@@ -546,10 +638,13 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
             sender.sendMessage(level == 0 ? "尚未解锁 " + skill.name() : "暂时无法确认技能等级");
             return false;
         }
+        if (caster instanceof Player p) trace("cast_request",p,"skill="+skill.id());
         var result = casts.cast(actor, target == null ? null : target.getUniqueId(), skill, level,
                 caster instanceof Player player ? () -> player.isOnline()
                         && sender.hasPermission(sender == caster ? USE : ADMIN)
-                        && levels.level(actor, skill) >= level : () -> sender.hasPermission(ADMIN));
+                        && levels.level(actor, skill) >= level && authorized(player,skill) : () -> sender.hasPermission(ADMIN));
+        if (caster instanceof Player p) trace(result == CastResult.ACCEPTED ? "cast_admit" : "cast_reject",p,
+                "skill="+id+" result="+result);
         if (result == CastResult.RECOVERING && offer != null && offer.test(engine.recoveryRemaining(actor)))
             return false;
         if (caster instanceof Player player) link.sync(player, false);
@@ -750,7 +845,13 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         long started = System.nanoTime();
         actions.refresh();
         combos.tick();
+        checkHolds();
         engine.tick();
+        if (engine.currentTick() % 4 == 0) refreshBars();
+        for (var id : holds.keySet()) {
+            var player = getServer().getPlayer(id);
+            if (player != null) link.sync(player,false);
+        }
         effects.tick();
         buffered.tick(this::replay);
         passives.tick();

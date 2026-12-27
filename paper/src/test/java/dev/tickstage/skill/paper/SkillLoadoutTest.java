@@ -34,6 +34,24 @@ class SkillLoadoutTest {
         assertEquals(List.of(a, c), SkillLoadout.select(catalog(InputBindings.EMPTY), "AIR", skill -> skill != b));
     }
 
+    @Test void weaponAndPhaseReplaceAndRestoreTheSameSlot() {
+        var compiler = new dev.tickstage.skill.compiler.SkillCompiler();
+        var skills = new ArrayList<Skill>();
+        for (String id:List.of("blade","bow","break")) {
+            var material = id.equals("bow") ? "BOW" : "IRON_SWORD";
+            var phase = id.equals("break") ? ", phase: hot" : "";
+            skills.add(compiler.compile("test.yml","id: "+id+"\ntarget: self\ncontext: {slot: 0, boss: smith, material: "
+                    +material+phase+"}\nrelease: [{heal: 1}]"));
+        }
+        java.util.function.BiFunction<String,String,List<Skill>> select = (hand,phase) ->
+                SkillLoadout.contextual(skills,s->s.preparation().context().matches(hand,"",phase));
+        assertEquals(List.of(skills.getFirst()),select.apply("IRON_SWORD","start"));
+        assertEquals(List.of(skills.get(1)),select.apply("BOW","hot"));
+        assertEquals(List.of(skills.getLast()),select.apply("IRON_SWORD","hot"));
+        assertTrue(select.apply("IRON_SWORD","").isEmpty());
+        assertTrue(select.apply("AIR","hot").isEmpty());
+    }
+
     @Test void truncatesAtUnicodeBoundaries() {
         assertEquals("火".repeat(42), SkillLoadout.text("火".repeat(50)));
         assertEquals("🔥".repeat(32), SkillLoadout.text("🔥".repeat(50)));

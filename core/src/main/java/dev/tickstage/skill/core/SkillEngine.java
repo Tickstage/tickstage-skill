@@ -759,10 +759,15 @@ public final class SkillEngine implements AutoCloseable {
                         cast.scheduleAfter(charge.maxTicks());
                         return CastResult.ACCEPTED;
                     }
-                    cast.power = new Power(cast.power.level(), charge.scale(now - cast.chargeStart), cast.power.variables(), cast.handle.id());
+                    cast.tier = charge.tier(now - cast.chargeStart);
+                    cast.power = new Power(cast.power.level(), cast.tier.scale(), cast.power.variables(), cast.handle.id());
                 }
                 if (staged != null) cast.power.variables().commitWritesFrom(staged);
                 objectWork += work;
+                if (cast.tier != null && cast.tier.timeline() != null) {
+                    try { world.startTimeline(cast.tier.timeline(), cast.handle, cast.target); }
+                    catch (RuntimeException error) { report(cast.caster,cast.skill.id(),error); }
+                }
                 cast.released = true;
                 cast.handle.phase = CastStatus.Phase.RELEASED;
                 cast.handle.releasedAt = now;
@@ -861,6 +866,7 @@ public final class SkillEngine implements AutoCloseable {
         final Predicate<UUID> recipientPermit;
         long due;
         boolean released;
+        Charge.Tier tier;
         long chargeStart = -1;
         UUID preparationFx;
         UUID carried;
@@ -1177,12 +1183,14 @@ public final class SkillEngine implements AutoCloseable {
     private void select(UUID caster, UUID target, Aim aim, GroundPoint point, Action.Area area, String skillId,
                         EffectExecutor.Source source, Power power) {
         UUID center = point != null || area.atCaster() ? caster : target;
-        var query = new AreaQuery.Search(caster, center, target, aim, point, area.shape(), area.limit(), area.sight(),
+        var shape = source instanceof Cast cast && cast.tier != null ? cast.tier.shape(area.shape()) : area.shape();
+        var query = new AreaQuery.Search(caster, center, target, aim, point, shape, area.limit(), area.sight(),
                 area.target(), area.selection().sort(), actor -> source.running() && (caster.equals(actor) || source.permitsRecipient(actor))
                         && effects.matches(power, caster, actor, area.selection().where()));
         var victims = world.areas().select(query);
         if (source.running()) {
-            try { world.areaImpact(caster, center, target, point, aim, area); }
+            try { world.areaImpact(caster, center, target, point, aim, shape == area.shape() ? area :
+                    new Action.Area(shape,area.anchor(),area.limit(),area.sight(),area.effects(),area.target(),area.selection())); }
             catch (RuntimeException error) { report(caster, skillId, error); }
         }
         for (var victim : victims) {

@@ -29,7 +29,7 @@ export function defineSkill(skill: Skill): Skill {
 }
 
 const skillFields = new Set<string>([
-  "id", "name", "maxLevel", "target", "cast", "charge", "recovery", "cooldown", "cost", "release", "marks", "fragments",
+  "id", "name", "maxLevel", "target", "cast", "charge", "context", "recovery", "cooldown", "cost", "release", "marks", "fragments",
 ] satisfies (keyof Skill)[]);
 
 function checkedSkill(skill: Skill, shared?: ReadonlyMap<string, Fragment>): Skill {

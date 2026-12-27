@@ -77,7 +77,7 @@ public final class SkillCompiler {
 
     public Skill compile(String sourceName, String yaml, SkillValidation validation) {
         var root = YamlValue.parse(sourceName, yaml).fields(
-                "id", "name", "maxLevel", "target", "cast", "charge", "recovery", "cooldown", "cost", "release", "marks", "fragments");
+                "id", "name", "maxLevel", "target", "cast", "charge", "context", "recovery", "cooldown", "cost", "release", "marks", "fragments");
         String id = identifier(root.require("id"));
         String name = root.get("name") == null ? id : root.get("name").string();
         if (name.length() > 128) throw root.get("name").error("name exceeds 128 characters");
@@ -135,7 +135,16 @@ public final class SkillCompiler {
             throw visual.error("Point preparation FX requires target: point");
         if (target == Skill.Target.POINT && castFx != null && castFx.at() == Action.Fx.Anchor.TARGET)
             throw visual.error("Point preparation FX requires point, caster or origin");
-        var preparation = new Skill.Preparation(windup, interruptible, charge, castFx, animation, timeline);
+        dev.tickstage.skill.core.SkillContext context = null;
+        if (root.get("context") != null) {
+            var c = root.get("context").fields("material","weapon","boss","phase","slot","summon");
+            Function<String,String> field = k -> c.get(k) == null ? "" : c.get(k).string();
+            try {
+                context = new dev.tickstage.skill.core.SkillContext(field.apply("material"), field.apply("weapon"),
+                        field.apply("boss"), field.apply("phase"), c.require("slot").integer(0,11), field.apply("summon"));
+            } catch (IllegalArgumentException e) { throw root.get("context").error(e.getMessage()); }
+        }
+        var preparation = new Skill.Preparation(windup, interruptible, charge, castFx, animation, timeline, context);
         int recovery = root.get("recovery") == null ? 0
                 : ticks(root.get("recovery").fields("duration").require("duration"), 0);
         int cooldown = root.get("cooldown") == null ? 0 : ticks(root.get("cooldown"), 0);
@@ -158,7 +167,7 @@ public final class SkillCompiler {
     }
 
     private static Charge charge(YamlValue value) {
-        var fields = value.fields("min", "max", "maxScale");
+        var fields = value.fields("min", "max", "maxScale", "tiers", "stationary");
         int max = ticks(fields.require("max"), 1);
         var minimum = fields.get("min");
         int min = minimum == null ? 0 : ticks(minimum, 0);
@@ -167,7 +176,16 @@ public final class SkillCompiler {
         BigDecimal factor = scale == null ? BigDecimal.ONE : new BigDecimal(scale.decimal());
         if (factor.compareTo(BigDecimal.ONE) < 0 || factor.compareTo(BigDecimal.valueOf(16)) > 0)
             throw scale.error("expected maxScale in [1, 16]");
-        return new Charge(min, max, factor.doubleValue());
+        var tiers = new ArrayList<Charge.Tier>();
+        try {
+            if (fields.get("tiers") != null) for (var item : fields.get("tiers").sequence(16)) {
+                var tier = item.fields("at","scale","radius","timeline");
+                tiers.add(new Charge.Tier(ticks(tier.require("at"),0), Double.parseDouble(tier.require("scale").decimal()),
+                        tier.get("radius") == null ? 1 : Double.parseDouble(tier.get("radius").decimal()),
+                        tier.get("timeline") == null ? null : tier.get("timeline").string()));
+            }
+            return new Charge(min, max, factor.doubleValue(), tiers, fields.get("stationary") != null && fields.get("stationary").bool());
+        } catch (IllegalArgumentException e) { throw value.error(e.getMessage()); }
     }
 
     private enum Scope {
@@ -413,12 +431,14 @@ public final class SkillCompiler {
             return List.copyOf(actions);
         }
 
-        private AreaQuery.Selection selection(YamlValue sort, YamlValue where) {
+        private AreaQuery.Selection selection(YamlValue sort, YamlValue where, AreaTarget target) {
+            if (sort != null && (sort.string().equals("lowest_hp_ally") && target.hostile()
+                    || sort.string().equals("nearest_enemy") && !target.hostile())) throw sort.error("Selector does not match area target");
             if (sort == null && where == null) return AreaQuery.Selection.DEFAULT;
             var order = sort == null ? AreaQuery.Sort.NEAREST : switch (sort.string()) {
-                case "nearest" -> AreaQuery.Sort.NEAREST;
+                case "nearest", "nearest_enemy" -> AreaQuery.Sort.NEAREST;
                 case "farthest" -> AreaQuery.Sort.FARTHEST;
-                case "lowestHealth" -> AreaQuery.Sort.LOWEST_HEALTH;
+                case "lowestHealth", "lowest_hp_ally" -> AreaQuery.Sort.LOWEST_HEALTH;
                 default -> throw sort.error("expected nearest, farthest or lowestHealth");
             };
             Condition predicate = null;
@@ -442,7 +462,7 @@ public final class SkillCompiler {
             int limit = fields.get("limit") == null ? 16 : fields.get("limit").integer(1, 64);
             boolean sight = fields.get("sight") == null || fields.get("sight").bool();
             return new Action.Area(shape, anchor, limit, sight, areaEffects(fields.require("effects"), target), target,
-                    selection(fields.get("sort"), fields.get("where")));
+                    selection(fields.get("sort"), fields.get("where"), target));
         }
 
         private Action.Zone zone(YamlValue body) {
@@ -471,7 +491,7 @@ public final class SkillCompiler {
                 throw body.error("expected at least one of onEnter, onPulse, onExit or onExpire");
             return new Action.Zone(new ZoneSpec(volume, anchor, limit, sight, duration, interval,
                     enter, pulse, exit, expire, key, target, zoneFx(fields.get("fx"), anchor), resolution,
-                    selection(fields.get("sort"), fields.get("where"))));
+                    selection(fields.get("sort"), fields.get("where"), target)));
         }
 
         private static AreaAnchor areaAnchor(YamlValue value, AreaAnchor fallback) {

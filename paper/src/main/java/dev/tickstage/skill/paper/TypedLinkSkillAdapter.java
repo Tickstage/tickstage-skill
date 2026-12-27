@@ -15,6 +15,24 @@ final class TypedLinkSkillAdapter implements LinkBridge.Adapter {
     private final TypedLinkVfx vfx;
     private final Map<UUID, Snapshot> sent = new HashMap<>();
     private boolean warned;
+    private record Pending(int seq, dev.tickstage.skill.core.CastHandle handle) {}
+    private final Map<UUID,Pending> pending = new HashMap<>();
+
+    @Override public void transition(dev.tickstage.skill.core.CastStatus event) {
+        var h = event.handle();
+        var request = pending.get(h.owner());
+        if (request == null || request.handle() != h || event.phase() == dev.tickstage.skill.core.CastStatus.Phase.PREPARING) return;
+        pending.remove(h.owner());
+        var p = context.plugin().getServer().getPlayer(h.owner());
+        if (p == null) return;
+        int remaining = (int)context.engine().cooldownRemaining(h.owner(), h.skillId());
+        boolean released = event.releasedAt() >= 0;
+        if (released) ui.confirmCast(p, request.seq(), remaining, 0);
+        else ui.rejectCast(p, request.seq(), "蓄力中断", remaining);
+        if (Boolean.getBoolean("tickstage.traceCombat")) context.plugin().getLogger().info(
+                (released ? "cast_confirm" : "cast_reject") + " tick=" + org.bukkit.Bukkit.getCurrentTick()
+                + " castSeq=" + request.seq() + " skill=" + h.skillId() + " cooldown=" + remaining + " rollback=" + !released);
+    }
 
     private record Snapshot(boolean prediction, List<SkillLoadout.Slot> slots) {}
 
@@ -108,7 +126,8 @@ final class TypedLinkSkillAdapter implements LinkBridge.Adapter {
         int remaining = slot.remaining(now);
         char key = SkillLoadout.KEYS.charAt(index);
         return new SkillBarSpec.Slot(index, slot.id(), slot.label(), String.valueOf(key), key, slot.color(index),
-                remaining, slot.total(), remaining == 0 ? 1 : 0, 1, slot.hint(), slot.available(), predict, 40);
+                remaining, slot.total(), slot.progress() < 0 ? (remaining == 0 ? 1 : 0) : slot.progress(),
+                slot.progress() < 0 ? 1 : 64, slot.hint(), slot.available(), predict, slot.window());
     }
 
     private record Key(String id, String label, boolean charge) {}
@@ -159,7 +178,13 @@ final class TypedLinkSkillAdapter implements LinkBridge.Adapter {
         Skill skill = index < skills.size() && skills.get(index).id().equals(id) ? skills.get(index) : null;
         Result result = skill == null ? Result.NOT_AUTHORIZED : context.cast().apply(player, skill);
         int remaining = (int) engine.cooldownRemaining(player.getUniqueId(), id);
-        if (result == Result.ACCEPTED)
+        if (Boolean.getBoolean("tickstage.traceCombat") && (result != Result.ACCEPTED || skill.charge() == null))
+            context.plugin().getLogger().info((result == Result.ACCEPTED ? "cast_confirm" : "cast_reject")
+                    + " tick=" + org.bukkit.Bukkit.getCurrentTick()+" player="+player.getName()+" castSeq="+seq
+                    + " skill="+id+" cooldown="+remaining+" result="+result);
+        if (result == Result.ACCEPTED && skill.charge() != null && engine.preparing(player.getUniqueId(), id))
+            pending.put(player.getUniqueId(), new Pending(seq, engine.lastCast(player.getUniqueId())));
+        else if (result == Result.ACCEPTED)
             ui.confirmCast(player, seq, remaining > 0 ? remaining : skill.cooldownTicks(), skill.windupTicks());
         else ui.rejectCast(player, seq, reason(result), remaining);
         sync(player, false);
@@ -180,6 +205,7 @@ final class TypedLinkSkillAdapter implements LinkBridge.Adapter {
     }
 
     @Override public void clear(Player player) {
+        pending.remove(player.getUniqueId());
         var previous = sent.remove(player.getUniqueId());
         if (previous == null) return;
         try {

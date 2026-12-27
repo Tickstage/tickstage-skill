@@ -28,6 +28,10 @@ enum PaperTargets implements Predicate<Entity> {
     boolean allowed(LivingEntity caster, LivingEntity target) {
         if (!usable(target) || caster.equals(target) || caster.getWorld() != target.getWorld()
                 || target.isInvulnerable()) return false;
+        if (org.bukkit.Bukkit.getServer() != null) {
+            var access = org.bukkit.Bukkit.getServicesManager().load(dev.tickstage.skill.paper.api.EncounterAccess.class);
+            if (access != null && Boolean.FALSE.equals(access.permitsDamage(caster,target))) return false;
+        }
         if (target instanceof Player player) {
             GameMode mode = player.getGameMode();
             if (mode != GameMode.SURVIVAL && mode != GameMode.ADVENTURE) return false;

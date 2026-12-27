@@ -38,6 +38,7 @@ public final class SimulationAreas implements AreaQuery {
             origin = simulation.point(s.center());
             direction = simulation.point(s.primary()).subtract(simulation.point(caster));
         }
+        simulation.skipped(s,origin,direction);
         var sightOrigin = s.point() == null ? origin : s.point().above();
         var nearest = new Nearest(origin, direction, s.shape(), s.limit(), s.sight() && simulation.projectileWorld().hasObstacles()
                 ? (from, to) -> simulation.projectileWorld().clearLine(sightOrigin, to) : null, s.sort());

@@ -24,8 +24,26 @@ final class SkillLoadout {
         return ids.map(catalog.skills()::get).filter(Objects::nonNull).filter(unlocked).limit(KEYS.length()).toList();
     }
 
+    static List<Skill> contextual(java.util.Collection<Skill> skills, Predicate<Skill> allowed) {
+        var slots = new TreeMap<Integer,Skill>();
+        for (var skill : skills) {
+            var ctx = skill.preparation().context();
+            if (ctx == null || !allowed.test(skill)) continue;
+            slots.merge(ctx.slot(), skill, (a,b) -> {
+                boolean baseA = a.preparation().context().phase().isEmpty();
+                boolean baseB = b.preparation().context().phase().isEmpty();
+                if (baseA != baseB) return baseA ? b : a;
+                return a.id().compareTo(b.id()) <= 0 ? a : b;
+            });
+        }
+        return List.copyOf(slots.values());
+    }
+
     // Compare deadlines rather than ticking counters. The client animates between snapshots.
-    record Slot(String id, String label, int total, long readyAt, String hint, boolean available, boolean charge) {
+    record Slot(String id, String label, int total, long readyAt, String hint, boolean available, boolean charge, int progress, int window) {
+        Slot(String id, String label, int total, long readyAt, String hint, boolean available, boolean charge) {
+            this(id,label,total,readyAt,hint,available,charge,-1,40);
+        }
         int remaining(long now) { return (int) Math.clamp(readyAt - now, 0L, total); }
         int color(int index) { return COLORS[index % COLORS.length]; }
     }
@@ -43,8 +61,13 @@ final class SkillLoadout {
             for (var cost : skill.cost().entrySet())
                 if (!(engine.balance(player, cost.getKey()) >= cost.getValue())) available = false;
         } catch (RuntimeException | LinkageError unavailable) { available = false; }
+        var charge = skill.charge();
+        long held = charge != null && engine.preparing(player, skill.id()) ? engine.chargeTicks(player) : -1;
+        int progress = held < 0 ? -1 : (int)Math.min(64, held * 64 / charge.maxTicks());
+        if (progress >= 0) hint = (held * 100 / charge.maxTicks()) + "%";
         return new Slot(skill.id(), text(skill.name()), skill.cooldownTicks(),
-                remaining == 0 ? 0 : engine.currentTick() + remaining, text(hint), available, skill.charge() != null);
+                remaining == 0 ? 0 : engine.currentTick() + remaining, text(hint), available, charge != null,
+                progress, charge == null ? 40 : Math.min(1200, 40 + charge.maxTicks() + skill.windupTicks()));
     }
 
     static String text(String value) {

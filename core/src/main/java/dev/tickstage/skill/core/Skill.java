@@ -24,7 +24,10 @@ public record Skill(String id, String name, double range, Preparation preparatio
     public boolean selfTarget() { return target == Target.SELF; }
     public boolean allyTarget() { return target == Target.ALLY; }
 
-    public record Preparation(int windupTicks, boolean interruptible, Charge charge, Action.Fx fx, String animation, String timeline) {
+    public record Preparation(int windupTicks, boolean interruptible, Charge charge, Action.Fx fx, String animation, String timeline, SkillContext context) {
+        public Preparation(int windupTicks, boolean interruptible, Charge charge, Action.Fx fx, String animation, String timeline) {
+            this(windupTicks, interruptible, charge, fx, animation, timeline, null);
+        }
         public Preparation(int windupTicks, boolean interruptible, Charge charge, Action.Fx fx,String animation) {
             this(windupTicks, interruptible, charge, fx, animation, null);
         }

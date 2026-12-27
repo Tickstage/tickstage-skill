@@ -97,6 +97,28 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
         }
     }
 
+    public interface Trace {
+        void timeline(String id, UUID actor, boolean cancelled);
+        void skipped(UUID actor, UUID target);
+        void damage(Hit hit);
+    }
+    private Trace trace;
+    public void trace(Trace listener) { trace = listener; }
+
+    @Override public Runnable startTimeline(String id, dev.tickstage.skill.core.CastHandle handle, UUID target) {
+        var listener = trace;
+        if (listener == null) return null;
+        listener.timeline(id,handle.owner(),false);
+        return () -> listener.timeline(id,handle.owner(),true);
+    }
+
+    void skipped(dev.tickstage.skill.core.geometry.AreaQuery.Search query, Vec3 origin, Vec3 direction) {
+        if (trace == null || !query.target().hostile()) return;
+        for (var actor : actors.values()) if (!actor.id.equals(query.caster()) && actor.health > 0
+                && actor.team.equals(actor(query.caster()).team) && query.shape().contains(origin,direction,actor.position))
+            trace.skipped(query.caster(),actor.id);
+    }
+
     private final SimulationAreas areas = new SimulationAreas(this);
     private final SimulationMotion motion = new SimulationMotion(this);
     @Override public SimulationMotion motionWorld() { return motion; }
@@ -446,6 +468,7 @@ public final class SkillSimulation implements CombatWorld, AutoCloseable {
         target.health = Math.max(0, before - request.amount());
         double loss = before - target.health;
         hits.add(new Hit(engine.currentTick(), request, loss));
+        if (trace != null) trace.damage(hits.getLast());
         if (target.health == 0) {
             engine.detach(request.target());
             stopAnchored(request.target());
