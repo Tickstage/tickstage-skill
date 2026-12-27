@@ -35,7 +35,6 @@ final class LinkBridge implements Listener {
         Numbers numbers();
         Runnable play(String id,dev.tickstage.skill.core.CastHandle handle,java.util.UUID target);
         LinkVfxBridge vfx();
-        boolean active(Player player);
         void sync(Player player, boolean force);
         void clear(Player player);
         void transition(dev.tickstage.skill.core.CastStatus event);
@@ -77,7 +76,7 @@ final class LinkBridge implements Listener {
 
     void transition(dev.tickstage.skill.core.CastStatus event) { if (link != null) link.transition(event); }
     Numbers numbers() { return link == null ? null : link.numbers(); }
-    boolean active(Player player) { return link != null && link.active(player); }
+    boolean active() { return link != null; }
     void sync(Player player, boolean force) { if (link != null) link.sync(player, force); }
     void clear(Player player) { if (link != null) link.clear(player); }
     void refresh(boolean force) {

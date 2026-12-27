@@ -34,7 +34,7 @@ final class TypedLinkSkillAdapter implements LinkBridge.Adapter {
                 + " castSeq=" + request.seq() + " skill=" + h.skillId() + " cooldown=" + remaining + " rollback=" + !released);
     }
 
-    private record Snapshot(boolean prediction, List<SkillLoadout.Slot> slots) {}
+    private record Snapshot(List<SkillLoadout.Slot> slots) {}
 
     static LinkBridge.Adapter bind(Object provider, LinkBridge.Context context) {
         return new TypedLinkSkillAdapter((TickstageLinkApi) provider, context);
@@ -68,25 +68,16 @@ final class TypedLinkSkillAdapter implements LinkBridge.Adapter {
 
     @EventHandler public void changed(LinkPlayerStateEvent event) { sync(event.getPlayer(), true); }
 
-    private boolean capable(Player player) {
-        try { return ui.canRenderHud(player); }
-        catch (RuntimeException | LinkageError failure) { warn(failure); return false; }
-    }
-
     private void warn(Throwable failure) {
         if (warned) return;
         warned = true;
         context.plugin().getLogger().log(java.util.logging.Level.WARNING, "Link skill HUD unavailable", failure);
     }
 
-    @Override public boolean active(Player player) {
-        return sent.containsKey(player.getUniqueId()) && capable(player);
-    }
-
     @Override public void sync(Player player, boolean force) {
         var engine = context.engine();
         UUID id = player.getUniqueId();
-        if (!capable(player)) {
+        if (!api.sessions().isReady(player)) {
             sent.remove(id);
             return;
         }
@@ -96,9 +87,8 @@ final class TypedLinkSkillAdapter implements LinkBridge.Adapter {
                 clear(player);
                 return;
             }
-            boolean predict = ui.supportsPrediction(player);
             var slots = skills.stream().map(skill -> SkillLoadout.describe(engine, id, skill)).toList();
-            var snapshot = new Snapshot(predict, slots);
+            var snapshot = new Snapshot(slots);
             var previous = sent.get(id);
             if (!force && snapshot.equals(previous)) return;
             var bar = new ArrayList<SkillBarSpec.Slot>();
@@ -107,7 +97,7 @@ final class TypedLinkSkillAdapter implements LinkBridge.Adapter {
             var keys = new ArrayList<KeybindSpec>();
             for (int i = 0; i < slots.size(); i++) {
                 var slot = slots.get(i);
-                bar.add(slotSpec(slot, i, engine.currentTick(), predict));
+                bar.add(slotSpec(slot, i, engine.currentTick()));
                 // M6a matches remaps to slots by exact skill ID, including predicted slots.
                 if (updateKeys)
                     keys.add(new KeybindSpec(slot.id(), slot.label(),
@@ -122,12 +112,12 @@ final class TypedLinkSkillAdapter implements LinkBridge.Adapter {
         }
     }
 
-    static SkillBarSpec.Slot slotSpec(SkillLoadout.Slot slot, int index, long now, boolean predict) {
+    static SkillBarSpec.Slot slotSpec(SkillLoadout.Slot slot, int index, long now) {
         int remaining = slot.remaining(now);
         char key = SkillLoadout.KEYS.charAt(index);
         return new SkillBarSpec.Slot(index, slot.id(), slot.label(), String.valueOf(key), key, slot.color(index),
                 remaining, slot.total(), slot.progress() < 0 ? (remaining == 0 ? 1 : 0) : slot.progress(),
-                slot.progress() < 0 ? 1 : 64, slot.hint(), slot.available(), predict, slot.window());
+                slot.progress() < 0 ? 1 : 64, slot.hint(), slot.available(), true, slot.window());
     }
 
     private record Key(String id, String label, boolean charge) {}
@@ -144,14 +134,11 @@ final class TypedLinkSkillAdapter implements LinkBridge.Adapter {
     private void key(LinkKeybindEvent event) {
         var engine = context.engine();
         Player player = event.getPlayer();
-        if (!active(player)) return;
+        if (event.phase()!=KeyPhase.RELEASE || !sent.containsKey(player.getUniqueId())) return;
         String id = event.keybindId();
-        boolean press = event.phase() == KeyPhase.PRESS;
-        if (press && ui.supportsPrediction(player)) return;
         for (var skill : context.loadout().apply(player)) {
             if (!skill.id().equals(id)) continue;
-            if (press) context.cast().apply(player, skill);
-            else if (skill.charge() != null && engine.preparing(player.getUniqueId(), skill.id()))
+            if (skill.charge() != null && engine.preparing(player.getUniqueId(), skill.id()))
                 context.service().release(player.getUniqueId());
             else return;
             sync(player, false);
@@ -167,7 +154,6 @@ final class TypedLinkSkillAdapter implements LinkBridge.Adapter {
     private void request(LinkSkillCastRequestEvent event) {
         var engine = context.engine();
         Player player = event.getPlayer();
-        if (!ui.supportsPrediction(player)) return;
         int seq = event.castSeq();
         int index = event.slotIndex();
         String id = event.skillId();

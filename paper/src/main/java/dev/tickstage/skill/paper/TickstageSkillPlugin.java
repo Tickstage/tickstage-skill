@@ -161,7 +161,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(new ActorRemovalListener(engine::forget, engine::detach), this);
         casts = new CastMetrics(engine, SAMPLE_WINDOW);
         feedback = new SkillFeedback(getServer(), engine, labels(),
-                getConfig().getBoolean("feedback.action-bar", true), player -> link != null && link.active(player));
+                getConfig().getBoolean("feedback.action-bar", true), player -> link != null && link.active());
         levels = new PlayerSkillLevels(getServer().getServicesManager(), getLogger(),
                 getConfig().getString("level-provider", ""), System::nanoTime, packs.apiOnly());
         if (levels.selector() != null) getServer().getPluginManager().registerEvents(levels.selector(), this);
@@ -496,7 +496,7 @@ public final class TickstageSkillPlugin extends JavaPlugin implements Listener {
             var prior = bars.put(p.getUniqueId(),ids);
             if (!ids.equals(prior)) {
                 trace("bar_switch",p,"slots="+ids);
-                if (prior != null && !link.active(p)) p.sendActionBar(net.kyori.adventure.text.Component.text(
+                if (prior != null && !link.active()) p.sendActionBar(net.kyori.adventure.text.Component.text(
                         ids.isEmpty() ? "技能栏已收起" : String.join("  ·  ",ids)));
             }
         }

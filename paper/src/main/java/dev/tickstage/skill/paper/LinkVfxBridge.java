@@ -38,6 +38,6 @@ interface LinkVfxBridge {
         return null;
     }
 
-    default boolean burst(Player player, Location at, int main, int accent, float spread, int count) { return false; }
+    default void burst(Player player, Location at, int main, int accent, float spread, int count) {}
     default void impact(Player player, Location at, Projection p, int main, int accent, boolean close) {}
 }

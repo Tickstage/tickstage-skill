@@ -81,8 +81,9 @@ final class PaperEffects implements ObjectDisplays.Particles {
             if (stride == 0) continue;
             var player = candidate.player();
             stride = budget.reserveRing(tick, player.getUniqueId(), stride);
-            if (stride > 0 && !link.burst(player, at, shape.primary, shape.accent, .85f, RING_POINTS / stride))
-                viewers.add(player, stride);
+            if (stride==0) continue;
+            if (link==LinkVfxBridge.NONE) viewers.add(player,stride);
+            else link.burst(player,at,shape.primary,shape.accent,.85f,RING_POINTS/stride);
         }
         if (viewers.ends.isEmpty()) return;
         var main = new Particle.DustOptions(Color.fromRGB(shape.primary), 1.35f);
@@ -188,23 +189,22 @@ final class PaperEffects implements ObjectDisplays.Particles {
             });
         }
 
-        boolean vanilla(Player player, int now) {
+        void reconcile(Player player, int now) {
             var id = player.getUniqueId();
             nearby.add(id);
             var before = marks.get(id);
             // An entity-relative effect is invisible until the client tracks the anchor.
             if (anchor != null && anchor != player && !anchor.isTrackedBy(player)) {
                 if (before != null) marks.remove(id).cancel();
-                return before != null || now == lastDraw;
+                return;
             }
             var mark = link.reconcile(before, player, decalOrigin, projection, hostile, duration, now - start,
                     anchor == null ? -1 : anchor.getEntityId());
             if (mark == null) {
                 marks.remove(id);
-                return before != null || now == lastDraw;
+                return;
             }
             marks.put(id, mark);
-            return false;
         }
 
         @Override public void close() {
@@ -239,16 +239,24 @@ final class PaperEffects implements ObjectDisplays.Particles {
             double dx = viewer.x() - center.getX(), dy = viewer.y() - center.getY(), dz = viewer.z() - center.getZ();
             int stride = offsets == RING ? distanceStride(dx * dx + dy * dy + dz * dz)
                     : boundaryStride(dx, dy - height, dz, offsets == UNIT_BOX, halfX, halfZ);
-            if (stride == 0 || outline != null && !outline.vanilla(player, tick)) continue;
+            if (stride == 0) continue;
+            if (outline != null) {
+                if (link != LinkVfxBridge.NONE) {
+                    outline.reconcile(player,tick);
+                    continue;
+                }
+                if (tick != outline.lastDraw) continue;
+            }
             if (impact != null) link.impact(player, center, impact.projection, impact.palette.primary,
                     impact.palette.accent, stride == 1);
             stride = budget.reserveRing(tick, player.getUniqueId(), stride);
             if (stride == 0) continue;
-            if (offsets == RING) {
+            if (link != LinkVfxBridge.NONE) {
                 int main = impact == null ? 0x40a1ff : impact.palette.primary;
                 int accent = impact == null ? 0xe0f7ff : impact.palette.accent;
-                if (link.burst(player, center, main, accent, impact == null ? .55f : 1.3f,
-                        (impact == null ? RING_POINTS : 160) / stride)) continue;
+                link.burst(player, center, main, accent, impact == null ? .55f : 1.3f,
+                        (impact == null ? RING_POINTS : 160) / stride);
+                continue;
             }
             viewers.add(player, stride);
         }

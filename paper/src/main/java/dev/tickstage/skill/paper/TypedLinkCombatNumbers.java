@@ -51,8 +51,7 @@ record TypedLinkCombatNumbers(LinkOverlayService overlays) implements LinkBridge
             var at = target.getLocation();
             var viewers = new ArrayList<Player>();
             for (var viewer : at.getNearbyPlayers(36)) {
-                if (viewer.getLocation().distanceSquared(at) > 36 * 36 || !viewer.canSee(target)
-                        || !overlays.canRenderOverlays(viewer)) continue;
+                if (viewer.getLocation().distanceSquared(at) > 36 * 36 || !viewer.canSee(target)) continue;
                 if (viewer.equals(target)) {
                     // The player's own head is behind the first-person camera.
                     var eye = viewer.getEyeLocation();
